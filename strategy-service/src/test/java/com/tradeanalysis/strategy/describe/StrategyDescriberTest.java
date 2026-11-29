@@ -86,6 +86,16 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void vixRange() {
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "CE", "vixMin", "12.2", "vixMax", "20", "lots", "4"));
+        roundTrip(B, m("directions", "BOTH", "vixMin", "12.2", "targetPoints", "60"));
+        roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "BOTH", "gapPct", "0.6", "vixMax", "18"));
+        roundTrip(B, m("referenceMode", "CPR", "directions", "PE", "vixMin", "11", "vixMax", "22.5", "skipDays", "THU"));
+        assertThat(StrategyDescriber.describe(B, m("vixMin", "12.2", "vixMax", "20"))).contains("Only when India VIX is between 12.2 and 20.");
+        assertThat(StrategyDescriber.describe(B, m("vixMin", "0"))).doesNotContain("VIX");
+    }
+
+    @Test
     void readsLikePlainEnglish() {
         assertThat(StrategyDescriber.describe(B, m("referenceMode", "CPR", "maxCprWidthPct", "0.2", "targetPoints", "100", "lots", "4")))
                 .isEqualTo("Nifty CPR breakout: pivot, R1 and S1 from yesterday's high, low and close; the day must open between S1 and R1. "

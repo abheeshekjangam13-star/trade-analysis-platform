@@ -115,6 +115,10 @@ public final class StrategyDescriber {
         }
         if ("true".equalsIgnoreCase(p.get("skipMonthEndExpiry"))) out.add("Skip the month-end expiry day.");
         if ("true".equalsIgnoreCase(p.get("onlyMonthEndExpiry"))) out.add("Only on the month-end expiry day.");
+        String vixMin = vixLimit(p.get("vixMin")), vixMax = vixLimit(p.get("vixMax"));
+        if (vixMin != null && vixMax != null) out.add("Only when India VIX is between " + vixMin + " and " + vixMax + ".");
+        else if (vixMin != null) out.add("Only when India VIX is at least " + vixMin + ".");
+        else if (vixMax != null) out.add("Only when India VIX is at most " + vixMax + ".");
 
         if (p.containsKey("maxStopPoints")) out.add("Stop never more than " + p.get("maxStopPoints") + " points from entry.");
         if (p.containsKey("trailAfterPoints")) out.add("Trail after " + p.get("trailAfterPoints") + " points.");
@@ -149,6 +153,12 @@ public final class StrategyDescriber {
         }
         if (p.containsKey("maxGapPoints")) out.add("Skip gaps above " + p.get("maxGapPoints") + " points.");
         else if (p.containsKey("maxGapPct")) out.add("Skip gaps above " + p.get("maxGapPct") + "%.");
+    }
+
+    /** A vixMin / vixMax value to write, or null when it is off (unset or 0, as VixFilter reads it). */
+    private static String vixLimit(String v) {
+        if (v == null) return null;
+        try { return Double.parseDouble(v) == 0 ? null : v; } catch (NumberFormatException e) { return v; }
     }
 
     private static String num(double v) {

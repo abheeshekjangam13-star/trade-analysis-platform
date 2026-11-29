@@ -38,6 +38,16 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void indiaVixRangeInFreeForm() {
+        assertThat(parse("CE only, previous day breakout, only when VIX is between 12.2 and 20, target 60 points.").parameters())
+                .containsEntry("vixMin", "12.2").containsEntry("vixMax", "20");
+        assertThat(parse("Both sides. Trade if India VIX above 13. Target 60 points.").parameters())
+                .containsEntry("vixMin", "13").doesNotContainKey("vixMax");
+        assertThat(parse("Gap fill, both sides, gaps above 0.6%, VIX below 18.").parameters())
+                .containsEntry("vixMax", "18").doesNotContainKey("vixMin");
+    }
+
+    @Test
     void peGapDownWithStopRules() {
         var r = parse("PE only when NIFTY gaps down by 0.3%. 2 lots. Trail after 20 points, breakeven on trail, lock 5 points. "
                 + "Failed breakdown exit 10 points, 40pt stop cap. Skip gaps above 2%. Entries from 10:00 until 2 pm.");

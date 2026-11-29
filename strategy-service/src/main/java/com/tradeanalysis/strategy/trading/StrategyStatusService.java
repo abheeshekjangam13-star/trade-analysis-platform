@@ -226,7 +226,13 @@ public class StrategyStatusService {
             List<Instant> signals = java.util.stream.Stream.concat(r.tradeLogs().stream(), r.openTrades().stream())
                     .filter(tl -> today.equals(tl.getTradeDate()) && tl.getEntryTimestamp() != null)
                     .map(tl -> tl.getEntryTimestamp().plus(Duration.ofMinutes(5))).distinct().sorted().toList();
-            fresh = new Engine(now, spot, triggers(p, bars, today, spot), day == null ? null : day.status(), day == null ? null : day.reason(), null, signals);
+            // vixMin / vixMax: the runner takes no new entry today when India VIX opened outside the range.
+            String vixWhy = com.tradeanalysis.strategy.engine.VixFilter.enabled(p)
+                    ? com.tradeanalysis.strategy.engine.VixFilter.refusal(p, com.tradeanalysis.strategy.engine.VixFilter.todayOpen(marketData, today, now))
+                    : null;
+            fresh = vixWhy != null
+                    ? new Engine(now, spot, List.of(), "SKIPPED", vixWhy, null, List.of())
+                    : new Engine(now, spot, triggers(p, bars, today, spot), day == null ? null : day.status(), day == null ? null : day.reason(), null, signals);
         } catch (IllegalArgumentException ex) {
             fresh = new Engine(now, null, List.of(), null, null, "Invalid parameters: " + ex.getMessage(), List.of());
         } catch (RuntimeException ex) {

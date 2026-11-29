@@ -111,6 +111,13 @@ public class StrategyDescriptionParser {
         s.ignore("\\b(market\\s+opens?|at\\s+market\\s+open)\\s*(\\(?\\s*(at\\s+)?9[:.]15\\s*(am|ist)?\\s*\\)?)?");
         s.ignore("\\benter\\s+the\\s+trade\\b");
 
+        // India VIX range (vixMin / vixMax, every reference mode): read first, so no other rule takes its numbers.
+        String vix = "\\b(only\\s+)?(when|if|on\\s+days?\\s+(when|where))?\\s*(india\\s+)?vix\\s+(is\\s+)?";
+        s.match(vix + "between\\s+" + NUM + "\\s*(and|-|–|to)\\s*" + NUM,
+                m -> { s.setNum("vixMin", m.group(6), 1, 100, m); s.setNum("vixMax", m.group(8), 1, 100, m); });
+        s.match(vix + "(at\\s+least|above|over|>=?|≥)\\s*" + NUM, m -> s.setNum("vixMin", m.group(7), 1, 100, m));
+        s.match(vix + "(at\\s+most|below|under|<=?|≤)\\s*" + NUM, m -> s.setNum("vixMax", m.group(7), 1, 100, m));
+
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");
         if (cpr) {

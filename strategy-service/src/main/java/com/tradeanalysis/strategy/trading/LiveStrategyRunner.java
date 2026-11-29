@@ -8,6 +8,7 @@ import com.tradeanalysis.common.indicator.Params;
 import com.tradeanalysis.common.market.Underlying;
 import com.tradeanalysis.strategy.engine.MarketDataClient;
 import com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine;
+import com.tradeanalysis.strategy.engine.VixFilter;
 import com.tradeanalysis.strategy.estimate.PairStop;
 import com.tradeanalysis.strategy.model.NiftyTradeLog;
 import com.tradeanalysis.strategy.model.Strategy;
@@ -339,6 +340,8 @@ public class LiveStrategyRunner {
                 if (cfg.getMode() == TradingMode.LIVE && orderService.accessRefusal(cfg.getUserId()) != null) { did.add("entry blocked: no live access"); continue; }
                 String dayLoss = orderService.dayLossRefusal(cfg.getMode(), cfg.getUserId());
                 if (dayLoss != null) { did.add("entry blocked: " + dayLoss); continue; }
+                String vix = vixRefusal(params, today, now);
+                if (vix != null) { did.add("entry blocked: " + vix); continue; }
                 did.add(enter(cfg, s, params, t, today));
             } else if (existing.get().getStatus() == LivePosition.Status.OPEN) {
                 LivePosition p = existing.get();
@@ -352,6 +355,27 @@ public class LiveStrategyRunner {
             }
         }
         return "#" + s.getId() + " " + cfg.getMode() + " user " + cfg.getUserId() + ": " + (did.isEmpty() ? "no change" : String.join("; ", did));
+    }
+
+    /** Today's India VIX at the open, once known (the same all day). */
+    private final Map<LocalDate, Double> vixOpen = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Set<LocalDate> vixWarned = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * vixMin / vixMax: why the strategy takes no new entry today (India VIX opened outside its range), or null. Only
+     * entries are refused: a position already open keeps its stop and exits. While today's VIX isn't available the
+     * strategy trades as it would without the filter (logged once a day).
+     */
+    String vixRefusal(Params params, LocalDate today, Instant now) {
+        if (!VixFilter.enabled(params)) return null;
+        Double vix = vixOpen.get(today);
+        if (vix == null) {
+            vix = VixFilter.todayOpen(marketData, today, now);
+            if (vix != null) { vixOpen.keySet().removeIf(d -> !d.equals(today)); vixOpen.put(today, vix); }
+            else if (vixWarned.add(today))
+                log.warn("VIX_FILTER India VIX not available for {}: strategies with vixMin/vixMax trade without the filter until it is", today);
+        }
+        return VixFilter.refusal(params, vix);
     }
 
     private String enter(StrategyLiveConfig cfg, Strategy s, Params params, NiftyTradeLog t, LocalDate today) {

@@ -153,6 +153,9 @@ public class BacktestEngine {
         List<BacktestDayCache.Day> fresh = byDay(simulated);
         if (cacheable) dayCache.store(key, fresh, today);   // before the capital limit resizes the trades
         NiftyOpeningBreakoutEngine.BreakoutResult result = assemble(reused.values(), fresh);
+        // vixMin / vixMax: no trades on days India VIX opened outside the range. After the day cache, so cached days
+        // always hold the unfiltered simulation.
+        if (VixFilter.enabled(params)) result = VixFilter.apply(result, params, VixFilter.dailyOpens(mdClient, tradeFrom, today));
         // The real premiums of the options live trading would have bought, where they can be had (else the estimate).
         // After the day cache, which keeps the index-only trades; before the capital fit and the max day loss use them.
         Double slippage = strategy.getParameters() != null && strategy.getParameters().containsKey(com.tradeanalysis.strategy.estimate.OptionPrices.SLIPPAGE_PARAM)

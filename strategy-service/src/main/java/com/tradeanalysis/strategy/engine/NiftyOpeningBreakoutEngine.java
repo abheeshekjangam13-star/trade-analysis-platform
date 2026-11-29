@@ -90,6 +90,7 @@ public class NiftyOpeningBreakoutEngine {
     public static void validateParams(Params params) {
         Settings.from(params);
         MonthEndExpiry.validate(params);   // skipMonthEndExpiry / onlyMonthEndExpiry: true or false, not both (every reference mode)
+        VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
