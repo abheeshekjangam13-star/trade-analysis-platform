@@ -390,6 +390,7 @@ public class StrategyStatusService {
             case "MAX_DAY_LOSS" -> "Closed at your max day loss";
             case "KILL_SWITCH" -> "Closed by the kill switch";
             case "STOPPED_BY_USER" -> "Closed by you";
+            case "NO_FOLLOW_THROUGH" -> "Closed: no follow-through in time";
             default -> exitReason.replace('_', ' ').toLowerCase(Locale.ROOT);
         };
     }

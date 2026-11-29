@@ -130,6 +130,8 @@ public final class StrategyDescriber {
 
         if (p.containsKey("targetR")) out.add("Target " + p.get("targetR") + "R.");
         if (p.containsKey("targetPoints")) out.add("0".equals(p.get("targetPoints")) ? "No target." : "Target " + p.get("targetPoints") + " points.");
+        if (p.containsKey("followThroughPoints") && p.containsKey("followThroughMinutes"))
+            out.add("Exit if not " + p.get("followThroughPoints") + " points in favour within " + p.get("followThroughMinutes") + " minutes.");
         out.add("Square-off at 15:20.");
 
         if (p.containsKey("lots")) out.add(StrategyDescriptionParser.lots(p.get("lots")) + ".");

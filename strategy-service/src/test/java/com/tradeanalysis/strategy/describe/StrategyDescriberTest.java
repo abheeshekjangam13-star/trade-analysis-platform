@@ -96,6 +96,18 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void followThroughExit() {
+        roundTrip(B, m("directions", "CE", "gapFilter", "NOT_GAP_DOWN", "initialStop", "OPPOSITE", "maxStopPoints", "100", "skipDays", "MON",
+                "trailAfterPoints", "40", "breakevenOnTrail", "true", "breakevenLockPoints", "10", "followThroughPoints", "15",
+                "followThroughMinutes", "30", "lots", "4"));
+        roundTrip(B, m("directions", "BOTH", "targetPoints", "60", "followThroughPoints", "12.5", "followThroughMinutes", "45"));
+        assertThat(StrategyDescriber.describe(B, m("followThroughPoints", "15", "followThroughMinutes", "30")))
+                .contains("Exit if not 15 points in favour within 30 minutes.");
+        assertThat(parser.parse("Nifty opening range breakout. CE only. Close if it hasn't moved 20 pts in its favor in 25 mins.").parameters())
+                .containsEntry("followThroughPoints", "20").containsEntry("followThroughMinutes", "25");
+    }
+
+    @Test
     void readsLikePlainEnglish() {
         assertThat(StrategyDescriber.describe(B, m("referenceMode", "CPR", "maxCprWidthPct", "0.2", "targetPoints", "100", "lots", "4")))
                 .isEqualTo("Nifty CPR breakout: pivot, R1 and S1 from yesterday's high, low and close; the day must open between S1 and R1. "

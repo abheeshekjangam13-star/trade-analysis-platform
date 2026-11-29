@@ -118,6 +118,12 @@ public class StrategyDescriptionParser {
         s.match(vix + "(at\\s+least|above|over|>=?|≥)\\s*" + NUM, m -> s.setNum("vixMin", m.group(7), 1, 100, m));
         s.match(vix + "(at\\s+most|below|under|<=?|≤)\\s*" + NUM, m -> s.setNum("vixMax", m.group(7), 1, 100, m));
 
+        // Follow-through exit (followThroughPoints / followThroughMinutes): "Exit if not 15 points in favour within 30
+        // minutes". Read early, so the points and minutes aren't taken as a target, trail or reference range.
+        s.match("\\b(exit|close)\\s+(the\\s+trade\\s+)?if\\s+(it\\s+)?(is\\s+)?(not|hasn'?t\\s+(moved|gone)|has\\s+not\\s+(moved|gone)|doesn'?t\\s+(move|go)|does\\s+not\\s+(move|go))\\s+\\+?"
+                        + NUM + "\\s*(points?|pts?)\\s+(in\\s+(its\\s+)?favou?r\\s+)?(within|in)\\s+" + NUM + "\\s*(minutes?|mins?)\\b",
+                m -> { s.setNum("followThroughPoints", m.group(10), 1, 1000, m); s.setNum("followThroughMinutes", m.group(15), 5, 360, m); });
+
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");
         if (cpr) {

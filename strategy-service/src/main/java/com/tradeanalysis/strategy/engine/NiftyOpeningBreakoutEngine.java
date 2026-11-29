@@ -74,7 +74,10 @@ import java.util.stream.Collectors;
  *   trendSma (0 = off): CE only when the previous session's close is above the simple average of the last N session
  *   closes, PE only when below (needs N sessions of 5-min history before the day; see {@link #warmupDays}),
  *   narrowRangeDays (0 = off, 2-20) / excludeNarrowRangeDays (0 = off, above narrowRangeDays): trade only after an
- *   NR-N day that is not also an NR-M day, as in the previous-day mode (see {@link NarrowRange})
+ *   NR-N day that is not also an NR-M day, as in the previous-day mode (see {@link NarrowRange}),
+ *   followThroughPoints / followThroughMinutes (off; both or neither, minutes a multiple of 5): close a trade whose index
+ *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
+ *   (NO_FOLLOW_THROUGH; see {@link FollowThrough})
  */
 @Component
 public class NiftyOpeningBreakoutEngine {
@@ -91,6 +94,10 @@ public class NiftyOpeningBreakoutEngine {
         Settings.from(params);
         MonthEndExpiry.validate(params);   // skipMonthEndExpiry / onlyMonthEndExpiry: true or false, not both (every reference mode)
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
+        FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
+        if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+            throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
@@ -410,6 +417,7 @@ public class NiftyOpeningBreakoutEngine {
             NiftyTradeLog open = null;
             TrailingStopLoss stop = null;
             double openTarget  = 0;   // target distance in points for the open trade (0 = none)
+            FollowThrough follow = null;   // the open trade's follow-through exit (null = off)
             double prevClose   = lastRef.close().doubleValue();
             Instant walkedTo   = null;   // end of the last completed 5-min candle walked
 
@@ -432,13 +440,15 @@ public class NiftyOpeningBreakoutEngine {
 
                 // ── SL / target: walk the 1-min candles inside this 5-min candle ─
                 if (open != null) {
-                    Exit exit = checkExit(stop, open, openTarget, candle, oneMin, now);
+                    Exit exit = checkExit(stop, open, openTarget, follow, candle, oneMin, now);
                     if (exit != null) {
                         open.close(exit.bar().timestamp(), exit.price(), exit.reason(), stop.currentStop());
                         logs.add(open);
-                        String why = exit.reason().equals("TARGET_HIT")
-                                ? String.format("Target hit @ %.2f", exit.price())
-                                : String.format("SL hit @ %.2f", stop.currentStop());
+                        String why = switch (exit.reason()) {
+                            case "TARGET_HIT" -> String.format("Target hit @ %.2f", exit.price());
+                            case FollowThrough.EXIT_REASON -> String.format("No follow-through: closed @ %.2f", exit.price());
+                            default -> String.format("SL hit @ %.2f", stop.currentStop());
+                        };
                         signals.add(exitSignal(exit.bar(), open, why));
                         open = null;
                         stop = null;
@@ -481,6 +491,7 @@ public class NiftyOpeningBreakoutEngine {
                         double trailAfter = cfg.trailAfterR() > 0 ? cfg.trailAfterR() * risk : cfg.trailAfterPoints();
                         if (trailAfter > 0) stop.trailOnlyAfter(spot, trailAfter, cfg.breakevenOnTrail(),
                                 cfg.breakevenLockPoints());
+                        follow = FollowThrough.open(params, freshBullish, spot, candle.timestamp());
                         open = new NiftyTradeLog(strategyId, series.symbol(), date,
                                 ++tradesThisDay, dir.name(), refHigh, refLow,
                                 refCandle.timestamp(), candle.timestamp(), spot,
@@ -518,22 +529,28 @@ public class NiftyOpeningBreakoutEngine {
     }
 
     /**
-     * Checks the stop (then the target) and trails the stop on each 1-min candle of the given 5-min
-     * candle, in order. Returns the exit, or null if the position stays open.
+     * Checks the stop (then the target, then the follow-through exit) and trails the stop on each 1-min candle of the
+     * given 5-min candle, in order. Returns the exit, or null if the position stays open.
      */
-    private Exit checkExit(TrailingStopLoss stop, NiftyTradeLog trade, double targetPoints, Candle fiveMin,
-                           NavigableMap<Instant, Candle> oneMin, Instant now) {
+    private Exit checkExit(TrailingStopLoss stop, NiftyTradeLog trade, double targetPoints, FollowThrough follow,
+                           Candle fiveMin, NavigableMap<Instant, Candle> oneMin, Instant now) {
         Collection<Candle> bars = oneMin.subMap(fiveMin.timestamp(), true,
                 fiveMin.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE), false).values();
         if (bars.isEmpty()) {
             // No 1-min data for this window: fall back to the 5-min range, keep the stop where it is.
             if (stop.isHitWithin(fiveMin)) return new Exit(fiveMin, stop.fillPrice(fiveMin), "SL_HIT");
-            return targetExit(trade, targetPoints, fiveMin);
+            Exit target = targetExit(trade, targetPoints, fiveMin);
+            if (target != null) return target;
+            if (follow != null && follow.exitOn(fiveMin, TrailingStopLoss.ENTRY_CANDLE))
+                return new Exit(fiveMin, fiveMin.close().doubleValue(), FollowThrough.EXIT_REASON);
+            return null;
         }
         for (Candle bar : bars) {
             if (stop.isHitWithin(bar)) return new Exit(bar, stop.fillPrice(bar), "SL_HIT");
             Exit target = targetExit(trade, targetPoints, bar);
             if (target != null) return target;
+            if (follow != null && follow.exitOn(bar, TrailingStopLoss.TRAIL_CANDLE))
+                return new Exit(bar, bar.close().doubleValue(), FollowThrough.EXIT_REASON);
             if (stop.onCandle(bar, now) == TrailingStopLoss.UpdateOutcome.MISSING_CANDLES) {
                 // Historical 1-min data has a hole that cannot be recovered; resume from this bar.
                 stop.resyncTo(bar.timestamp().minus(TrailingStopLoss.TRAIL_CANDLE));
