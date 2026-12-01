@@ -46,13 +46,16 @@ public class StrategyStatusService {
                          List<Trigger> triggers, Position position, Double todayPnl, LocalTime entryFrom, LocalTime entryUntil) {}
     /** A 5-minute candle of the index, for the Trading page chart. */
     public record Bar(Instant t, double o, double h, double l, double c) {}
-    /** One index's chart for today: its 5-minute candles, last price and yesterday's close. */
-    public record IndexChart(String index, Double spot, Double previousClose, List<Bar> bars) {}
+    /** The last trading day before today: its open, high, low and close, for the chart's day-level lines. */
+    public record PreviousDay(double open, double high, double low, double close) {}
+    /** One index's chart for today: its 5-minute candles, last price, yesterday's close and yesterday's levels. */
+    public record IndexChart(String index, Double spot, Double previousClose, List<Bar> bars, PreviousDay previousDay) {}
     /**
      * The Trading page's live view: the Nifty 50 chart for today (index, spot, previousClose, bars), every PAPER/LIVE
      * strategy's status, and {@code charts}: Nifty 50 first, then each other index the user's strategies trade.
      */
-    public record Today(String index, Double spot, Double previousClose, List<Bar> bars, List<Status> strategies, List<IndexChart> charts) {}
+    public record Today(String index, Double spot, Double previousClose, List<Bar> bars, List<Status> strategies, List<IndexChart> charts,
+                        PreviousDay previousDay) {}
 
     /** {@code signals}: when today's engine trades were signalled (their 5-min entry candle's close), oldest first. */
     record Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals) {}
@@ -84,13 +87,14 @@ public class StrategyStatusService {
         mine.stream().map(Status::underlying).filter(u -> u != null && !indexes.contains(u)).distinct().forEach(indexes::add);
         List<IndexChart> charts = indexes.stream().map(i -> chart(i, now)).toList();
         IndexChart main = charts.get(0);
-        return new Today(nifty, main.spot(), main.previousClose(), main.bars(), mine, charts);
+        return new Today(nifty, main.spot(), main.previousClose(), main.bars(), mine, charts, main.previousDay());
     }
 
     private IndexChart chart(String index, Instant now) {
         LocalDate today = now.atZone(IST).toLocalDate();
         List<Bar> bars = List.of();
         Double prevClose = null;
+        PreviousDay prevDay = null;
         try {
             var hit = barsCache.get(index);
             if (hit == null || !fresh(hit.at(), now)) {
@@ -99,17 +103,30 @@ public class StrategyStatusService {
                         .sorted(Comparator.comparing(Candle::timestamp)).toList();
                 Double pc = done.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().isBefore(today))
                         .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
+                PreviousDay pd = previousDay(done, today);
                 List<Bar> todays = done.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(today))
                         .map(c -> new Bar(c.timestamp(), c.open().doubleValue(), c.high().doubleValue(), c.low().doubleValue(), c.close().doubleValue())).toList();
-                hit = new Chart(now, pc, todays);
+                hit = new Chart(now, pc, todays, pd);
                 barsCache.put(index, hit);
             }
-            bars = hit.bars(); prevClose = hit.previousClose();
+            bars = hit.bars(); prevClose = hit.previousClose(); prevDay = hit.previousDay();
         } catch (RuntimeException e) {
             log.warn("STATUS_CHART_FAILED {}: {}", index, e.getMessage());
         }
         Double spot = bars.isEmpty() ? prevClose : Double.valueOf(bars.get(bars.size() - 1).c());   // no unboxing of a null close
-        return new IndexChart(index, spot, prevClose, bars);
+        return new IndexChart(index, spot, prevClose, bars, prevDay);
+    }
+
+    /** The open, high, low and close of the latest day before {@code today} among the candles (oldest first); null if none. */
+    static PreviousDay previousDay(List<Candle> candles, LocalDate today) {
+        LocalDate day = candles.stream().map(c -> c.timestamp().atZone(IST).toLocalDate()).filter(d -> d.isBefore(today))
+                .reduce((a, b) -> b).orElse(null);
+        if (day == null) return null;
+        List<Candle> of = candles.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(day)).toList();
+        return new PreviousDay(of.get(0).open().doubleValue(),
+                of.stream().mapToDouble(c -> c.high().doubleValue()).max().orElseThrow(),
+                of.stream().mapToDouble(c -> c.low().doubleValue()).min().orElseThrow(),
+                of.get(of.size() - 1).close().doubleValue());
     }
 
     /**
@@ -123,7 +140,7 @@ public class StrategyStatusService {
                 && Math.floorDiv(at.getEpochSecond() - grace, close) == Math.floorDiv(now.getEpochSecond() - grace, close);
     }
 
-    private record Chart(Instant at, Double previousClose, List<Bar> bars) {}
+    private record Chart(Instant at, Double previousClose, List<Bar> bars, PreviousDay previousDay) {}
 
     /**
      * Candles of one index, shared by every strategy (and the chart) on that index for as long as {@link #fresh} allows:

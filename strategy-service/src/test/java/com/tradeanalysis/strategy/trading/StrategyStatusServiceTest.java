@@ -37,6 +37,15 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void previousDayIsTheLatestEarlierDaysOpenHighLowClose() {
+        List<Candle> withOlder = new ArrayList<>(List.of(bar(YDAY.minusDays(1), 9, 15, 1, 99999, 1, 1)));
+        withOlder.addAll(bars);
+        assertThat(StrategyStatusService.previousDay(withOlder, TODAY))
+                .isEqualTo(new StrategyStatusService.PreviousDay(25850, 26000, 25800, 25900));
+        assertThat(StrategyStatusService.previousDay(bars.subList(2, 4), TODAY)).isNull();
+    }
+
+    @Test
     void theDoneNoteSaysWhenTheBrokerRefusedAnOrder() {
         // 16 Nov 2026: one strategy's BUY was rejected for margin, another's stop exit was rejected after it.
         LivePosition normal = position();
