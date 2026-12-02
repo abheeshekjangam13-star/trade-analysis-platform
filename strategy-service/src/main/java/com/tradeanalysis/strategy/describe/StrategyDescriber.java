@@ -55,6 +55,20 @@ public final class StrategyDescriber {
                     case "BOTH" -> "Both sides: CE on a close above yesterday's high, PE on a close below yesterday's low. Stop at yesterday's low (CE) / high (PE).";
                     default -> "Trades the engine's default side. Stop at yesterday's high or low.";
                 });
+                boolean ce = dirs.equals("CE"), both = dirs.equals("BOTH");
+                if ("true".equalsIgnoreCase(p.get("prevCandleConfirms")))
+                    out.add(both ? "Yesterday's candle must match the side: red for PE, green for CE." : ce ? "Yesterday's candle must be green." : "Yesterday's candle must be red.");
+                if (p.containsKey("prevBodyMinFraction")) out.add("Yesterday's body at least " + pct(p.get("prevBodyMinFraction")) + "% of its range.");
+                if (p.containsKey("prevCloseFraction")) {
+                    String f = pct(p.get("prevCloseFraction"));
+                    out.add(both ? "Yesterday must close in the bottom " + f + "% of its range for PE, top " + f + "% for CE."
+                            : "Yesterday must close in the " + (ce ? "top " : "bottom ") + f + "% of its range.");
+                }
+                if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
+                if (p.containsKey("breakBufferPoints")) out.add("The close must be at least " + p.get("breakBufferPoints") + " points beyond the level.");
+                if (p.containsKey("liquidityLookback") || p.containsKey("liquidityBodyPct"))
+                    out.add("Skip if a daily candle in the last " + p.getOrDefault("liquidityLookback", "0") + " sessions had a body of "
+                            + p.getOrDefault("liquidityBodyPct", "0") + "% or more between entry and target.");
             }
             case "GAP_FILL" -> {
                 out.add(idx + " gap fill: after an opening gap, trades back towards yesterday's close.");
@@ -161,6 +175,11 @@ public final class StrategyDescriber {
     private static String vixLimit(String v) {
         if (v == null) return null;
         try { return Double.parseDouble(v) == 0 ? null : v; } catch (NumberFormatException e) { return v; }
+    }
+
+    /** A 0-1 share as a percentage: "0.33" → "33", "0.5" → "50". */
+    private static String pct(String fraction) {
+        return new java.math.BigDecimal(fraction).movePointRight(2).stripTrailingZeros().toPlainString();
     }
 
     private static String num(double v) {

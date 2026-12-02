@@ -176,6 +176,7 @@ public class StrategyDescriptionParser {
             s.builtin("\\b(sl|stop(?:[- ]loss)?)\\s+(at|on|=)\\s+" + YDAY + "\\s+(high|low)\\b",
                     "Stop at yesterday's high (PE) / low (CE)");
             narrowRangeDays(s, YDAY);
+            previousDayFilters(s);
             s.builtin("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?range\\b", "Yesterday's high-low range");
         }
         // ── Gap fill: after an opening gap, trade back towards yesterday's close once price re-enters the gap (GapFillEngine) ──
@@ -568,6 +569,29 @@ public class StrategyDescriptionParser {
                 m -> s.setInt("narrowRangeDays", m.group(3), 2, 20, m));
         s.match("\\b(when\\s+)?" + yday + "\\s+(high\\s*[-/–]?\\s*low\\s+)?range\\s+(was|is)\\s+the\\s+(smallest|narrowest|lowest)\\s+(of|in)\\s+the\\s+last\\s+(?<n>\\d{1,2})\\s+(sessions|days|trading\\s+days)\\b",
                 m -> s.setInt("narrowRangeDays", m.group("n"), 2, 20, m));
+    }
+
+    /**
+     * The previous-day engine's filters on yesterday's candle, the clean break and the liquidity check, in the words
+     * StrategyDescriber writes (and close variants). Read before the general rules, which would take their numbers.
+     */
+    private static void previousDayFilters(Scan s) {
+        s.match("\\b(yesterday'?s?|the\\s+previous(\\s+day'?s?)?)\\s+(daily\\s+)?candle\\s+(must|should)\\s+(be\\s+)?(red|green|match\\s+the\\s+side)\\b(\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce)?",
+                m -> s.set("prevCandleConfirms", "true", m, "Yesterday's candle must point the trade's way: red for PE, green for CE"));
+        s.match("\\byesterday'?s?\\s+(candle\\s+)?body\\s+(is\\s+|must\\s+be\\s+)?at\\s+least\\s+" + NUM + "\\s*%\\s+of\\s+its\\s+range\\b",
+                m -> s.setNum("prevBodyMinFraction", share(m.group(3)), 0.01, 1, m));
+        s.match("\\byesterday\\s+(must\\s+)?close[sd]?\\s+in\\s+the\\s+(bottom|top)\\s+" + NUM + "\\s*%\\s+of\\s+its\\s+range\\b(\\s+for\\s+(pe|ce)\\s*,\\s*(top|bottom)\\s+" + NUM + "\\s*%\\s+for\\s+(ce|pe))?",
+                m -> s.setNum("prevCloseFraction", share(m.group(3)), 0.01, 1, m));
+        s.match("\\b(the\\s+)?(entry\\s+)?close\\s+must\\s+be\\s+at\\s+least\\s+" + NUM + "\\s*(points?|pts?)\\s+(beyond|past|below|above)\\s+(the\\s+level|yesterday'?s?\\s+(low|high))\\b",
+                m -> s.setNum("breakBufferPoints", m.group(3), 0, 1000, m));
+        s.match("\\bskip\\s+if\\s+a\\s+daily\\s+candle\\s+in\\s+the\\s+last\\s+(\\d{1,3})\\s+sessions\\s+had\\s+a\\s+body\\s+of\\s+" + NUM
+                        + "\\s*%\\s+or\\s+more\\s+between\\s+(the\\s+)?entry\\s+and\\s+(the\\s+)?target\\b",
+                m -> { s.setInt("liquidityLookback", m.group(1), 1, 250, m); s.setNum("liquidityBodyPct", m.group(2), 0.1, 10, m); });
+    }
+
+    /** "33" (%) → "0.33", "50" → "0.5". */
+    private static String share(String percent) {
+        return new java.math.BigDecimal(percent).movePointLeft(2).stripTrailingZeros().toPlainString();
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
