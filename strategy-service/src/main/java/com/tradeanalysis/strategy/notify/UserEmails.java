@@ -274,6 +274,7 @@ final class UserEmails {
     /** The address the live-trading announcement sends users to (the admin chose the new address, whichever server sends it). */
     static final String NEW_APP_URL = "https://staging.sysgrowapp.com";
     static final String OLD_APP_ADDRESS = "sysgrow.in";
+    static final String OLD_APP_URL = "https://sysgrow.in";
     static final String SUPPORT_EMAIL = "admin@sysgrowapp.com";
 
     /**
@@ -297,14 +298,21 @@ final class UserEmails {
                     + " lots per order.", Tone.SUCCESS);
         } else {
             t.box("Upgrade to trade live", "Your current plan, " + plan + ", doesn't include live trading. To trade live, upgrade"
-                    + " to " + Plan.PREMIUM + " (" + price(Plan.PREMIUM) + ") or higher on My account. " + Plan.PREMIUM
+                    + " to " + Plan.PREMIUM + " (" + price(Plan.PREMIUM) + ") or higher on our current site, " + OLD_APP_URL + " (steps"
+                    + " below); your new plan reaches the new address within 1–2 hours. " + Plan.PREMIUM
                     + " includes up to " + Plan.PREMIUM.maxLiveStrategies() + " strategies trading live, up to "
                     + Plan.PREMIUM.maxLiveLots() + " lots per order, and " + Plan.PREMIUM.includedLiveOrders()
                     + " live orders each month.", Tone.INFO);
         }
         List<String> steps = new java.util.ArrayList<>();
-        steps.add("Log in at our new address, " + url + ", with your usual username and password.");
-        if (!live) steps.add("Upgrade to " + Plan.PREMIUM + " or higher on My account.");
+        if (!live) {
+            steps.add("Upgrade your plan on our current site: log in at " + OLD_APP_URL + ", open My account → Subscription,"
+                    + " choose " + Plan.PREMIUM + " or higher and pay.");
+            steps.add("Your upgraded plan becomes available at our new address, " + url + ", within 1–2 hours. Log in there"
+                    + " with your usual username and password, and continue the steps below there.");
+        } else {
+            steps.add("Log in at our new address, " + url + ", with your usual username and password.");
+        }
         steps.add(tradingIp != null
                 ? "Zerodha accepts API orders only from a static IP registered to you. Your dedicated trading IP is " + tradingIp
                   + ". It's also shown on My account under \"Your trading IP\"."
@@ -319,7 +327,8 @@ final class UserEmails {
         return t.para("How to set up live trading:")
                 .bullets(steps)
                 .box("SysGrow has a new address", "SysGrow now lives at " + url + ". The old address (" + OLD_APP_ADDRESS + ") still"
-                        + " works for now but will be retired, so please use the new address from today and bookmark it. Your"
+                        + " works for now (please use it only to upgrade your plan) but will be retired, so please use the new address"
+                        + " from today and bookmark it. Your"
                         + " account, strategies, backtests, trades and settings are all safe. Log in at the new address with your"
                         + " usual username and password and you'll find everything there.", Tone.WARNING)
                 .para("Live trading is open to existing users only for now. New sign-ups stay on paper trading while we finish"

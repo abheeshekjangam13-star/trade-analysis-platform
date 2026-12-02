@@ -83,9 +83,12 @@ class LiveTradingAnnouncementIntegrationTest {
         EmailNotification nagu = announcementFor("nagu");
         assertThat(nagu.getSubject()).isEqualTo("Live trading is now open for your SysGrow account");
         assertThat(nagu.getBody()).contains("we're sorry for keeping live trading on hold for so long",
-                "Your current plan, GOLD, doesn't include live trading", "upgrade to PREMIUM (₹2499/month)",
+                "Your current plan, GOLD, doesn't include live trading", "upgrade to PREMIUM (₹2499/month) or higher on our current site, https://sysgrow.in",
+                "log in at https://sysgrow.in, open My account → Subscription, choose PREMIUM or higher and pay",
+                "Your upgraded plan becomes available at our new address, https://staging.sysgrowapp.com, within 1–2 hours",
+                "please use it only to upgrade your plan",
                 "Your dedicated trading IP is 34.180.21.47", "https://staging.sysgrowapp.com/kite/callback",
-                "The old address (sysgrow.in) still works for now but will be retired", "Your account, strategies, backtests, trades and settings are all safe",
+                "The old address (sysgrow.in) still works for now (please use it only to upgrade your plan) but will be retired", "Your account, strategies, backtests, trades and settings are all safe",
                 "New sign-ups stay on paper trading", "Email us at admin@sysgrowapp.com", "Thank you for waiting",
                 "https://staging.sysgrowapp.com/account");
         assertThat(nagu.getBody()).doesNotContain("https://app.test");
@@ -93,7 +96,8 @@ class LiveTradingAnnouncementIntegrationTest {
         EmailNotification prem = announcementFor("prem");
         assertThat(prem.getBody()).contains("Your current plan, PREMIUM, includes live trading", "up to 8 strategies trading live",
                 "To get your dedicated trading IP, email admin@sysgrowapp.com");
-        assertThat(prem.getBody()).doesNotContain("Upgrade to PREMIUM or higher on My account", "34.93.182.13");
+        assertThat(prem.getBody()).contains("Log in at our new address, https://staging.sysgrowapp.com");
+        assertThat(prem.getBody()).doesNotContain("Upgrade your plan on our current site", "34.93.182.13");
     }
 
     @Test @Order(2)
