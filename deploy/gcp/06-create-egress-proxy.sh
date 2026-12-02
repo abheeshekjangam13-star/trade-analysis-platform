@@ -69,7 +69,6 @@ FilterType ere
 FilterDefaultDeny Yes
 FilterURLs Off
 DisableViaHeader Yes
-LogFile "/var/log/tinyproxy/tinyproxy.log"
 LogLevel Info
 CONF
 systemctl enable tinyproxy
