@@ -25,21 +25,35 @@
 
 ## 0. Before you start
 
+SysGrow production values used throughout this guide:
+
+| What | Value |
+|---|---|
+| Google account (GCP owner, certificates, email sender) | `admin@sysgrowapp.com` (Google Workspace) |
+| GCP project | `sysgrow-prod`, under the `sysgrowapp.com` organization |
+| App address (`DOMAIN`) | `app.sysgrowapp.com` |
+| Kite redirect URL (production Kite app) | `https://app.sysgrowapp.com/kite/callback` |
+| Razorpay webhook | `https://app.sysgrowapp.com/api/payments/webhook` |
+
 1. **Commit and push both repositories** – the VM deploys what is on GitHub (`main`).
-2. Have your domain's DNS settings at hand (you'll add one `A` record).
-3. Decide the subdomain, e.g. `trade.yourdomain.com`.
+2. Have the DNS settings for `sysgrowapp.com` at hand (you'll add one `A` record for `app`).
 
-## 1. GCP account and project (in the browser)
+## 1. GCP account and project (in the browser, as admin@sysgrowapp.com)
 
-1. Create the account at cloud.google.com (free trial), create a project, e.g. `trade-analysis`.
-2. Billing → **Budgets & alerts** → budget ₹10,000/month with alerts at 50 %, 90 %, 100 %.
+1. Sign in at console.cloud.google.com as `admin@sysgrowapp.com` and accept the terms. As a Workspace domain,
+   `sysgrowapp.com` gets a GCP **organization** automatically; create the project `sysgrow-prod` inside it.
+2. Billing: create a **Business** billing account in the name of RA ALLIANCE LLP (with its GSTIN), so invoices are
+   in the company's name. A new billing account gets the free-trial credit. Link it to `sysgrow-prod`.
+3. Billing → **Budgets & alerts** → budget ₹10,000/month with alerts at 50 %, 90 %, 100 %.
+4. Newer Workspace organizations allow only `@sysgrowapp.com` members in IAM (`iam.allowedPolicyMemberDomains`).
+   Use `admin@sysgrowapp.com` for everything, or relax that policy before adding a personal Gmail account.
 
 ## 2. Create the resources (Cloud Shell, ~10 minutes)
 
 Open Cloud Shell (the `>_` button in the console), then:
 
 ```bash
-gcloud config set project YOUR_PROJECT_ID
+gcloud config set project sysgrow-prod
 git clone https://github.com/abheeshekjangam13-star/trade-analysis-platform.git
 cd trade-analysis-platform/deploy/gcp && bash 01-create-gcp-resources.sh
 ```
@@ -49,9 +63,16 @@ It prints three things — **save them**:
 - the **Cloud SQL private IP** (`DB_HOST`),
 - the **database password** (shown only once).
 
-Then, at your domain registrar, add a DNS record: **`A`  `trade` → the static IP** (TTL 300).
-Using the bare domain (e.g. `DOMAIN=sysgrow.in`)? Add **`A` `@` → the static IP** and **`CNAME` `www` → the
-domain**; Caddy redirects `www.` to the bare domain.
+Then, wherever `sysgrowapp.com`'s DNS is managed, add a DNS record: **`A`  `app` → the static IP** (TTL 300).
+The Workspace MX records and the bare `sysgrowapp.com` are untouched. Check it before the first deploy (Caddy can
+only get the HTTPS certificate once it resolves):
+
+```bash
+dig +short app.sysgrowapp.com     # must print the static IP
+```
+
+Caddy also tries `www.app.sysgrowapp.com` (the `www.` redirect in the `Caddyfile`); with no DNS record for it, that
+only logs certificate retries and does not affect the site.
 
 ## 3. Set up the VM
 
@@ -91,6 +112,15 @@ openssl rand -base64 32   # → KITE_ENCRYPTION_KEY  (keep it forever: it decryp
 nano .env                 # DOMAIN, ACME_EMAIL, DB_HOST, DB_PASSWORD, the two keys above, KITE_API_KEY/SECRET
 ```
 
+SysGrow values in `.env` (email settings: section 8):
+
+```bash
+DOMAIN=app.sysgrowapp.com
+ACME_EMAIL=admin@sysgrowapp.com
+KITE_API_KEY=        # the production Kite app's key (section 7), not the one you use locally
+KITE_API_SECRET=
+```
+
 Keep a copy of `.env` somewhere safe (a password manager). It is the only place these secrets live.
 
 ## 5. (Optional) Copy your local data
@@ -105,16 +135,19 @@ creates the admin account on the login page).
 bash /opt/trade/trade-analysis-platform/deploy/gcp/03-deploy.sh
 ```
 
-The first build takes ~10–15 minutes (Maven + npm). It prints `Up: https://trade.yourdomain.com` when ready.
+The first build takes ~10–15 minutes (Maven + npm). It prints `Up: https://app.sysgrowapp.com` when ready.
 Caddy gets the HTTPS certificate automatically once the DNS record points at the VM.
 
 **Updates later:** push to GitHub, then run the same `03-deploy.sh` again.
 
 ## 7. After the first deploy
 
-- **Kite apps:** a Kite Connect app has one redirect URL. Set the platform app's redirect URL to
-  `https://trade.yourdomain.com/kite/callback` (or create a separate app for production, so your local setup
-  keeps working). Users' own Kite apps need the same redirect URL.
+- **Kite apps (one per environment):** a Kite Connect app has one redirect URL, and Kite sends the login back to
+  whatever is saved on the app (the app itself sends no redirect URL; the UI shows `<its own address>/kite/callback`).
+  So keep your local app on `http://localhost:5173/kite/callback`, and create a **separate production app** in the
+  Kite developer console with the redirect URL **`https://app.sysgrowapp.com/kite/callback`**; its key and secret
+  go in the VM's `.env` (`KITE_API_KEY`, `KITE_API_SECRET`). Users who connect their own Kite app (My Kite account)
+  need `https://app.sysgrowapp.com/kite/callback` on it too (or a separate app for production).
 - **Log in to Kite** from Market data (admin) each trading day, as before.
 - **Email and Razorpay:** see section 8.
 - **Live trading** starts off. To turn it on: register the static IP with Zerodha (Kite developer console → your
@@ -135,12 +168,13 @@ Until email is set up, emails are only written to the log. Check the setup any t
 payments** (admins only): it shows what is on, what is missing, and has a **Send test email** button. The deploy
 script prints the same at the end.
 
-Every change below is made in `~/trade/trade-analysis-platform/deploy/gcp/.env` on the VM, followed by
+Every change below is made in `/opt/trade/trade-analysis-platform/deploy/gcp/.env` on the VM, followed by
 `./03-deploy.sh`.
 
 ### Email (SMTP)
 
-GCP blocks outgoing port 25, so use port **587** (STARTTLS), which works. Pick one provider:
+GCP blocks outgoing port 25, so use port **587** (STARTTLS), which works. SysGrow uses its Google Workspace
+(first row); the others are alternatives:
 
 | Provider | MAIL_HOST | MAIL_USERNAME / MAIL_PASSWORD | Notes |
 |---|---|---|---|
@@ -151,10 +185,14 @@ GCP blocks outgoing port 25, so use port **587** (STARTTLS), which works. Pick o
 ```bash
 MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
-MAIL_USERNAME=alerts@yourdomain.com
+MAIL_USERNAME=admin@sysgrowapp.com
 MAIL_PASSWORD=the-app-password          # not your normal password
-MAIL_FROM=Trade Analysis <alerts@yourdomain.com>
+MAIL_FROM=SysGrow <admin@sysgrowapp.com>
 ```
+
+The app password: turn on 2-Step Verification for `admin@sysgrowapp.com`, then Google Account → Security → App
+passwords (if that option is missing, allow it in the Workspace Admin console). To send as `noreply@sysgrowapp.com`
+instead, add it as an alias of admin@ and use it in `MAIL_FROM` only.
 
 Then:
 1. Run `./03-deploy.sh`.
@@ -163,7 +201,11 @@ Then:
 3. If it fails, the error is shown there, and every email's status is listed below it, with **Retry** for failed
    ones.
 
-For good delivery (not spam), send from your own domain and add the SPF/DKIM records your provider gives you.
+For good delivery (not spam), add to `sysgrowapp.com`'s DNS:
+- **SPF:** `TXT` `@` → `v=spf1 include:_spf.google.com ~all` (if an SPF record already exists, add the include to
+  it rather than creating a second one).
+- **DKIM:** Workspace Admin console → Apps → Google Workspace → Gmail → Authenticate email → generate, add the
+  `TXT` record it shows, then click *Start authentication*.
 
 ### Razorpay
 
@@ -171,7 +213,7 @@ For good delivery (not spam), send from your own domain and add the SPF/DKIM rec
 2. **Test mode first:** Dashboard → Account & Settings → API Keys → *Generate test key*. Put the key id
    (`rzp_test_…`) and secret in `.env` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
 3. **Webhook:** Dashboard → Account & Settings → Webhooks → *Add new webhook*.
-   - URL: `https://trade.yourdomain.com/api/payments/webhook`
+   - URL: `https://app.sysgrowapp.com/api/payments/webhook`
    - Secret: any long random string (`openssl rand -hex 24`); put the same value in `RAZORPAY_WEBHOOK_SECRET`.
    - Active events: `payment.captured`, `payment.failed`, `order.paid`.
 
