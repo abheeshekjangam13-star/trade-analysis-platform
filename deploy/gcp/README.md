@@ -320,4 +320,4 @@ Account page shows them which IP to register.
 **When a proxy is down** (checked every minute in market hours): its users get no new live entries, and admins get a
 phone alert and an email naming them. Exits keep retrying through the same proxy; if it stays down, close those
 positions in Kite and check the proxy VM (`gcloud compute ssh egress-b --zone asia-south1-a --tunnel-through-iap`,
-`sudo systemctl status tinyproxy`, `/var/log/tinyproxy/tinyproxy.log`).
+`sudo systemctl status tinyproxy`, `sudo journalctl -u tinyproxy`).
