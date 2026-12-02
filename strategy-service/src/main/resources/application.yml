@@ -110,6 +110,7 @@ notifications:
 # Plans users can pick at sign-up or buy online; the rest show "Premium is coming shortly" (admins can still give any plan).
 plans:
   on-sale: ${PLANS_ON_SALE:FREE,GOLD}
+  upgradable: ${PLANS_UPGRADABLE:}               # plans existing users can also upgrade to on My account (e.g. PREMIUM,PREMIUM_PLUS,PREMIUM_PRO)
 
 # Razorpay one-time plan payments (see README "Payments"). Unset keys = online payments off.
 razorpay:

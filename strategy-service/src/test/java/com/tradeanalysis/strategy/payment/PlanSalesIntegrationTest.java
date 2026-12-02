@@ -80,6 +80,7 @@ class PlanSalesIntegrationTest {
         for (JsonNode p : plans) {
             boolean open = p.get("plan").asText().equals("FREE") || p.get("plan").asText().equals("GOLD");
             assertThat(p.get("available").asBoolean()).as(p.get("plan").asText()).isEqualTo(open);
+            assertThat(p.get("upgradable").asBoolean()).as(p.get("plan").asText() + " upgradable").isEqualTo(open);
         }
     }
 

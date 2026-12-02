@@ -100,11 +100,14 @@ public enum Plan {
     public record Info(Plan plan, String label, int pricePerMonth, int listPricePerMonth, int discountPercent, int maxStrategies,
                        int maxBacktestDays, boolean paperTrading, boolean liveTrading, boolean editStrategies,
                        int maxDeletes, int maxLiveStrategies, int maxLiveLots, int includedLiveOrders, List<String> features,
-                       /** Whether users can pick or buy it themselves now (false = coming shortly). */ boolean available) {}
+                       /** Whether users can pick or buy it themselves now (false = coming shortly). */ boolean available,
+                       /** Whether existing users can upgrade to it on My account (may be true while it isn't on sale at sign-up). */ boolean upgradable) {}
     public Info info() { return info(true); }
-    public Info info(boolean available) {
+    public Info info(boolean available) { return info(available, available); }
+    public Info info(boolean available, boolean upgradable) {
         return new Info(this, label(), pricePerMonth, listPricePerMonth, discountPercent, maxStrategies, maxBacktestDays,
-                paperTrading, liveTrading, editStrategies, maxDeletes, maxLiveStrategies, maxLiveLots, includedLiveOrders(), features, available);
+                paperTrading, liveTrading, editStrategies, maxDeletes, maxLiveStrategies, maxLiveLots, includedLiveOrders(), features,
+                available, upgradable);
     }
     public static List<Info> catalog() {
         return java.util.Arrays.stream(values()).map(Plan::info).toList();
