@@ -289,3 +289,35 @@ replaces the staging database with a copy of production, then switches off what 
 off and LIVE strategies set to PAPER, production's broker accounts and sessions, the push key and subscriptions, email
 history, PAN and 2FA secrets. Users and passwords, strategies, portfolios, backtests, candles and trades are kept.
 Staging's market data needs its own Kite app and a daily Kite login on staging, like production.
+
+## Trading IP groups (more families trading live)
+
+Zerodha (and Angel One) accept API orders only from the static IP registered on the user's app, and one static IP may
+be shared only within a family. Each family trading live is a **trading IP group**:
+
+- `default` is the trading VM's own static IP (production: `34.14.193.35`, Usha's family).
+- Every other group has its own small proxy VM with its own static IP. The app sends that group's users' broker calls
+  through it (HTTPS CONNECT: the proxy never sees keys or tokens). There is **never a fallback** to another group's IP.
+
+**Add a group** (staging first: `FOR_VM=trade-staging`):
+
+```bash
+bash 06-create-egress-proxy.sh B
+```
+
+It prints the public IP and an `EGRESS_GROUPS` entry. Put it in the trading VM's `.env` (comma-separated with any
+others) together with that VM's own IP, then run `03-deploy.sh` there:
+
+```bash
+EGRESS_GROUPS=B=10.160.0.10:8888@34.x.x.x
+EGRESS_DEFAULT_PUBLIC_IP=34.14.193.35
+```
+
+Then, on the Trading page (**Trading IPs**), move the family's users into group `B` (only while they have no LIVE
+strategies or open live positions), and have each of them register the group's IP on their Kite / Angel One app. Their
+Account page shows them which IP to register.
+
+**When a proxy is down** (checked every minute in market hours): its users get no new live entries, and admins get a
+phone alert and an email naming them. Exits keep retrying through the same proxy; if it stays down, close those
+positions in Kite and check the proxy VM (`gcloud compute ssh egress-b --zone asia-south1-a --tunnel-through-iap`,
+`sudo systemctl status tinyproxy`, `/var/log/tinyproxy/tinyproxy.log`).

@@ -25,9 +25,12 @@ public class BrokerAccounts {
     private final AngelAccounts angel;
     private final AppUserRepository users;
     private final Clock clock;
+    private final EgressGroups egress;
+    private final EgressHealth health;
 
-    public BrokerAccounts(KiteAccounts kite, AngelAccounts angel, AppUserRepository users, Clock clock) {
-        this.kite = kite; this.angel = angel; this.users = users; this.clock = clock;
+    public BrokerAccounts(KiteAccounts kite, AngelAccounts angel, AppUserRepository users, Clock clock,
+                          EgressGroups egress, EgressHealth health) {
+        this.kite = kite; this.angel = angel; this.users = users; this.clock = clock; this.egress = egress; this.health = health;
     }
 
     /** The account for this user's orders and broker views (Angel One if they connected it, else Kite). */
@@ -61,15 +64,27 @@ public class BrokerAccounts {
             throw new TradingException("You already connected a Kite account: disconnect it first to use Angel One");
     }
 
-    /** Why this user may not open LIVE positions, or null if they may (system/admins always; others: PREMIUM + own account). */
+    /**
+     * Why this user may not open LIVE positions, or null if they may (system/admins always; others: PREMIUM + own
+     * account). Anyone trading on their own account also needs their IP group set up here and its proxy answering.
+     */
     public String liveRefusal(Long userId) {
         if (userId == null) return null;
         AppUser u = users.findById(userId).orElse(null);
         if (u == null) return "Unknown user";
-        if (u.isAdmin()) return null;
+        String ip = hasOwnAccount(userId) ? ipRefusal(u) : null;
+        if (u.isAdmin()) return ip;
         if (!u.effectivePlan(clock.instant()).atLeast(Plan.PREMIUM))
             return "Live trading needs the PREMIUM plan (your plan is " + u.effectivePlan(clock.instant()) + ")";
         if (!hasOwnAccount(userId)) return "Connect your trading account first (Account page)";
+        return ip;
+    }
+
+    /** Why this user's IP group can't carry orders now (not configured here, or its proxy is down), or null. */
+    String ipRefusal(AppUser u) {
+        String group = EgressGroups.nameOf(u.getEgressGroup());
+        if (egress.find(group).isEmpty()) return EgressGroups.notConfigured(group);
+        if (health.down(group)) return "Trading IP " + group + " is unreachable right now: no new live entries (the admin has been alerted)";
         return null;
     }
 }

@@ -46,7 +46,7 @@ class KiteAccountIntegrationTest {
         jdbc.update("DELETE FROM trade_order");
         jdbc.update("DELETE FROM kite_account");
         jdbc.update("UPDATE trading_control SET kill_switch = FALSE, live_enabled = TRUE, live_restricted = FALSE, live_restricted_message = NULL, max_orders_per_day = 10, max_quantity_per_order = 130, daily_loss_limit = 5000");
-        doReturn(own).when(accounts).client(any());
+        doReturn(own).when(accounts).client(any(), any());
         when(own.profile()).thenReturn(new KiteApi.Profile("ZX9999", "Priya", "ZERODHA"));
     }
 
@@ -105,7 +105,7 @@ class KiteAccountIntegrationTest {
         assertThat(s.get("kiteUserId").asText()).isEqualTo("ZX9999");
         assertThat(s.toString()).doesNotContain("tok-xyz");
         assertThat(jdbc.queryForObject("SELECT access_token_enc FROM kite_account WHERE api_key = 'abc123key'", String.class)).isNotEqualTo("tok-xyz");
-        verify(accounts).client(new KiteSession.Credentials("abc123key", "tok-xyz", "ZX9999", "Priya"));
+        verify(accounts).client(any(), eq(new KiteSession.Credentials("abc123key", "tok-xyz", "ZX9999", "Priya")));
 
         when(own.margins()).thenReturn(new KiteApi.Margins(50_000, 50_000, 0));
         assertThat(call(get("/api/trading/broker/margins"), "goldie", 200).get("available").asDouble()).isEqualTo(50_000);

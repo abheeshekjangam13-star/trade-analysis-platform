@@ -49,8 +49,8 @@ class AngelAccountIntegrationTest {
         jdbc.update("DELETE FROM kite_account");
         jdbc.update("DELETE FROM angel_account");
         jdbc.update("UPDATE trading_control SET kill_switch = FALSE, live_enabled = TRUE, live_restricted = FALSE, live_restricted_message = NULL, max_orders_per_day = 10, max_quantity_per_order = 130, daily_loss_limit = 5000");
-        doReturn(own).when(angel).client(any());
-        doReturn(ownKite).when(kite).client(any());
+        doReturn(own).when(angel).client(any(), any());
+        doReturn(ownKite).when(kite).client(any(), any());
         when(own.profile()).thenReturn(new KiteApi.Profile("A123456", "Ravi", "ANGELONE"));
     }
 
@@ -98,7 +98,7 @@ class AngelAccountIntegrationTest {
         assertThat(s.toString()).doesNotContain("jwt-abc").doesNotContain("ref-1");
         assertThat(jdbc.queryForObject("SELECT jwt_token_enc FROM angel_account WHERE api_key = 'smartKey1'", String.class))
                 .isNotNull().doesNotContain("jwt-abc");   // encrypted at rest
-        verify(angel, atLeastOnce()).client(new AngelOneRestApi.Credentials("smartKey1", "jwt-abc", null));
+        verify(angel, atLeastOnce()).client(any(), org.mockito.ArgumentMatchers.eq(new AngelOneRestApi.Credentials("smartKey1", "jwt-abc", null)));
 
         // Broker views and the status come from their Angel One account.
         when(own.margins()).thenReturn(new KiteApi.Margins(40_000, 40_000, 0));

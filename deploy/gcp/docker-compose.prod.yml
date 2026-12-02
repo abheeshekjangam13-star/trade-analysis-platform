@@ -93,6 +93,8 @@ services:
       KITE_ENCRYPTION_KEY: ${KITE_ENCRYPTION_KEY:?set KITE_ENCRYPTION_KEY}
       APP_URL: https://${DOMAIN:?set DOMAIN}
       TRADING_RUNNER_ENABLED: ${TRADING_RUNNER_ENABLED:-true}
+      EGRESS_GROUPS: ${EGRESS_GROUPS:-}                       # trading IP groups (proxy VMs): name=host:port@publicIp,...
+      EGRESS_DEFAULT_PUBLIC_IP: ${EGRESS_DEFAULT_PUBLIC_IP:-}  # this VM's static IP (shown to users of the default group)
       MAIL_HOST: ${MAIL_HOST:-}
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
