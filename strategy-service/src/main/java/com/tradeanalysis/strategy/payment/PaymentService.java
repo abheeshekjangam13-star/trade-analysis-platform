@@ -102,8 +102,8 @@ public class PaymentService {
         if (current != Plan.FREE && current.ordinal() > plan.ordinal())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have " + current
                     + (me.getPlanExpiresAt() == null ? "" : " until " + me.getPlanExpiresAt()) + "; it includes " + plan);
-        // Plans not on sale yet: only users already on that plan may renew it.
-        if (!planSales.onSale(plan) && me.getPlan() != plan)
+        // Plans existing users can't upgrade to yet: only users already on that plan may renew it.
+        if (!planSales.upgradable(plan) && me.getPlan() != plan)
             throw new ResponseStatusException(HttpStatus.CONFLICT, com.tradeanalysis.strategy.user.PlanSales.COMING_SHORTLY);
         if (current == plan && me.getPlanExpiresAt() == null)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Your " + plan + " plan has no expiry; nothing to pay");
