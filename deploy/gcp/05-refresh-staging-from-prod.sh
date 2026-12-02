@@ -23,6 +23,13 @@ COMPOSE="docker compose -f docker-compose.prod.yml"
 
 on() { local vm=$1; shift; gcloud compute ssh "$vm" --zone "$ZONE" --tunnel-through-iap --command "$*" 2> >(grep -viE "numpy|tcp_upload|^$" >&2); }
 
+# Once users work on staging (STAGING_SERVES_USERS=true in its .env), a refresh would wipe their work: refuse.
+if on "$STAGING" "sudo grep -q '^STAGING_SERVES_USERS=true' $APP/.env"; then
+  echo "Refused: staging serves real users (STAGING_SERVES_USERS=true in $STAGING's .env). A refresh would overwrite"
+  echo "their strategies, trades and settings with production's. Remove that line there first only if you mean to."
+  exit 1
+fi
+
 echo "This REPLACES the staging database ($STAGING) with a copy of production ($PROD)."
 read -r -p "Type 'refresh' to continue: " answer
 [ "$answer" = "refresh" ] || { echo "Cancelled."; exit 1; }

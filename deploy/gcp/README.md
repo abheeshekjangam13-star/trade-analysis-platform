@@ -289,6 +289,8 @@ replaces the staging database with a copy of production, then switches off what 
 off and LIVE strategies set to PAPER, production's broker accounts and sessions, the push key and subscriptions, email
 history, PAN and 2FA secrets. Users and passwords, strategies, portfolios, backtests, candles and trades are kept.
 Staging's market data needs its own Kite app and a daily Kite login on staging, like production.
+Once users work on staging, `STAGING_SERVES_USERS=true` in staging's `.env` makes the script refuse, so their work is
+never overwritten.
 
 ## Trading IP groups (more families trading live)
 

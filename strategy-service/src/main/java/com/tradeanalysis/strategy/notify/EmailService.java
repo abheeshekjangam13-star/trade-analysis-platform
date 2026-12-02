@@ -125,6 +125,12 @@ public class EmailService {
         queue(u, EmailNotification.Kind.APP_INVITE, UserEmails.appLink(u, appUrl));
     }
 
+    /** ADMIN announcement: live trading is open (plan, setup steps, the user's trading IP or how to get one, new address). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void liveTradingOpen(AppUser u, String tradingIp, String note) {
+        queue(u, EmailNotification.Kind.LIVE_TRADING_OPEN, UserEmails.liveTradingOpen(u, tradingIp, note));
+    }
+
     /** A trading IP group's proxy went down: every active admin hears which users can't enter live trades. */
     @Transactional
     public void egressDown(String group, String publicIp, String error, java.util.List<String> affected) {
