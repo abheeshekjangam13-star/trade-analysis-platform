@@ -21,6 +21,9 @@ x-db: &db
   DB_NAME: ${DB_NAME:-trade_analysis}
   DB_USER: ${DB_USER:-trade}
   DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+  # Connections per service (three services use the database). Cloud SQL db-g1-small allows 50 in all, shared with
+  # staging: production keeps 10, staging sets DB_POOL_SIZE=3 in its .env.
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${DB_POOL_SIZE:-10}
 
 x-build: &build
   context: ../..
