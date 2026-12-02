@@ -75,6 +75,9 @@ import java.util.stream.Collectors;
  *   closes, PE only when below (needs N sessions of 5-min history before the day; see {@link #warmupDays}),
  *   narrowRangeDays (0 = off, 2-20) / excludeNarrowRangeDays (0 = off, above narrowRangeDays): trade only after an
  *   NR-N day that is not also an NR-M day, as in the previous-day mode (see {@link NarrowRange}),
+ *   openVsPrevRange (off) BELOW | ABOVE | INSIDE | OUTSIDE and prevCandleConfirms (false): day filters on the previous
+ *   session (today's 09:15 open against its range; CE only after a green session, PE only after a red one), see
+ *   {@link PrevSessionFilter},
  *   followThroughPoints / followThroughMinutes (off; both or neither, minutes a multiple of 5): close a trade whose index
  *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
  *   (NO_FOLLOW_THROUGH; see {@link FollowThrough})
@@ -95,6 +98,10 @@ public class NiftyOpeningBreakoutEngine {
         MonthEndExpiry.validate(params);   // skipMonthEndExpiry / onlyMonthEndExpiry: true or false, not both (every reference mode)
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
+        PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
+        if (!params.stringOr("openVsPrevRange", "").isBlank() && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+            throw new IllegalArgumentException("openVsPrevRange works with the opening-range breakout only");
         if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
             throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
@@ -305,6 +312,7 @@ public class NiftyOpeningBreakoutEngine {
     private BreakoutResult run(PriceSeries series, PriceSeries minutes, Params params, Long strategyId,
                                Instant now, LocalDate tradeFrom, boolean closeAtEnd) {
         Settings cfg = Settings.from(params);
+        PrevSessionFilter prevFilter = PrevSessionFilter.from(params);
 
         // Group and sort candles by IST trading date
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
@@ -382,6 +390,17 @@ public class NiftyOpeningBreakoutEngine {
                 days.add(narrow);
                 continue;
             }
+            // openVsPrevRange / prevCandleConfirms: the previous session's range and colour.
+            List<Candle> prevSession = dayIndex > 0 ? byDay.get(dates.get(dayIndex - 1)) : null;
+            if (prevFilter.on() && prevSession == null) {
+                days.add(new DayReport(date, gap, "NO_DATA", "No previous session in the data", 0));
+                continue;
+            }
+            String openBlock = prevFilter.dayBlock(prevSession, (openCandle == null ? refCandle : openCandle).open().doubleValue());
+            if (openBlock != null) {
+                days.add(new DayReport(date, gap, "NO_TRADE", openBlock, 0));
+                continue;
+            }
 
             // The reference range: the 5-min candles from referenceTime spanning referenceMinutes (one candle by default).
             Instant refEnd = refCandle.timestamp().plus(Duration.ofMinutes(cfg.referenceMinutes()));
@@ -399,6 +418,15 @@ public class NiftyOpeningBreakoutEngine {
             // WITH_GAP: trade only in the direction of the open's gap.
             boolean ceToday = cfg.allowCe() && (!cfg.withGap() || (gapPoints != null && gapPoints > 0));
             boolean peToday = cfg.allowPe() && (!cfg.withGap() || (gapPoints != null && gapPoints < 0));
+            if (prevFilter.confirms()) {   // CE only after a green session, PE only after a red one
+                ceToday &= prevFilter.allows(prevSession, true);
+                peToday &= prevFilter.allows(prevSession, false);
+                if (!ceToday && !peToday) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", "The previous session's colour doesn't match the side ("
+                            + (cfg.allowCe() && cfg.allowPe() ? "CE needs green, PE needs red" : cfg.allowCe() ? "CE needs a green session" : "PE needs a red session") + ")", 0));
+                    continue;
+                }
+            }
             if (trendAvg != null) {   // trade only with the trend: CE above the average, PE below it
                 ceToday &= prevClose0 != null && prevClose0 > trendAvg;
                 peToday &= prevClose0 != null && prevClose0 < trendAvg;
