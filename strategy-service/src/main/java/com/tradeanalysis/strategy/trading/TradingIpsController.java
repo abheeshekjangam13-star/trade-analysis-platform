@@ -33,13 +33,13 @@ public class TradingIpsController {
         return o;
     }
 
-    public record AnnouncementRequest(java.util.List<Long> userIds, String note) {}
+    public record AnnouncementRequest(java.util.List<Long> userIds, String note, LiveTradingAnnouncement.Template template) {}
 
     @PostMapping("/live-announcement")
-    @Operation(summary = "ADMIN: email picked users that live trading is open (their plan, setup steps, their trading IP, the new address)")
+    @Operation(summary = "ADMIN: email picked users that live trading is open (template LIVE_TRADING, the default) or that they can upgrade to Premium on sysgrow.in first (UPGRADE)")
     public LiveTradingAnnouncement.Result announce(@RequestBody AnnouncementRequest r) {
         if (r == null) throw new TradingException("Pick at least one user");
-        return announcement.send(r.userIds(), r.note());
+        return announcement.send(r.userIds(), r.note(), r.template());
     }
 
     @GetMapping("/my-ip")

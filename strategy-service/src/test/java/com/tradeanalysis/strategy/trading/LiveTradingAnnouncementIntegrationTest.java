@@ -105,4 +105,23 @@ class LiveTradingAnnouncementIntegrationTest {
         call(post("/api/trading/live-announcement").content("{\"userIds\":[" + id("prem") + "]}"), "prem", 403);
         call(post("/api/trading/live-announcement").content("{\"userIds\":[]}"), "admin", 400);
     }
+
+    @Test @Order(3)
+    void theUpgradeEmailGoesToUsersBelowPremiumOnly() throws Exception {
+        JsonNode r = call(post("/api/trading/live-announcement").content("{\"userIds\":[" + id("nagu") + "," + id("prem")
+                + "],\"template\":\"UPGRADE\"}"), "admin", 200);
+        assertThat(r.get("sent")).extracting(JsonNode::asText).containsExactly("nagu");
+        assertThat(r.get("skipped").get(0).asText()).contains("prem", "already on PREMIUM");
+
+        EmailNotification e = emails.findByUserIdOrderByCreatedAtDesc(id("nagu"), PageRequest.of(0, 50)).stream()
+                .filter(x -> x.getKind() == EmailNotification.Kind.PREMIUM_UPGRADE_OPEN).findFirst().orElseThrow();
+        assertThat(e.getSubject()).isEqualTo("Premium is open: upgrade now to start live trading");
+        assertThat(e.getBody()).contains("we're sorry for keeping live trading on hold for so long",
+                "Your current plan: GOLD", "Live trading comes with PREMIUM (₹2499/month)", "PREMIUM_PLUS (₹4499/month)",
+                "Log in at https://sysgrow.in", "Open My account → Subscription, choose PREMIUM, PREMIUM_PLUS or PREMIUM_PRO, and pay",
+                "Within 1–2 hours of your payment, we'll email you the new SysGrow address for live trading",
+                "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at admin@sysgrowapp.com",
+                "Upgrade now: https://sysgrow.in/account");
+        assertThat(e.getBody()).doesNotContain("staging.sysgrowapp.com");
+    }
 }

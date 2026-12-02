@@ -342,6 +342,44 @@ final class UserEmails {
                 .build();
     }
 
+    /**
+     * ADMIN announcement to users below Premium: Premium is open for existing users. They upgrade on the current site
+     * (sysgrow.in); within 1–2 hours of paying they get the live trading email with the new address and setup steps.
+     */
+    static Message premiumUpgradeOpen(AppUser u, String note) {
+        Plan plan = u.effectivePlan(java.time.Instant.now());
+        return EmailTemplate.subject("Premium is open: upgrade now to start live trading")
+                .headline("Upgrade to Premium to trade live")
+                .tone(Tone.SUCCESS)
+                .greeting(name(u))
+                .para("First, we're sorry for keeping live trading on hold for so long, and thank you for your patience. Premium"
+                        + " plans are now open for existing SysGrow users, so you can upgrade and start trading live on your own"
+                        + " Zerodha Kite account.")
+                .box("Your current plan: " + plan, "Live trading comes with " + Plan.PREMIUM + " (" + price(Plan.PREMIUM) + "): up to "
+                        + Plan.PREMIUM.maxLiveStrategies() + " strategies trading live, up to " + Plan.PREMIUM.maxLiveLots()
+                        + " lots per order, and " + Plan.PREMIUM.includedLiveOrders() + " live orders each month. "
+                        + Plan.PREMIUM_PLUS + " (" + price(Plan.PREMIUM_PLUS) + ") and " + Plan.PREMIUM_PRO + " ("
+                        + price(Plan.PREMIUM_PRO) + ") allow more.", Tone.INFO)
+                .para("How to upgrade:")
+                .bullets(List.of(
+                        "Log in at " + OLD_APP_URL + " with your usual username and password.",
+                        "Open My account → Subscription, choose " + Plan.PREMIUM + ", " + Plan.PREMIUM_PLUS + " or " + Plan.PREMIUM_PRO
+                                + ", and pay.",
+                        "Within 1–2 hours of your payment, we'll email you the new SysGrow address for live trading, with the"
+                                + " steps to set it up."))
+                .box("Please upgrade only at " + OLD_APP_ADDRESS, "Your account, strategies, backtests and trades are safe, and"
+                        + " you'll find all of them at the new address after you upgrade.", Tone.WARNING)
+                .para("Live trading is open to existing users only for now. New sign-ups stay on hold while we finish the"
+                        + " remaining work.")
+                .para("Questions? Email us at " + SUPPORT_EMAIL + ".")
+                .box("A note from the SysGrow team", note, Tone.INFO)
+                .action("Upgrade now", OLD_APP_URL + "/account")
+                .footnote("Live trading places real orders with real money on your own broker account. Options trading carries"
+                        + " a high risk of loss, and past or backtested results don't guarantee future returns. SysGrow does not"
+                        + " give investment advice.")
+                .build();
+    }
+
     static Message egressDown(AppUser admin, String group, String publicIp, String error, java.util.List<String> affected, String appUrl) {
         return EmailTemplate.subject("Trading IP " + group + " is down: no new live entries for its users")
                 .headline("Trading IP " + group + " is unreachable")

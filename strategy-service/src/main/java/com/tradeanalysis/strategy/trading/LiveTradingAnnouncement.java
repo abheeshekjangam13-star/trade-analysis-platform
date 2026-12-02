@@ -19,6 +19,9 @@ public class LiveTradingAnnouncement {
 
     public record Result(List<String> sent, List<String> skipped) {}
 
+    /** LIVE_TRADING: live trading is open (setup steps, new address). UPGRADE: upgrade to Premium on sysgrow.in first. */
+    public enum Template { LIVE_TRADING, UPGRADE }
+
     private final AppUserRepository users;
     private final EmailService emails;
     private final EgressGroups egress;
@@ -31,7 +34,11 @@ public class LiveTradingAnnouncement {
     }
 
     @Transactional
-    public Result send(Collection<Long> userIds, String note) {
+    public Result send(Collection<Long> userIds, String note) { return send(userIds, note, Template.LIVE_TRADING); }
+
+    @Transactional
+    public Result send(Collection<Long> userIds, String note, Template template) {
+        Template tpl = template == null ? Template.LIVE_TRADING : template;
         trading.requireAdmin("send the live trading email");
         if (userIds == null || userIds.isEmpty()) throw new TradingException("Pick at least one user");
         String n = note == null || note.isBlank() ? null : note.trim();
@@ -42,10 +49,17 @@ public class LiveTradingAnnouncement {
             if (u == null) { skipped.add("#" + id + ": no such user"); continue; }
             if (u.getStatus() != AppUser.Status.ACTIVE) { skipped.add(u.getUsername() + ": not active (" + u.getStatus() + ")"); continue; }
             if (u.getEmail() == null || u.getEmail().isBlank()) { skipped.add(u.getUsername() + ": no email address"); continue; }
-            emails.liveTradingOpen(u, tradingIp(u), n);
+            if (tpl == Template.UPGRADE) {
+                var plan = u.effectivePlan(java.time.Instant.now());
+                if (plan.liveTrading()) { skipped.add(u.getUsername() + ": already on " + plan + " (send the live trading email)"); continue; }
+                emails.premiumUpgradeOpen(u, n);
+            } else {
+                emails.liveTradingOpen(u, tradingIp(u), n);
+            }
             sent.add(u.getUsername());
         }
-        if (!sent.isEmpty()) audit.record("LIVE_TRADING_EMAIL", "sent to " + String.join(", ", sent));
+        if (!sent.isEmpty())
+            audit.record(tpl == Template.UPGRADE ? "PREMIUM_UPGRADE_EMAIL" : "LIVE_TRADING_EMAIL", "sent to " + String.join(", ", sent));
         return new Result(sent, skipped);
     }
 
