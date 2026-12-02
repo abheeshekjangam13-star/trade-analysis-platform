@@ -50,6 +50,15 @@ class StrategyDescriberTest {
                 "targetPoints", "200", "entryUntil", "14:00", "trailMinutes", "5", "trailAfterPoints", "1000", "maxTradesPerDay", "1",
                 "onlyMonthEndExpiry", "true", "lots", "1", "costPerTrade", "85"));
         roundTrip(B, m("directions", "WITH_GAP", "gapFilter", "ANY_GAP", "gapPct", "0.3", "targetPoints", "0", "slippagePoints", "2"));
+        // Filters on the previous session: where today opens against its range, and its colour.
+        roundTrip(B, m("directions", "PE", "underlying", "NIFTY", "referenceMinutes", "30", "openVsPrevRange", "BELOW", "skipDays", "MON",
+                "maxStopPoints", "60", "targetPoints", "80", "entryUntil", "12:30", "maxTradesPerDay", "1", "trailAfterPoints", "1000",
+                "lots", "2", "costPerTrade", "85"));
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "30", "initialStop", "OPPOSITE", "prevCandleConfirms", "true", "skipDays", "MON",
+                "maxStopPoints", "80", "targetPoints", "80", "entryUntil", "12:30", "maxTradesPerDay", "1", "trailAfterPoints", "1000", "lots", "2"));
+        roundTrip(B, m("directions", "BOTH", "prevCandleConfirms", "true", "openVsPrevRange", "OUTSIDE", "targetPoints", "40"));
+        roundTrip(B, m("directions", "CE", "prevCandleConfirms", "true", "openVsPrevRange", "ABOVE"));
+        roundTrip(B, m("directions", "CE", "openVsPrevRange", "INSIDE", "gapFilter", "FLAT", "gapPct", "0.2"));
     }
 
     @Test

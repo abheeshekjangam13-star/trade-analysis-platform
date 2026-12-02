@@ -110,6 +110,16 @@ public final class StrategyDescriber {
                     default -> { }
                 }
                 gap(p, out);
+                switch (p.getOrDefault("openVsPrevRange", "").toUpperCase(Locale.ROOT)) {
+                    case "BELOW" -> out.add("Only when the day opens below the previous session's low.");
+                    case "ABOVE" -> out.add("Only when the day opens above the previous session's high.");
+                    case "INSIDE" -> out.add("Only when the day opens inside the previous session's range.");
+                    case "OUTSIDE" -> out.add("Only when the day opens outside the previous session's range.");
+                    default -> { }
+                }
+                if ("true".equalsIgnoreCase(p.get("prevCandleConfirms")))
+                    out.add(dirs.equals("PE") ? "Only after a red session." : dirs.equals("CE") ? "Only after a green session."
+                            : "Only after a session in the trade's direction: red for PE, green for CE.");
                 if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
                 if (p.containsKey("breakoutStrength")) out.add("Breakout strength " + p.get("breakoutStrength") + ".");
                 if (p.containsKey("failedBreakoutPoints")) out.add("Failed breakout exit " + p.get("failedBreakoutPoints") + " points.");

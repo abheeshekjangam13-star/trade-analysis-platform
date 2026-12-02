@@ -124,6 +124,14 @@ public class StrategyDescriptionParser {
                         + NUM + "\\s*(points?|pts?)\\s+(in\\s+(its\\s+)?favou?r\\s+)?(within|in)\\s+" + NUM + "\\s*(minutes?|mins?)\\b",
                 m -> { s.setNum("followThroughPoints", m.group(10), 1, 1000, m); s.setNum("followThroughMinutes", m.group(15), 5, 360, m); });
 
+        // Opening-range filters on the previous session (openVsPrevRange / prevCandleConfirms), read before the
+        // previous-day and gap rules, which would take "opens below ... low" as a reference mode or a gap.
+        String PREV_SESSION = "(the\\s+)?(previous|prior|last)\\s+session'?s?";
+        s.match("\\bonly\\s+when\\s+the\\s+day\\s+opens\\s+(below|above|inside|outside)\\s+" + PREV_SESSION + "\\s+(low|high|range)\\b",
+                m -> s.set("openVsPrevRange", m.group(1).toUpperCase(Locale.ROOT), m, "Opens " + m.group(1).toLowerCase(Locale.ROOT) + " the previous session's " + m.group(4).toLowerCase(Locale.ROOT)));
+        s.match("\\bonly\\s+after\\s+a\\s+(red|green)\\s+session\\b|\\bonly\\s+after\\s+a\\s+session\\s+in\\s+the\\s+trade'?s\\s+direction\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce\\b",
+                m -> s.set("prevCandleConfirms", "true", m, "The previous session must point the trade's way: red for PE, green for CE"));
+
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");
         if (cpr) {
