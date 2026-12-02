@@ -30,7 +30,7 @@ SysGrow production values used throughout this guide:
 | What | Value |
 |---|---|
 | Google account (GCP owner, certificates, email sender) | `admin@sysgrowapp.com` (Google Workspace) |
-| GCP project | `sysgrow-prod`, under the `sysgrowapp.com` organization |
+| GCP project | `project-757bc2c7-9827-4b72-adb` (moved into the `sysgrowapp.com` organization) |
 | App address (`DOMAIN`) | `app.sysgrowapp.com` |
 | Kite redirect URL (production Kite app) | `https://app.sysgrowapp.com/kite/callback` |
 | Razorpay webhook | `https://app.sysgrowapp.com/api/payments/webhook` |
@@ -41,9 +41,9 @@ SysGrow production values used throughout this guide:
 ## 1. GCP account and project (in the browser, as admin@sysgrowapp.com)
 
 1. Sign in at console.cloud.google.com as `admin@sysgrowapp.com` and accept the terms. As a Workspace domain,
-   `sysgrowapp.com` gets a GCP **organization** automatically; create the project `sysgrow-prod` inside it.
+   `sysgrowapp.com` gets a GCP **organization** automatically; the production project (`project-757bc2c7-9827-4b72-adb`) was moved into it from a personal organization; a new setup would create its project there.
 2. Billing: create a **Business** billing account in the name of RA ALLIANCE LLP (with its GSTIN), so invoices are
-   in the company's name. A new billing account gets the free-trial credit. Link it to `sysgrow-prod`.
+   in the company's name. A new billing account gets the free-trial credit. Link it to the project.
 3. Billing → **Budgets & alerts** → budget ₹10,000/month with alerts at 50 %, 90 %, 100 %.
 4. Newer Workspace organizations allow only `@sysgrowapp.com` members in IAM (`iam.allowedPolicyMemberDomains`).
    Use `admin@sysgrowapp.com` for everything, or relax that policy before adding a personal Gmail account.
@@ -53,7 +53,7 @@ SysGrow production values used throughout this guide:
 Open Cloud Shell (the `>_` button in the console), then:
 
 ```bash
-gcloud config set project sysgrow-prod
+gcloud config set project project-757bc2c7-9827-4b72-adb
 git clone https://github.com/abheeshekjangam13-star/trade-analysis-platform.git
 cd trade-analysis-platform/deploy/gcp && bash 01-create-gcp-resources.sh
 ```
@@ -237,3 +237,55 @@ docker compose -f docker-compose.prod.yml restart strategy-service # restart one
 ```
 
 Backups: Cloud SQL → `trade-db` → Backups (daily, 7 kept; restore from there or to a point in time).
+
+## Staging (paper trading only)
+
+A second VM for testing changes before they reach production. It has **its own static IP that is never registered
+with Zerodha**, so Kite refuses any live order from it, whatever the app's switches say.
+
+| | Staging | Production |
+|---|---|---|
+| VM | `trade-staging` (e2-medium) | `trade-app` (e2-standard-2) |
+| Static IP | `34.93.182.13` (never whitelisted) | `34.14.193.35` (whitelisted with Zerodha) |
+| Address | `https://staging.sysgrowapp.com` | the production domain |
+| Database | `trade_analysis_staging`, user `trade_staging` (same Cloud SQL instance) | `trade_analysis`, user `trade` |
+| Branch (both repos) | `staging` | `main` |
+| Kite app | a separate one, redirect `https://staging.sysgrowapp.com/kite/callback` | the production app |
+| Email / Razorpay | email off (only logged); Razorpay test keys only | live |
+
+The staging database user owns only its own database and is not in `cloudsqlsuperuser`; the production database
+accepts connections from `trade` only (`REVOKE CONNECT ON DATABASE trade_analysis FROM PUBLIC`), so staging can't
+read production data.
+
+**Created with** (from this folder, in Cloud Shell or with `gcloud` signed in as admin@sysgrowapp.com):
+
+```bash
+VM=trade-staging IP_NAME=trade-staging-ip DB_NAME=trade_analysis_staging DB_USER=trade_staging \
+MACHINE_TYPE=e2-medium bash 01-create-gcp-resources.sh
+```
+
+then `02-setup-vm.sh` on the VM, its own read-only deploy key for `trade-analysis-ui` (as in section 3), both repos
+checked out on `staging` (`git checkout -B staging origin/staging`), and a `.env` like production's but with the
+values in the table above. DNS: **`A` `staging` → `34.93.182.13`** at `sysgrowapp.com`'s DNS provider.
+
+**Workflow:** push to `staging` in either repo, deploy staging, test (paper trades), then merge `staging` into
+`main` and deploy production:
+
+```bash
+gcloud compute ssh trade-staging --zone asia-south1-a --tunnel-through-iap \
+  --command 'bash /opt/trade/trade-analysis-platform/deploy/gcp/03-deploy.sh'
+```
+
+Never put production's `KITE_API_KEY`, `KITE_ENCRYPTION_KEY`, Razorpay live keys or mail settings on staging, and
+never add `34.93.182.13` to any Kite app's IP whitelist.
+
+**Connections:** production and staging share one Cloud SQL instance (db-g1-small: 50 connections). `DB_POOL_SIZE`
+in `.env` sets each service's pool (JDBC and the gateway's R2DBC): production leaves it at the default 10 (30 in
+all), staging sets `DB_POOL_SIZE=3` (9). Without it, starting staging uses up the instance and production can't
+reconnect after a restart.
+
+**Copying production data to staging:** `bash 05-refresh-staging-from-prod.sh` (from a machine with `gcloud`). It
+replaces the staging database with a copy of production, then switches off what must not act on staging: live trading
+off and LIVE strategies set to PAPER, production's broker accounts and sessions, the push key and subscriptions, email
+history, PAN and 2FA secrets. Users and passwords, strategies, portfolios, backtests, candles and trades are kept.
+Staging's market data needs its own Kite app and a daily Kite login on staging, like production.

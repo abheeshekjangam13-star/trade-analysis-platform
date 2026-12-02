@@ -2,16 +2,21 @@
 # Creates everything the app needs in your GCP project. Run it once in Cloud Shell (console.cloud.google.com →
 # the >_ button), from this folder:  bash 01-create-gcp-resources.sh
 # Re-running is safe: steps that already exist are skipped.
+#
+# Staging (its own VM, static IP, database and user on the same Cloud SQL instance; paper trading only):
+#   VM=trade-staging IP_NAME=trade-staging-ip DB_NAME=trade_analysis_staging DB_USER=trade_staging \
+#   MACHINE_TYPE=e2-medium bash 01-create-gcp-resources.sh
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}"
 REGION=asia-south1          # Mumbai: closest to NSE / Zerodha
 ZONE=asia-south1-a
-VM=trade-app
-IP_NAME=trade-ip
+VM="${VM:-trade-app}"
+IP_NAME="${IP_NAME:-trade-ip}"
+MACHINE_TYPE="${MACHINE_TYPE:-e2-standard-2}"
 SQL=trade-db
-DB_NAME=trade_analysis
-DB_USER=trade
+DB_NAME="${DB_NAME:-trade_analysis}"
+DB_USER="${DB_USER:-trade}"
 
 [ -n "$PROJECT_ID" ] || { echo "Set a project first: gcloud config set project <PROJECT_ID>"; exit 1; }
 echo "Project: $PROJECT_ID   Region: $REGION"
@@ -62,9 +67,9 @@ if ! gcloud sql users list --instance "$SQL" --format='value(name)' | grep -qx "
 fi
 DB_HOST=$(gcloud sql instances describe "$SQL" --format='value(ipAddresses[0].ipAddress)')
 
-echo "== VM: e2-standard-2 (2 vCPU, 8 GB), Debian 12, 30 GB disk, with the static IP"
+echo "== VM $VM: $MACHINE_TYPE, Debian 12, 30 GB disk, with the static IP"
 exists gcloud compute instances describe "$VM" --zone "$ZONE" \
-  || gcloud compute instances create "$VM" --zone "$ZONE" --machine-type e2-standard-2 \
+  || gcloud compute instances create "$VM" --zone "$ZONE" --machine-type "$MACHINE_TYPE" \
        --image-family debian-12 --image-project debian-cloud --boot-disk-size 30GB --boot-disk-type pd-balanced \
        --address "$STATIC_IP" --tags trade-web --shielded-secure-boot --deletion-protection
 
