@@ -32,11 +32,24 @@ import java.util.stream.Collectors;
  *   was the smallest of the last N sessions (yesterday included; NR7 = 7, NR4 = 4). With excludeNarrowRangeDays M
  *   (above N), skip the day when yesterday was also an NR-M day, so an NR4 strategy and an NR7 one never trade the
  *   same day.
+ * - Optional filters on yesterday's daily candle (each side checked on its own when directions is BOTH):
+ *   prevCandleConfirms (false): PE only after a red day (close below open), CE only after a green one;
+ *   prevBodyMinFraction (0 = off, up to 1): yesterday's body |close − open| at least this share of its high-low range;
+ *   prevCloseFraction (0 = off, up to 1): yesterday closed in this bottom share of its range for PE
+ *   ((close − low) / (high − low) ≤ x), top share for CE.
+ * - Optional trend filter, trendSma N (0 = off, 2-200): PE only when yesterday's close is below the average of the last
+ *   N session closes (yesterday included), CE only when above, as in the opening-range engine.
+ * - Optional clean break, breakBufferPoints (0): the entry close must be at least this many points beyond yesterday's
+ *   low (PE) / high (CE); the stop stays at the other side of the range.
+ * - Target: targetPoints, or targetR (0 = off; not with targetPoints) × the initial risk |entry − stop| (after the cap).
+ * - Optional liquidity filter, liquidityLookback L (sessions) with liquidityBodyPct X (both or neither; needs a target):
+ *   no trade when one of the last L daily candles has a body of X% of its open or more that overlaps the price zone
+ *   between entry and target. The day's one chance is then used up.
  *
  * Selected by {@code referenceMode=PREVIOUS_DAY} in the strategy's parameters; see {@link BacktestEngine}.
- * Parameters used: lots (2), underlying, targetPoints (0), maxStopPoints (0 = no cap), entryUntil (14:00), skipDays (none), costPerTrade (0),
+ * Parameters used: lots (2), underlying, targetPoints (0), targetR (0), maxStopPoints (0 = no cap), entryUntil (14:00), skipDays (none), costPerTrade (0),
  * directions (PE when empty, so older PE-only strategies keep their results; CE, PE or BOTH),
- * narrowRangeDays (0 = off, 2-20), excludeNarrowRangeDays (0 = off, above narrowRangeDays, up to 20).
+ * narrowRangeDays (0 = off, 2-20), excludeNarrowRangeDays (0 = off, above narrowRangeDays, up to 20), and the filters above.
  */
 @Component
 public class PreviousRangeEngine {
@@ -133,6 +146,49 @@ public class PreviousRangeEngine {
                     continue;
                 }
             }
+            // Filters on yesterday's daily candle and the trend: each can rule out one side or both.
+            boolean ceToday = cfg.allowCe(), peToday = cfg.allowPe();
+            List<String> why = new ArrayList<>();
+            double pOpen = prevDay.get(0).open().doubleValue(), pRange = pHigh - pLow;
+            if (cfg.prevCandleConfirms()) {
+                if (ceToday && !(pClose > pOpen)) { ceToday = false; why.add("yesterday was not green"); }
+                if (peToday && !(pClose < pOpen)) { peToday = false; why.add("yesterday was not red"); }
+            }
+            if (cfg.prevBodyMinFraction() > 0 && (ceToday || peToday)
+                    && (pRange <= 0 || Math.abs(pClose - pOpen) / pRange < cfg.prevBodyMinFraction())) {
+                ceToday = peToday = false;
+                why.add(String.format("yesterday's body %.0f was under %s of its range %.0f",
+                        Math.abs(pClose - pOpen), pct(cfg.prevBodyMinFraction()), pRange));
+            }
+            if (cfg.prevCloseFraction() > 0 && (ceToday || peToday)) {
+                double pos = pRange <= 0 ? 0.5 : (pClose - pLow) / pRange;
+                if (ceToday && pos < 1 - cfg.prevCloseFraction()) { ceToday = false; why.add("yesterday didn't close in the top " + pct(cfg.prevCloseFraction()) + " of its range"); }
+                if (peToday && pos > cfg.prevCloseFraction()) { peToday = false; why.add("yesterday didn't close in the bottom " + pct(cfg.prevCloseFraction()) + " of its range"); }
+            }
+            if (cfg.trendSma() > 0 && (ceToday || peToday)) {
+                if (i < cfg.trendSma()) {
+                    days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_DATA",
+                            "Fewer than " + cfg.trendSma() + " earlier sessions for the trend average", 0));
+                    continue;
+                }
+                double avg = 0;
+                for (int k = i - cfg.trendSma(); k < i; k++) avg += lastClose(byDay.get(dates.get(k)));
+                avg /= cfg.trendSma();
+                if (ceToday && !(pClose > avg)) { ceToday = false; why.add(String.format("yesterday's close %.2f is not above the %d-day average %.2f", pClose, cfg.trendSma(), avg)); }
+                if (peToday && !(pClose < avg)) { peToday = false; why.add(String.format("yesterday's close %.2f is not below the %d-day average %.2f", pClose, cfg.trendSma(), avg)); }
+            }
+            if (!ceToday && !peToday) {
+                String reason = String.join("; ", why);
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE",
+                        Character.toUpperCase(reason.charAt(0)) + reason.substring(1), 0));
+                continue;
+            }
+            if (cfg.liquidityLookback() > 0 && i < cfg.liquidityLookback()) {
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_DATA",
+                        "Fewer than " + cfg.liquidityLookback() + " previous sessions for the liquidity check", 0));
+                continue;
+            }
+
             double open = ref.open().doubleValue();
             if (open < pLow || open > pHigh) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE",
@@ -145,25 +201,36 @@ public class PreviousRangeEngine {
             Candle entryCandle = null;
             boolean call = false;
             double prevClose = ref.close().doubleValue();
+            double upLevel = pHigh + cfg.breakBufferPoints(), downLevel = pLow - cfg.breakBufferPoints();
             for (Candle c : trading) {
                 if (c.timestamp().plus(java.time.Duration.ofMinutes(5)).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(cfg.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
                 double spot = c.close().doubleValue();
-                if (cfg.allowCe() && prevClose <= pHigh && spot > pHigh) { entryCandle = c; call = true; break; }
-                if (cfg.allowPe() && prevClose >= pLow && spot < pLow) { entryCandle = c; call = false; break; }
+                if (ceToday && prevClose <= upLevel && spot > upLevel) { entryCandle = c; call = true; break; }
+                if (peToday && prevClose >= downLevel && spot < downLevel) { entryCandle = c; call = false; break; }
                 prevClose = spot;
             }
             if (entryCandle == null) {
+                String buffer = cfg.breakBufferPoints() > 0 ? " by " + num(cfg.breakBufferPoints()) + " points" : "";
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE",
-                        "No close " + (cfg.allowCe() && cfg.allowPe() ? "outside yesterday's range"
-                                : cfg.allowCe() ? "above yesterday's high" : "below yesterday's low") + " before the entry cutoff", 0));
+                        "No close " + (ceToday && peToday ? "outside yesterday's range" + buffer
+                                : ceToday ? "above yesterday's high" + buffer : "below yesterday's low" + buffer) + " before the entry cutoff", 0));
                 continue;
             }
 
             double entrySpot = entryCandle.close().doubleValue();
             String side = call ? "CE" : "PE";
             double stop = cfg.capStop(call, entrySpot, call ? pLow : pHigh);
+            double reward = cfg.targetR() > 0 ? cfg.targetR() * Math.max(1, Math.abs(entrySpot - stop)) : cfg.targetPoints();
+            double target = call ? entrySpot + reward : entrySpot - reward;
+            if (cfg.liquidityLookback() > 0) {
+                String block = liquidityBlock(byDay, dates, i, cfg, entrySpot, target);
+                if (block != null) {
+                    days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", block, 0));
+                    continue;
+                }
+            }
             int strike = cfg.underlying().strike(call, entrySpot);
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH", pHigh, pLow,
                     ref.timestamp(), entryCandle.timestamp(), entrySpot, side, strike, cfg.lots(), cfg.lotSize(), stop);
@@ -172,8 +239,7 @@ public class PreviousRangeEngine {
                     BigDecimal.valueOf(entrySpot), String.format("ENTRY %s | Strike %d | YesterdayHigh %.2f | YesterdayLow %.2f | Stop %.2f",
                             side, strike, pHigh, pLow, stop)));
 
-            FixedStopTrade.Exit exit = FixedStopTrade.exitFor(call, stop, entrySpot,
-                    call ? entrySpot + cfg.targetPoints() : entrySpot - cfg.targetPoints(), cfg.targetPoints() > 0, protect,
+            FixedStopTrade.Exit exit = FixedStopTrade.exitFor(call, stop, entrySpot, target, reward > 0, protect,
                     entryCandle, date, oneMin, now, closeAtEnd, trade::trackStop);
             if (exit == null) {   // live: still open now
                 openTrades.add(trade);
@@ -205,14 +271,46 @@ public class PreviousRangeEngine {
         return min;
     }
 
-    /** Trading sessions of history the narrow-range filter needs before the first trading day (0 when it is off). */
+    private static double lastClose(List<Candle> day) {
+        return day.stream().max(Comparator.comparing(Candle::timestamp)).orElseThrow().close().doubleValue();
+    }
+
+    /**
+     * Why the liquidity filter refuses a trade, or null: the most recent of the last liquidityLookback daily candles
+     * whose body is liquidityBodyPct of its open or more and overlaps the zone [lo, hi] between entry and target.
+     */
+    private static String liquidityBlock(Map<LocalDate, List<Candle>> byDay, List<LocalDate> dates, int i, Settings cfg,
+                                         double entry, double target) {
+        double lo = Math.min(entry, target), hi = Math.max(entry, target);
+        for (int k = i - 1; k >= i - cfg.liquidityLookback(); k--) {
+            List<Candle> d = byDay.get(dates.get(k)).stream().sorted(Comparator.comparing(Candle::timestamp)).toList();
+            double o = d.get(0).open().doubleValue(), c = d.get(d.size() - 1).close().doubleValue();
+            double bodyPct = Math.abs(c - o) / o * 100;
+            if (bodyPct >= cfg.liquidityBodyPct() && Math.max(o, c) > lo && Math.min(o, c) < hi)
+                return String.format("Liquidity block: the %s candle's body %.2f-%.2f (%.2f%%) lies between the entry %.2f and the target %.2f",
+                        dates.get(k), Math.min(o, c), Math.max(o, c), bodyPct, entry, target);
+        }
+        return null;
+    }
+
+    private static String pct(double fraction) { return num(fraction * 100) + "%"; }
+
+    private static String num(double v) {
+        String s = String.valueOf(Math.round(v * 100) / 100.0);
+        return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
+    }
+
+    /** Trading sessions of history the narrow-range, trend and liquidity filters need before the first trading day (0 when off). */
     public static int sessionsNeeded(Params params) {
-        return Math.max(Math.max(0, params.intOr("narrowRangeDays", 0)), Math.max(0, params.intOr("excludeNarrowRangeDays", 0)));
+        int n = Math.max(Math.max(0, params.intOr("narrowRangeDays", 0)), Math.max(0, params.intOr("excludeNarrowRangeDays", 0)));
+        return Math.max(n, Math.max(Math.max(0, params.intOr("trendSma", 0)), Math.max(0, params.intOr("liquidityLookback", 0))));
     }
 
     private record Settings(int lots, int lotSize, double targetPoints, LocalTime entryUntil, Set<DayOfWeek> skipDays,
                             double costPerTrade, Underlying underlying, boolean allowCe, boolean allowPe, double maxStopPoints,
-                            int narrowRangeDays, int excludeNarrowRangeDays) {
+                            int narrowRangeDays, int excludeNarrowRangeDays, boolean prevCandleConfirms,
+                            double prevBodyMinFraction, double prevCloseFraction, int trendSma, double breakBufferPoints,
+                            double targetR, int liquidityLookback, double liquidityBodyPct) {
 
         /** The range stop, moved closer to entry when it is further away than maxStopPoints (CE below entry, PE above). */
         double capStop(boolean call, double entry, double rangeStop) {
@@ -237,9 +335,37 @@ public class PreviousRangeEngine {
                 throw new IllegalArgumentException("excludeNarrowRangeDays needs narrowRangeDays");
             if (nrExclude != 0 && (nrExclude <= nr || nrExclude > 20))
                 throw new IllegalArgumentException("excludeNarrowRangeDays must be above narrowRangeDays and at most 20: " + nrExclude);
-            return new Settings(p.intOr("lots", 2), u.defaultLotSize, p.doubleOr("targetPoints", 0), entryUntil,
+            String confirms = p.stringOr("prevCandleConfirms", "false").trim().toLowerCase(Locale.ROOT);
+            if (!confirms.equals("true") && !confirms.equals("false"))
+                throw new IllegalArgumentException("prevCandleConfirms must be true or false: " + confirms);
+            double body = fraction(p, "prevBodyMinFraction"), closeIn = fraction(p, "prevCloseFraction");
+            int trend = p.intOr("trendSma", 0);
+            if (trend != 0 && (trend < 2 || trend > 200))
+                throw new IllegalArgumentException("trendSma must be 0 (off) or 2-200 sessions: " + trend);
+            double buffer = p.doubleOr("breakBufferPoints", 0);
+            if (buffer < 0 || buffer > 1000) throw new IllegalArgumentException("breakBufferPoints must be 0-1000: " + buffer);
+            double target = p.doubleOr("targetPoints", 0), targetR = p.doubleOr("targetR", 0);
+            if (targetR < 0 || targetR > 20) throw new IllegalArgumentException("targetR must be 0 (off) to 20: " + targetR);
+            if (targetR > 0 && target > 0) throw new IllegalArgumentException("Set targetR or targetPoints, not both");
+            int lookback = p.intOr("liquidityLookback", 0);
+            double bodyPct = p.doubleOr("liquidityBodyPct", 0);
+            if (lookback < 0 || lookback > 250) throw new IllegalArgumentException("liquidityLookback must be 0 (off) to 250 sessions: " + lookback);
+            if (bodyPct < 0 || bodyPct > 10) throw new IllegalArgumentException("liquidityBodyPct must be 0 (off) to 10: " + bodyPct);
+            if ((lookback > 0) != (bodyPct > 0))
+                throw new IllegalArgumentException("The liquidity filter needs both liquidityLookback and liquidityBodyPct");
+            if (lookback > 0 && target <= 0 && targetR <= 0)
+                throw new IllegalArgumentException("The liquidity filter needs a target (targetPoints or targetR)");
+            return new Settings(p.intOr("lots", 2), u.defaultLotSize, target, entryUntil,
                     parseDays(p.stringOr("skipDays", "")), p.doubleOr("costPerTrade", 0), u,
-                    !dirs.equals("PE"), !dirs.equals("CE"), cap, nr, nrExclude);
+                    !dirs.equals("PE"), !dirs.equals("CE"), cap, nr, nrExclude, confirms.equals("true"),
+                    body, closeIn, trend, buffer, targetR, lookback, bodyPct);
+        }
+
+        /** A 0-1 share setting (0 = off). */
+        private static double fraction(Params p, String name) {
+            double v = p.doubleOr(name, 0);
+            if (v < 0 || v > 1) throw new IllegalArgumentException(name + " must be 0 (off) to 1: " + v);
+            return v;
         }
 
         private static LocalTime parseTime(String name, String v) {

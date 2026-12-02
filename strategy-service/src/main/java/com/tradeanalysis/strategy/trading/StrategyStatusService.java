@@ -335,8 +335,10 @@ public class StrategyStatusService {
             pivot = (h + l + prev.get(prev.size() - 1).close().doubleValue()) / 3;
         }
         List<Trigger> out = new ArrayList<>();
-        if (ce) out.add(trigger(p, mode, true, up, down, pivot, up - s));
-        if (pe) out.add(trigger(p, mode, false, down, up, pivot, s - down));
+        // breakBufferPoints (previous day): the entry close must clear yesterday's high / low by this much; the stop stays put.
+        double buf = mode.equals("PREVIOUS_DAY") ? Math.max(0, p.doubleOr("breakBufferPoints", 0)) : 0;
+        if (ce) out.add(trigger(p, mode, true, up + buf, down, pivot, up + buf - s));
+        if (pe) out.add(trigger(p, mode, false, down - buf, up, pivot, s - (down - buf)));
         return out;
     }
 
@@ -344,7 +346,7 @@ public class StrategyStatusService {
      * The trade a trigger would open at its level, by the engines' rules: previous day → the other side of yesterday's
      * range; CPR → the pivot; opening range → initialStop (MIDPOINT of the range, OPPOSITE side, or BREAKOUT_CANDLE,
      * unknown until that candle). maxStopPoints pulls the stop to at most that far from entry. Target: targetPoints,
-     * or targetR × the initial risk (opening range only).
+     * or targetR × the initial risk (opening range and previous day).
      */
     private static Trigger trigger(Params p, String mode, boolean call, double level, double other, Double pivot, double distance) {
         // Plain ifs, not ?: chains: a ?: mixing double and a null Double unboxes the null and throws.
@@ -362,7 +364,7 @@ public class StrategyStatusService {
             if (stop == null) stop = capped;
             else stop = call ? Math.max(stop, capped) : Math.min(stop, capped);
         }
-        double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() ? p.doubleOr("targetR", 0) : 0;
+        double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() || mode.equals("PREVIOUS_DAY") ? p.doubleOr("targetR", 0) : 0;
         Double target = null;
         if (tp > 0) target = call ? level + tp : level - tp;
         else if (tr > 0 && stop != null) {

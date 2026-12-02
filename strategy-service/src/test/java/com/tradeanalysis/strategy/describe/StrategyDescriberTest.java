@@ -71,6 +71,15 @@ class StrategyDescriberTest {
                 "targetPoints", "80", "maxStopPoints", "40", "breakevenOnTrail", "true", "trailAfterPoints", "32", "trailMinutes", "0"));
         roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "CE", "underlying", "BANKNIFTY", "entryUntil", "11:00", "targetPoints", "0", "skipDays", "MON"));
         roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "lots", "2"));
+        // The red-candle breakdown: yesterday's candle, trend, clean break, 2R target and the liquidity filter.
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "PE", "underlying", "NIFTY", "prevCandleConfirms", "true",
+                "prevBodyMinFraction", "0.5", "prevCloseFraction", "0.33", "trendSma", "20", "breakBufferPoints", "10",
+                "liquidityLookback", "20", "liquidityBodyPct", "1", "targetR", "2", "maxStopPoints", "80", "entryUntil", "12:30",
+                "breakevenOnTrail", "true", "trailAfterPoints", "80", "trailMinutes", "0", "lots", "1"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "prevCandleConfirms", "true", "prevCloseFraction", "0.25",
+                "targetR", "1.5", "liquidityLookback", "30", "liquidityBodyPct", "0.75"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "CE", "prevCandleConfirms", "true", "prevCloseFraction", "0.4",
+                "breakBufferPoints", "15", "trendSma", "50", "targetPoints", "100"));
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "PE", "underlying", "BANKNIFTY", "gapPct", "0.5", "maxGapPct", "2", "gapFillTarget", "0.5",
                 "lots", "1", "skipMonthEndExpiry", "true"));
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "CE", "gapFillTarget", "1"));
