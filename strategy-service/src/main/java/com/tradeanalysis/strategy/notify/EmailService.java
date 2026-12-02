@@ -125,6 +125,14 @@ public class EmailService {
         queue(u, EmailNotification.Kind.APP_INVITE, UserEmails.appLink(u, appUrl));
     }
 
+    /** A trading IP group's proxy went down: every active admin hears which users can't enter live trades. */
+    @Transactional
+    public void egressDown(String group, String publicIp, String error, java.util.List<String> affected) {
+        users.findAll().stream()
+                .filter(a -> a.isAdmin() && a.getStatus() == AppUser.Status.ACTIVE && hasEmail(a))
+                .forEach(a -> queue(a, EmailNotification.Kind.EGRESS_DOWN, UserEmails.egressDown(a, group, publicIp, error, affected, appUrl)));
+    }
+
     /** ADMIN check of the mail setup: queues a test email to this user. Returns its id (or null without an address). */
     @Transactional
     public Long test(AppUser to) {

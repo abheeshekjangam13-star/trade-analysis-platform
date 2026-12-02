@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -50,13 +51,14 @@ public class AngelAccounts {
     private final NiftyOptions options;
     private final AppUserRepository users;
     private final ObjectMapper json;
-    private final RestClient http;
+    private final RestClient http;                       // this server's own IP: logout
+    private final Map<String, RestClient> httpByGroup;   // the user's own account calls, per IP group (EgressGroups)
     private final Clock clock;
     private final String loginUrl;
     private final String algoIdField;
 
     public AngelAccounts(JdbcTemplate jdbc, KiteSecrets secrets, AngelScripMaster symbols, NiftyOptions options,
-                         AppUserRepository users, ObjectMapper json, RestClient.Builder builder, Clock clock,
+                         AppUserRepository users, ObjectMapper json, RestClient.Builder builder, Clock clock, EgressGroups egress,
                          @Value("${angel.base-url:https://apiconnect.angelone.in}") String baseUrl,
                          @Value("${angel.login-url:https://smartapi.angelone.in/publisher-login}") String loginUrl,
                          @Value("${angel.public-ip:127.0.0.1}") String publicIp,
@@ -69,6 +71,15 @@ public class AngelAccounts {
                 .defaultHeader("X-UserType", "USER").defaultHeader("X-SourceID", "WEB")
                 .defaultHeader("X-ClientLocalIP", localIp).defaultHeader("X-ClientPublicIP", publicIp)
                 .defaultHeader("X-MACAddress", mac).build();
+        // Angel One checks X-ClientPublicIP against the IP registered on the user's app: each group sends its own.
+        Map<String, RestClient> byGroup = new HashMap<>();
+        for (EgressGroups.Group g : egress.all())
+            byGroup.put(g.name(), egress.builder(g, builder).baseUrl(baseUrl)
+                    .defaultHeader("X-UserType", "USER").defaultHeader("X-SourceID", "WEB")
+                    .defaultHeader("X-ClientLocalIP", localIp)
+                    .defaultHeader("X-ClientPublicIP", g.direct() || g.publicIp() == null ? publicIp : g.publicIp())
+                    .defaultHeader("X-MACAddress", mac).build());
+        this.httpByGroup = Map.copyOf(byGroup);
     }
 
     // ---- whose account trades -------------------------------------------------------------------------------------
@@ -78,13 +89,23 @@ public class AngelAccounts {
         Row r = row(userId).orElseThrow(() -> new TradingException("Connect your own Angel One account first (Account page)"));
         if (r.jwtEnc() == null)
             throw new TradingException("Your Angel One account is not logged in: use Log in to Angel One on the Account page");
-        return client(new AngelOneRestApi.Credentials(r.apiKey(), secrets.decrypt(r.jwtEnc()), r.clientCode()));
+        return client(userId, new AngelOneRestApi.Credentials(r.apiKey(), secrets.decrypt(r.jwtEnc()), r.clientCode()));
     }
 
     public boolean hasAccount(Long userId) { return userId != null && row(userId).isPresent(); }
 
-    /** Made for each call so a test can replace it. */
-    KiteApi client(AngelOneRestApi.Credentials creds) { return new AngelOneRestApi(http, creds, symbols, options, json, algoIdField); }
+    /** Made for each call so a test can replace it. The user's calls leave from their IP group's address. */
+    KiteApi client(Long userId, AngelOneRestApi.Credentials creds) {
+        return new AngelOneRestApi(httpFor(userId), creds, symbols, options, json, algoIdField);
+    }
+
+    /** The HTTP client for this user's own Angel One account: their IP group's; an unconfigured group is refused. */
+    RestClient httpFor(Long userId) {
+        String group = EgressGroups.nameOf(users.findById(userId).map(com.tradeanalysis.strategy.user.AppUser::getEgressGroup).orElse(null));
+        RestClient c = httpByGroup.get(group);
+        if (c == null) throw new TradingException(EgressGroups.notConfigured(group));
+        return c;
+    }
 
     // ---- the user's own account -----------------------------------------------------------------------------------
 
@@ -134,7 +155,7 @@ public class AngelAccounts {
         if (jwt == null) throw new TradingException("Missing auth token: log in to Angel One again");
         KiteApi.Profile p;
         try {
-            p = client(new AngelOneRestApi.Credentials(r.apiKey(), jwt, null)).profile();
+            p = client(userId, new AngelOneRestApi.Credentials(r.apiKey(), jwt, null)).profile();
         } catch (TradingException e) {
             throw new TradingException(e.getReason() + " (log in to Angel One again, and check the app's API key)");
         }

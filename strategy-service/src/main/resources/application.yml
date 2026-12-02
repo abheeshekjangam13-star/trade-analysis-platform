@@ -71,6 +71,16 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
+# Outbound IP groups for users' own broker orders (Zerodha: one static IP per family). "default" = this server's own
+# IP; each other group goes through its own proxy VM (deploy/gcp/06-create-egress-proxy.sh). An admin puts users in a
+# group on the Trading page. Format: name=proxyHost:port@publicIp, comma-separated. Never a fallback between groups.
+egress:
+  groups: ${EGRESS_GROUPS:}
+  default-public-ip: ${EGRESS_DEFAULT_PUBLIC_IP:}
+  health:
+    target: api.kite.trade:443                    # each proxy must open a tunnel to this, once a minute in market hours
+    interval-ms: 60000
+
 # Trading (paper/live orders through Kite). Live trading is switched on or off by an admin on the Trading page.
 trading:
   runner:

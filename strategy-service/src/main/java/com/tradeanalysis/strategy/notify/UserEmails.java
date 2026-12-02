@@ -271,6 +271,23 @@ final class UserEmails {
                 .build();
     }
 
+    static Message egressDown(AppUser admin, String group, String publicIp, String error, java.util.List<String> affected, String appUrl) {
+        return EmailTemplate.subject("Trading IP " + group + " is down: no new live entries for its users")
+                .headline("Trading IP " + group + " is unreachable")
+                .tone(Tone.WARNING)
+                .greeting(name(admin))
+                .para("The proxy for trading IP group " + group + " stopped answering, so its users' orders can't reach the broker "
+                        + "from their registered IP. New live entries for them are refused until it answers again.")
+                .details("Group", group,
+                        "Public IP", orDash(publicIp),
+                        "Error", orDash(error),
+                        "Users", affected.isEmpty() ? "-" : String.join(", ", affected))
+                .para("Exits keep retrying through the same proxy (never another IP). If it stays down, close their open "
+                        + "positions in Kite yourself, and check the proxy VM in Google Cloud.")
+                .action("Open the Trading page", appUrl + "/trading")
+                .build();
+    }
+
     static Message test(AppUser u, String appUrl) {
         return EmailTemplate.subject("Test email from SysGrow")
                 .headline("Email delivery works")

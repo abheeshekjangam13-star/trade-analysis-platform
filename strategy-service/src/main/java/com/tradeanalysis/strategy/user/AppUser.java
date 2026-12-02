@@ -87,6 +87,10 @@ public class AppUser {
     @Column(nullable = false)
     private boolean liveAccess;
 
+    // Outbound IP group for this user's own broker calls (EgressGroups); null = this server's own IP
+    @Column(length = 32)
+    private String egressGroup;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(name = "app_user_role",
             joinColumns = @JoinColumn(name = "user_id"),
@@ -129,6 +133,8 @@ public class AppUser {
     public void setPairStopPoints(Integer points) { this.pairStopPoints = points; }
     public boolean isLiveAccess()           { return liveAccess; }
     public void setLiveAccess(boolean on)   { this.liveAccess = on; }
+    public String getEgressGroup()          { return egressGroup; }
+    public void setEgressGroup(String g)    { this.egressGroup = g; }
 
     /** A GOLD/PREMIUM sign-up that hasn't paid yet (it reaches the admin only after paying). */
     public boolean awaitingSignupPayment() {

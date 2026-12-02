@@ -24,6 +24,7 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
@@ -59,16 +60,21 @@ public class KiteAccounts {
     private final KiteApi platform;
     private final AppUserRepository users;
     private final ObjectMapper json;
-    private final RestClient http;
+    private final RestClient http;                       // this server's own IP: Kite login (session token) and logout
+    private final Map<String, RestClient> httpByGroup;   // the user's own account calls (orders, positions, …), per IP group
     private final Clock clock;
     private final String loginUrl;
 
     public KiteAccounts(JdbcTemplate jdbc, KiteSecrets secrets, KiteApi platform, AppUserRepository users, ObjectMapper json,
-                        RestClient.Builder builder, Clock clock,
+                        RestClient.Builder builder, Clock clock, EgressGroups egress,
                         @Value("${kite.base-url:https://api.kite.trade}") String baseUrl,
                         @Value("${kite.login-url:https://kite.zerodha.com/connect/login}") String loginUrl) {
         this.jdbc = jdbc; this.secrets = secrets; this.platform = platform; this.users = users; this.json = json;
         this.http = builder.clone().baseUrl(baseUrl).defaultHeader("X-Kite-Version", "3").build();
+        Map<String, RestClient> byGroup = new HashMap<>();
+        for (EgressGroups.Group g : egress.all())
+            byGroup.put(g.name(), egress.builder(g, builder).baseUrl(baseUrl).defaultHeader("X-Kite-Version", "3").build());
+        this.httpByGroup = Map.copyOf(byGroup);
         this.clock = clock; this.loginUrl = loginUrl;
     }
 
@@ -81,7 +87,7 @@ public class KiteAccounts {
             Row r = own.get();
             if (r.accessTokenEnc() == null)
                 throw new TradingException("Your Kite account is not logged in: use Log in to Kite on the Account page");
-            return client(new KiteSession.Credentials(r.apiKey(), secrets.decrypt(r.accessTokenEnc()), r.kiteUserId(), r.kiteUserName()));
+            return client(userId, new KiteSession.Credentials(r.apiKey(), secrets.decrypt(r.accessTokenEnc()), r.kiteUserId(), r.kiteUserName()));
         }
         if (userId == null || isAdmin(userId)) return platform;
         throw new TradingException("Connect your own Kite account first (Account page)");
@@ -102,8 +108,19 @@ public class KiteAccounts {
         return null;
     }
 
-    /** Made for each call so a test can replace it. */
-    KiteApi client(KiteSession.Credentials creds) { return KiteRestApi.of(http, creds, json); }
+    /** Made for each call so a test can replace it. The user's calls leave from their IP group's address. */
+    KiteApi client(Long userId, KiteSession.Credentials creds) { return KiteRestApi.of(httpFor(userId), creds, json); }
+
+    /**
+     * The HTTP client for this user's own Kite account: their IP group's ({@link EgressGroups}). A group that is not
+     * configured on this server is refused: never a fallback to another group's IP (Zerodha's one-IP-per-family rule).
+     */
+    RestClient httpFor(Long userId) {
+        String group = EgressGroups.nameOf(users.findById(userId).map(AppUser::getEgressGroup).orElse(null));
+        RestClient c = httpByGroup.get(group);
+        if (c == null) throw new TradingException(EgressGroups.notConfigured(group));
+        return c;
+    }
 
     // ---- the user's own account -----------------------------------------------------------------------------------
 
