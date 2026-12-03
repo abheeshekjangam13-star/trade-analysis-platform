@@ -131,6 +131,13 @@ public class StrategyDescriptionParser {
                 m -> s.set("openVsPrevRange", m.group(1).toUpperCase(Locale.ROOT), m, "Opens " + m.group(1).toLowerCase(Locale.ROOT) + " the previous session's " + m.group(4).toLowerCase(Locale.ROOT)));
         s.match("\\bonly\\s+after\\s+a\\s+(red|green)\\s+session\\b|\\bonly\\s+after\\s+a\\s+session\\s+in\\s+the\\s+trade'?s\\s+direction\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce\\b",
                 m -> s.set("prevCandleConfirms", "true", m, "The previous session must point the trade's way: red for PE, green for CE"));
+        // Widest opening range to trade on (maxRangePoints): "Skip ranges over 120 points", "skip days when the opening
+        // range is wider than 120 points", "opening range at most 120 points". Read early, so the points aren't a target.
+        s.match("\\b(?:skip|avoid|no\\s+trades?\\s+(?:on|when))\\s+(?:the\\s+)?(?:days?\\s+(?:when|with)\\s+(?:the\\s+|an?\\s+)?)?(?:opening\\s+)?ranges?\\s+(?:is\\s+)?"
+                        + "(?:over|above|wider\\s+than|more\\s+than|bigger\\s+than|>=?|≥)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
+        s.match("\\b(?:opening\\s+)?range\\s+(?:of\\s+)?(?:at\\s+most|up\\s+to|no\\s+more\\s+than|<=|≤)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
 
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");

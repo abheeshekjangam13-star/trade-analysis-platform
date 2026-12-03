@@ -59,6 +59,11 @@ class StrategyDescriberTest {
         roundTrip(B, m("directions", "BOTH", "prevCandleConfirms", "true", "openVsPrevRange", "OUTSIDE", "targetPoints", "40"));
         roundTrip(B, m("directions", "CE", "prevCandleConfirms", "true", "openVsPrevRange", "ABOVE"));
         roundTrip(B, m("directions", "CE", "openVsPrevRange", "INSIDE", "gapFilter", "FLAT", "gapPct", "0.2"));
+        // The widest opening range to trade on.
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "15", "initialStop", "OPPOSITE", "targetR", "2", "maxTradesPerDay", "1",
+                "entryUntil", "14:00", "trailAfterPoints", "1000", "prevCandleConfirms", "true", "maxRangePoints", "120", "lots", "1",
+                "costPerTrade", "85"));
+        roundTrip(B, m("directions", "BOTH", "maxRangePoints", "87.5"));
     }
 
     @Test

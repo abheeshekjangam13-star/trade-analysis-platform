@@ -2,6 +2,7 @@ package com.tradeanalysis.strategy.describe;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -371,5 +372,23 @@ class StrategyDescriptionParserTest {
         assertThat(parse("CE only, no entries before 09:30").parameters()).containsEntry("entryFrom", "09:30").doesNotContainKey("entryUntil");
         // The equity SMA strategy is untouched.
         assertThat(parse("10/30 SMA crossover").type()).isEqualTo("SMA_CROSSOVER");
+    }
+
+    @Test
+    void maxRangePointsFromEverydayWording() {
+        for (String d : List.of(
+                "Nifty 15-min opening range breakdown, PE only. Skip ranges over 120 points. Target 2R.",
+                "Nifty 15-min opening range breakdown, PE only, skip days when the opening range is wider than 120 points. Target 2R.",
+                "Nifty 15-min opening range breakdown, PE only, opening range at most 120 points. Target 2R.")) {
+            var r = parse(d);
+            assertThat(r.parameters()).as(d).containsEntry("maxRangePoints", "120").containsEntry("targetR", "2");
+            assertThat(r.parameters()).as(d).doesNotContainKey("targetPoints");
+        }
+        var tooWide = parse("Nifty 15-min opening range breakdown, PE only. Skip ranges over 5000 points.");
+        assertThat(tooWide.parameters()).doesNotContainKey("maxRangePoints");
+        assertThat(tooWide.warnings()).anySatisfy(w -> assertThat(w).contains("maxRangePoints 5000 is outside"));
+        // The CPR width ("wider than 0.15%") is a different setting.
+        assertThat(parse("Nifty CPR breakout, both CE and PE, CPR wider than 0.15%. Target 80 points. 4 lots.").parameters())
+                .doesNotContainKey("maxRangePoints");
     }
 }
