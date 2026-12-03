@@ -34,6 +34,9 @@ public class PortfolioReport {
     private Double maxDayLoss;     // the user's max day loss the report applied (null = none, see DayLossStop)
     private int dayLossStops;      // days on which it was reached
     private Integer pairStopPoints; // the pair stop the report applied (null = off, see PairStop)
+    @Column(name = "one_side_at_a_time")
+    private Boolean oneSideAtATime; // whether it applied one side at a time (null = made before it existed, see OneSide)
+    private Integer oneSideBlocked; // entries it left out for it (the trades: PortfolioTrades, OPPOSITE_SIDE_OPEN)
     private Boolean ivAssumed;
     private Long runByUserId;
     @Column(nullable = false) private Instant createdAt = Instant.now();
@@ -88,6 +91,9 @@ public class PortfolioReport {
     void setDayLoss(Double limit, int stops) { this.maxDayLoss = limit; this.dayLossStops = stops; }
     public Integer getPairStopPoints()      { return pairStopPoints; }
     void setPairStopPoints(Integer points)  { this.pairStopPoints = points; }
+    public Boolean getOneSideAtATime()      { return oneSideAtATime; }
+    public Integer getOneSideBlocked()      { return oneSideBlocked; }
+    void setOneSide(boolean on, int blocked) { this.oneSideAtATime = on; this.oneSideBlocked = blocked; }
     public Long getRunByUserId()            { return runByUserId; }
     public Instant getCreatedAt()           { return createdAt; }
     public List<PortfolioReportItem> getItems() { return items; }

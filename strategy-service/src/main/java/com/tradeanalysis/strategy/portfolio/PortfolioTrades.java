@@ -24,7 +24,17 @@ public final class PortfolioTrades {
     /** Stores the report's version of every trade it combined: kept, left out for capital, and kept out by the max day loss. */
     public static void store(JdbcTemplate jdbc, Long reportId, List<NiftyTradeLog> kept, List<NiftyTradeLog> left,
                              List<NiftyTradeLog> blocked) {
+        store(jdbc, reportId, kept, left, blocked, List.of());
+    }
+
+    /** As above, plus the entries one side at a time left out (OPPOSITE_SIDE_OPEN). */
+    public static void store(JdbcTemplate jdbc, Long reportId, List<NiftyTradeLog> kept, List<NiftyTradeLog> left,
+                             List<NiftyTradeLog> blocked, List<NiftyTradeLog> oppositeSide) {
         List<Object[]> rows = new ArrayList<>();
+        for (NiftyTradeLog t : oppositeSide) {
+            t.markSkipped(com.tradeanalysis.strategy.estimate.OneSide.REASON);
+            rows.add(row(reportId, t, com.tradeanalysis.strategy.estimate.OneSide.REASON));
+        }
         for (NiftyTradeLog t : kept) rows.add(row(reportId, t, null));
         for (NiftyTradeLog t : left) {
             t.markSkipped("CAPITAL");

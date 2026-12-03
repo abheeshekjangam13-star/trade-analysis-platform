@@ -462,6 +462,14 @@ public class StrategyService {
         return v.isEmpty() || v.get(0) == null || v.get(0) < 0 ? null : v.get(0);
     }
 
+    /** Whether the caller's strategies trade one side at a time: portfolio reports apply it as live trading does. */
+    public boolean currentOneSideAtATime() {
+        Long id = CurrentUser.id().orElse(null);
+        if (id == null) return false;
+        List<Boolean> v = jdbc.queryForList("SELECT one_side_at_a_time FROM app_user WHERE id = ?", Boolean.class, id);
+        return !v.isEmpty() && Boolean.TRUE.equals(v.get(0));
+    }
+
     /** The caller's own max day loss (My account), or null when none is set: backtests apply it as live trading does. */
     public Double currentMaxDayLoss() {
         Long id = CurrentUser.id().orElse(null);

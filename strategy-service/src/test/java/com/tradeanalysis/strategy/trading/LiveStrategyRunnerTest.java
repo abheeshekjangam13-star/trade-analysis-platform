@@ -16,7 +16,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
 import java.time.*;
+import com.tradeanalysis.common.indicator.Params;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -551,6 +553,36 @@ class LiveStrategyRunnerTest {
         assertThat(s.tradingTo()).hasToString("15:30");
         assertThat(com.tradeanalysis.common.market.SpecialSessions.on(LocalDate.of(2026, 11, 9))).isEmpty();
         assertThat(com.tradeanalysis.common.market.SpecialSessions.at(at(muhurat, 12, 16))).isEmpty();   // before pre-open
+    }
+
+    @Test
+    void oneSideAtATimeRefusesTheOppositeSideOnTheSameIndexAndModeOnly() {
+        long a = user("runner-a"), b = user("runner-b");
+        CLOCK.set(at(TUE, 9, 40));
+        positions.save(new LivePosition(56L, a, TUE, TradingMode.PAPER, "CE", "NIFTY26N0324150CE", 130, at(TUE, 9, 20), 24190, 24115.0));
+        StrategyLiveConfig paperA = new StrategyLiveConfig(55L, a), liveA = new StrategyLiveConfig(55L, a), paperB = new StrategyLiveConfig(55L, b);
+        paperA.set(TradingMode.PAPER, "MIS");
+        liveA.set(TradingMode.LIVE, "MIS");
+        paperB.set(TradingMode.PAPER, "MIS");
+        Params nifty = new Params(new HashMap<>(Map.of("underlying", "NIFTY")));
+
+        jdbc.update("UPDATE app_user SET one_side_at_a_time = FALSE");
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "PE", TUE)).isNull();                  // off: no change
+
+        jdbc.update("UPDATE app_user SET one_side_at_a_time = TRUE WHERE id IN (?, ?)", a, b);
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "PE", TUE))
+                .isEqualTo("opposite side open (#56 holds a CE; one side at a time is on)");
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "CE", TUE)).isNull();                  // same side stacks
+        assertThat(runner.oppositeSideRefusal(liveA, nifty, "PE", TUE)).isNull();                   // live doesn't see paper
+        assertThat(runner.oppositeSideRefusal(paperB, nifty, "PE", TUE)).isNull();                  // another user's
+        Params bank = new Params(new HashMap<>(Map.of("underlying", "BANKNIFTY")));
+        assertThat(runner.oppositeSideRefusal(paperA, bank, "PE", TUE)).isNull();                   // another index
+
+        LivePosition held = positions.findAll().get(0);
+        held.closed(null, 24200.0, "TARGET_HIT", 0.0, "done");   // package-private, same package
+        positions.save(held);
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "PE", TUE)).isNull();                  // free once it exits
+        jdbc.update("UPDATE app_user SET one_side_at_a_time = FALSE");
     }
 
     /** Two strategies of one user holding the same option from the same signal candle (no entry orders: paper). */

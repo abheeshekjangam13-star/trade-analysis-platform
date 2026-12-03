@@ -164,6 +164,21 @@ public class TradingService {
         return CurrentUser.id().flatMap(users::findById).map(com.tradeanalysis.strategy.user.AppUser::getPairStopPoints).orElse(null);
     }
 
+    /** Whether the caller's strategies trade one side at a time (see LiveStrategyRunner#oppositeSideRefusal). */
+    public boolean currentOneSideAtATime() {
+        return CurrentUser.id().flatMap(users::findById).map(com.tradeanalysis.strategy.user.AppUser::isOneSideAtATime).orElse(false);
+    }
+
+    /** Turns one side at a time on or off for the caller's own strategies (live and paper). */
+    @org.springframework.transaction.annotation.Transactional
+    public boolean setOneSideAtATime(boolean on) {
+        Long me = CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
+        var u = users.findById(me).orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
+        u.setOneSideAtATime(on);
+        users.save(u);
+        return u.isOneSideAtATime();
+    }
+
     public static final int MAX_PAIR_STOP_POINTS = 500;
 
     /**
