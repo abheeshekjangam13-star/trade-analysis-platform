@@ -823,4 +823,32 @@ class NiftyOpeningBreakoutEngineTest {
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params("trendSma", "20"))).isEqualTo(38);
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params())).isEqualTo(7);
     }
+
+    @Test
+    void maxRangePointsSkipsDaysWithAWideReferenceRange() {   // REF range: 24000-24100 = 100 points
+        List<Candle> candles = List.of(REF,
+                bar(9, 20, 24060, 24130, 24060, 24120),   // CE breakout
+                bar(9, 25, 24120, 24125, 24040, 24045));  // SL hit
+
+        var wide = run(params("maxRangePoints", "80"), candles, List.of(), closeOf(9, 25), null);
+        assertThat(wide.tradeLogs()).isEmpty();
+        assertThat(wide.days()).singleElement().satisfies(d -> {
+            assertThat(d.status()).isEqualTo("NO_TRADE");
+            assertThat(d.reason()).isEqualTo("Range 100.00 points, wider than the max of 80");
+        });
+        assertThat(run(params("maxRangePoints", "100"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);   // not wider
+        assertThat(run(params("maxRangePoints", "0"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);     // off
+    }
+
+    @Test
+    void maxRangePointsIsCheckedAndOnlyForTheOpeningRange() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("maxRangePoints", "2001")))
+                .hasMessageContaining("maxRangePoints must be 0 (off) to 2000");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("maxRangePoints", "-1")))
+                .hasMessageContaining("maxRangePoints must be 0 (off) to 2000");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(
+                        params("referenceMode", "PREVIOUS_DAY", "maxRangePoints", "120")))
+                .hasMessageContaining("opening-range breakout only");
+        NiftyOpeningBreakoutEngine.validateParams(params("referenceMinutes", "15", "maxRangePoints", "120"));
+    }
 }

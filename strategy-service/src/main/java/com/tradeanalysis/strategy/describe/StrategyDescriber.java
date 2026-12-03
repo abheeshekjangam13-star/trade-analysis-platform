@@ -122,6 +122,7 @@ public final class StrategyDescriber {
                             : "Only after a session in the trade's direction: red for PE, green for CE.");
                 if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
                 if (p.containsKey("breakoutStrength")) out.add("Breakout strength " + p.get("breakoutStrength") + ".");
+                if (p.containsKey("maxRangePoints")) out.add("Skip ranges over " + p.get("maxRangePoints") + " points.");
                 if (p.containsKey("failedBreakoutPoints")) out.add("Failed breakout exit " + p.get("failedBreakoutPoints") + " points.");
                 if (p.containsKey("onlyOn")) out.add("Only on " + p.get("onlyOn") + ".");
             }
