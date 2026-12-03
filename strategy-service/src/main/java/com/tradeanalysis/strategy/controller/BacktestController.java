@@ -6,6 +6,7 @@ import com.tradeanalysis.strategy.report.BacktestMonthlyStat;
 import com.tradeanalysis.strategy.model.BacktestResult;
 import com.tradeanalysis.strategy.service.StrategyService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -27,8 +28,10 @@ public class BacktestController {
     public BacktestResult run(@RequestParam Long strategyId,
                               @RequestParam String symbol,
                               @RequestParam(defaultValue = "365") int lookbackDays,
-                              @RequestParam(defaultValue = "100000") double capital) {
-        return svc.backtest(strategyId, symbol, lookbackDays, capital);
+                              @RequestParam(defaultValue = "100000") double capital,
+                              @Parameter(description = "Max day loss for this run only (rupees, 0 = none); leave out for your account's")
+                              @RequestParam(required = false) Double maxDayLoss) {
+        return svc.backtest(strategyId, symbol, lookbackDays, capital, maxDayLoss);
     }
 
     @GetMapping("/{strategyId}")

@@ -150,6 +150,12 @@ public class PortfolioService {
      * the shorter ones only reuse them.
      */
     public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol) {
+        return run(portfolioId, windows, capital, symbol, null);
+    }
+
+    /** As above at this max day loss instead of the account's (null = the account's, 0 = none), for comparing limits. */
+    public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol, Double maxDayLossOverride) {
+        StrategyService.checkMaxDayLoss(maxDayLossOverride);   // before the backtests run
         Portfolio portfolio = get(portfolioId);
         if (windows == null || windows.isEmpty() || windows.stream().anyMatch(w -> w == null || w < 1 || w > 3650))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "windows must be day counts between 1 and 3650");
@@ -161,7 +167,7 @@ public class PortfolioService {
         Map<Long, Map<Integer, BacktestResult>> backtests = backtestAll(portfolio.getStrategyIds(), windows,
                 ownIndex ? null : symbol, capital);
         // The user's max day loss covers all the portfolio's strategies together, as in live trading (DayLossStop).
-        Double maxDayLoss = strategies.currentMaxDayLoss();
+        Double maxDayLoss = strategies.maxDayLossFor(maxDayLossOverride);
         // Two strategies holding the same option from the same minute: one's losing stop closes the other (PairStop).
         Integer pairStopPoints = strategies.currentPairStopPoints();
         int longest = windows.stream().mapToInt(Integer::intValue).max().orElse(0);

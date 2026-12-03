@@ -381,11 +381,41 @@ public class StrategyService {
     }
 
     /**
+     * A backtest at this max day loss instead of the account's, to compare limits: null = the account's (My account),
+     * 0 = none. Only this run uses it; the account's limit and live trading stay as they are.
+     */
+    @Transactional
+    public BacktestResult backtest(Long strategyId, String symbol, int lookbackDays, double capital, Double maxDayLoss) {
+        return runBacktest(strategyId, symbol, lookbackDays, capital, maxDayLossFor(maxDayLoss));
+    }
+
+    /** The highest max day loss a backtest may try (rupees). */
+    public static final double MAX_DAY_LOSS_LIMIT = 1_000_000;
+
+    /** Checks a backtest's max day loss: null (use the account's) or 0 (none) to {@link #MAX_DAY_LOSS_LIMIT} rupees. */
+    public static void checkMaxDayLoss(Double maxDayLoss) {
+        if (maxDayLoss != null && (maxDayLoss.isNaN() || maxDayLoss < 0 || maxDayLoss > MAX_DAY_LOSS_LIMIT))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "maxDayLoss must be between 0 (no limit) and 1000000 rupees; leave it out to use your account's limit");
+    }
+
+    /** The limit a backtest applies: the account's when none is given, none for 0, else the one given. */
+    public Double maxDayLossFor(Double maxDayLoss) {
+        checkMaxDayLoss(maxDayLoss);
+        if (maxDayLoss == null) return currentMaxDayLoss();
+        return maxDayLoss == 0 ? null : maxDayLoss;
+    }
+
+    /**
      * @param dayLoss whether to apply the caller's max day loss to this strategy alone. A portfolio report passes false
      *                and applies it to all its strategies together (the limit covers the whole account, as live).
      */
     @Transactional
     public BacktestResult backtest(Long strategyId, String symbol, int lookbackDays, double capital, boolean dayLoss) {
+        return runBacktest(strategyId, symbol, lookbackDays, capital, dayLoss ? currentMaxDayLoss() : null);
+    }
+
+    private BacktestResult runBacktest(Long strategyId, String symbol, int lookbackDays, double capital, Double maxDayLoss) {
         Strategy strategy = get(strategyId);
         checkBacktestDays(lookbackDays);   // the plan's limit first, then the index
         if ("NIFTY_OPENING_BREAKOUT".equals(strategy.getType())) {
@@ -395,7 +425,7 @@ public class StrategyService {
                 throw new IllegalArgumentException("This strategy trades " + (u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? "Bank Nifty" : "NIFTY")
                         + ": backtest it on " + u.indexSymbol + ", not " + symbol);
         }
-        BacktestEngine.BacktestOutput out = engine.run(strategy, symbol, lookbackDays, capital, dayLoss ? currentMaxDayLoss() : null);
+        BacktestEngine.BacktestOutput out = engine.run(strategy, symbol, lookbackDays, capital, maxDayLoss);
         BacktestResult result = new BacktestResult(
                 strategy, symbol, Instant.now().minusSeconds((long) lookbackDays * 86400), Instant.now(),
                 capital, out.finalCapital(), out.totalReturn(), out.maxDrawdown(),
