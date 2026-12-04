@@ -133,6 +133,15 @@ public final class StrategyDescriber {
         if (p.containsKey("maxSwingPoints"))
             out.add("Skip breakouts after a swing of " + p.get("maxSwingPoints") + " points against them"
                     + (p.containsKey("swingMinutes") ? " within " + p.get("swingMinutes") + " minutes." : "."));
+        if ("3".equals(p.getOrDefault("entryCandleMinutes", "").trim())) {   // entryCandleMinutes: "5-minute close" becomes "3-minute close"
+            boolean named = false;
+            for (int k = 0; k < out.size(); k++) {
+                String t = out.get(k).replace("5-minute close", "3-minute close");
+                named |= !t.equals(out.get(k));
+                out.set(k, t);
+            }
+            if (!named) out.add("Entries on 3-minute closes.");
+        }
         if (p.containsKey("maxTradesPerDay")) out.add(p.get("maxTradesPerDay") + " trade" + ("1".equals(p.get("maxTradesPerDay")) ? "" : "s") + " per day.");
 
         if (p.containsKey("entryFrom")) out.add("No entries before " + p.get("entryFrom") + ".");

@@ -69,6 +69,15 @@ class TradingServiceAuditTest {
     }
 
     @Test
+    void aStrategyOnThreeMinuteEntriesCannotBeSwitchedOnButCanBeSwitchedOff() {
+        when(strategies.get(137L).getParameters()).thenReturn(Map.of("entryCandleMinutes", "3"));
+        assertThatThrownBy(() -> trading.setMode(137L, TradingMode.PAPER, "MIS")).hasMessageContaining("backtests only");
+        verify(configs, never()).save(any());
+        trading.setMode(137L, TradingMode.OFF, "MIS");
+        verify(configs).save(any());
+    }
+
+    @Test
     void aPortfolioSwitchRecordsEveryStrategyItChanged() {
         trading.setModes(List.of(104L, 137L), TradingMode.PAPER, "MIS", "portfolio 12");
 

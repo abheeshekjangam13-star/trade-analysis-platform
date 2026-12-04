@@ -83,6 +83,20 @@ public class TradingService {
         return setMode(strategyId, mode, product, null);
     }
 
+    /** Paper and Live trade on 5-minute closes only: entryCandleMinutes=3 is for backtests until it is checked live. */
+    public static final String THREE_MINUTE_BACKTEST_ONLY =
+            "3-minute entry candles (entryCandleMinutes=3) are for backtests only for now: Paper and Live trade on 5-minute closes";
+
+    /** The strategy's entry candle length (5 when unset or not readable: the engine reports a bad value itself). */
+    static int entryMinutes(Strategy s) {
+        try {
+            return com.tradeanalysis.strategy.engine.EntryCandles.minutes(
+                    new com.tradeanalysis.common.indicator.Params(new java.util.HashMap<String, Object>(s.getParameters() == null ? java.util.Map.of() : s.getParameters())));
+        } catch (IllegalArgumentException e) {
+            return 5;
+        }
+    }
+
     /** {@link #setMode(Long, TradingMode, String)}, recording {@code via} (why, e.g. "portfolio 12") with the change. */
     public StrategyMode setMode(Long strategyId, TradingMode mode, String product, String via) {
         Strategy s = strategies.get(strategyId);
@@ -92,6 +106,8 @@ public class TradingService {
         if (mode != TradingMode.OFF && !"NIFTY_OPENING_BREAKOUT".equals(s.getType()))
             throw new TradingException("Only NIFTY_OPENING_BREAKOUT strategies can trade live");
         if (product != null && !Set.of("MIS", "NRML").contains(product)) throw new TradingException("Product must be MIS or NRML");
+        if (mode != TradingMode.OFF && entryMinutes(s) != 5)
+            throw new TradingException(THREE_MINUTE_BACKTEST_ONLY);
         if (mode == TradingMode.LIVE) {
             requireLive();
             if (!orderService.liveEnabled()) throw new TradingException(OrderService.LIVE_OFF);

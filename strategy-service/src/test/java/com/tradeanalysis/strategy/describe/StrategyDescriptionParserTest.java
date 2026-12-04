@@ -414,4 +414,18 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Nifty gap fill, CE only, gap-down days above 0.3%. Target the full gap fill.").parameters())
                 .containsEntry("referenceMode", "GAP_FILL").doesNotContainKey("skipIfGapFilled");
     }
+
+    @Test
+    void threeMinuteEntriesFromEverydayWording() {
+        for (String d : List.of(
+                "Nifty opening range breakout, CE only. Entries on 3-minute closes. Target 60 points.",
+                "Nifty opening range breakout, CE only, enter on a 3-min candle close. Target 60 points.",
+                "Nifty previous-day breakout, CE only, on a 3-minute close above yesterday's high. Target 60 points.")) {
+            assertThat(parse(d).parameters()).as(d).containsEntry("entryCandleMinutes", "3").containsEntry("targetPoints", "60")
+                    .doesNotContainKey("referenceMinutes");
+        }
+        // A 15-minute range is still the reference range, and a 5-minute close sets nothing.
+        var range = parse("Nifty 15-minute opening range breakout, PE only, on a 5-minute close below the range. Target 60 points.");
+        assertThat(range.parameters()).containsEntry("referenceMinutes", "15").doesNotContainKey("entryCandleMinutes");
+    }
 }

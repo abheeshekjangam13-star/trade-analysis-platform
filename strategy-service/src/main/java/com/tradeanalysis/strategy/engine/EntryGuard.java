@@ -65,12 +65,22 @@ public final class EntryGuard {
      * @param prevClose the previous session's close (null when unknown: the gap rule then doesn't apply)
      */
     public String refusal(List<Candle> day, Candle entry, boolean call, Double prevClose) {
+        return refusal(day, entry, call, prevClose, Duration.ofMinutes(5));
+    }
+
+    /**
+     * {@link #refusal(List, Candle, boolean, Double)} for an entry candle of {@code length} (entryCandleMinutes): the
+     * rules look at {@code day}'s candles up to the entry candle's close. With 3-minute entries the engines pass the
+     * day's 1-minute candles, so nothing after the close is seen.
+     */
+    public String refusal(List<Candle> day, Candle entry, boolean call, Double prevClose, Duration length) {
+        Instant close = entry.timestamp().plus(length);
         if (gapFilled && prevClose != null && !day.isEmpty()) {
             double open = day.get(0).open().doubleValue();
             boolean gapUp = open > prevClose, gapDown = open < prevClose;
             if (call ? gapUp : gapDown) {
                 for (Candle c : day) {
-                    if (c.timestamp().isAfter(entry.timestamp())) break;
+                    if (!c.timestamp().isBefore(close)) break;
                     double px = call ? c.low().doubleValue() : c.high().doubleValue();
                     if (call ? px <= prevClose : px >= prevClose)
                         return String.format("Gap filled: the index traded %.2f, %s the previous close %.2f, before the %s breakout",
@@ -79,11 +89,11 @@ public final class EntryGuard {
             }
         }
         if (maxSwing > 0) {
-            Instant from = entry.timestamp().minus(Duration.ofMinutes(swingMinutes - 5L));
+            Instant from = close.minus(Duration.ofMinutes(swingMinutes));
             double extreme = Double.NaN, swing = 0;   // CE: highest high so far; PE: lowest low so far
             for (Candle c : day) {
                 if (c.timestamp().isBefore(from)) continue;
-                if (c.timestamp().isAfter(entry.timestamp())) break;
+                if (!c.timestamp().isBefore(close)) break;
                 double hi = c.high().doubleValue(), lo = c.low().doubleValue();
                 if (call) {
                     extreme = Double.isNaN(extreme) ? hi : Math.max(extreme, hi);

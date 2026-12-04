@@ -38,6 +38,19 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void threeMinuteEntries() {
+        roundTrip(B, m("referenceMode", "CPR", "directions", "BOTH", "maxCprWidthPct", "0.2", "targetPoints", "100", "entryCandleMinutes", "3"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "CE", "targetPoints", "60", "maxStopPoints", "100", "entryCandleMinutes", "3"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "narrowRangeDays", "7", "targetPoints", "80", "entryCandleMinutes", "3"));
+        roundTrip(B, m("directions", "PE", "initialStop", "OPPOSITE", "referenceMinutes", "15", "targetR", "2", "maxRangePoints", "120",
+                "prevCandleConfirms", "true", "trailAfterPoints", "100", "trailMinutes", "10", "entryCandleMinutes", "3"));
+        roundTrip(B, m("gapPct", "0.1", "gapFilter", "GAP_UP", "directions", "CE", "initialStop", "MIDPOINT", "targetPoints", "100",
+                "trailAfterPoints", "20", "trailMinutes", "10", "breakevenOnTrail", "true", "entryCandleMinutes", "3"));
+        assertThat(StrategyDescriber.describe(B, m("referenceMode", "CPR", "directions", "CE", "entryCandleMinutes", "3")))
+                .contains("CE only, on a 3-minute close above R1").doesNotContain("5-minute");
+    }
+
+    @Test
     void openingRangeStrategies() {
         roundTrip(B, m("gapPct", "0.1", "initialStop", "OPPOSITE", "maxStopPoints", "100", "entryUntil", "14:00", "underlying", "NIFTY",
                 "gapFilter", "NOT_GAP_DOWN", "referenceMinutes", "5", "maxTradesPerDay", "1", "breakevenLockPoints", "10", "skipDays", "MON",

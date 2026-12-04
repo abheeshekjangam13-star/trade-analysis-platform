@@ -151,6 +151,13 @@ public class StrategyDescriptionParser {
                 m -> { s.setNum("maxSwingPoints", m.group(1), 1, 2000, m);
                        if (m.group(2) != null) s.setInt("swingMinutes", m.group(2), 5, 120, m); });
 
+        // entryCandleMinutes=3: "Entries on 3-minute closes", or "on a 3-minute close above R1" (only the "3-minute" is
+        // used, so the close's own wording still reads as the entry rule). Read before the reference range length.
+        s.match("\\b(?:entr(?:y|ies)|trades?|enter)\\s+on\\s+(?:a\\s+)?3[- ]?min(?:ute)?\\s+(?:candle\\s+)?closes?\\b",
+                m -> s.set("entryCandleMinutes", "3", m, "Entries on 3-minute candle closes (backtests only for now)"));
+        s.match("\\b3[- ]?min(?:ute)?(?=\\s+(?:candle\\s+)?close[sd]?\\b)",
+                m -> s.set("entryCandleMinutes", "3", m, "Entries on 3-minute candle closes (backtests only for now)"));
+
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");
         if (cpr) {

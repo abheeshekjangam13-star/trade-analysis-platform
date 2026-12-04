@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static com.tradeanalysis.strategy.engine.Candles.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NiftyOpeningBreakoutEngineTest {
 
@@ -122,6 +123,37 @@ class NiftyOpeningBreakoutEngineTest {
 
         List<NiftyTradeLog> trades = run(candles, List.of(), closeOf(9, 45)).tradeLogs();
         assertThat(trades).extracting(NiftyTradeLog::getOptionType).containsExactly("CE", "PE");
+    }
+
+    @Test
+    void threeMinuteEntriesBreakOutOnTheFirstThreeMinuteCloseAfterTheRange() {
+        // Range 09:15: 24000-24050. 5-minute closes: 09:20 inside, 09:25 above (24070).
+        List<Candle> five = List.of(bar(9, 15, 24010, 24050, 24000, 24040), bar(9, 20, 24040, 24060, 24030, 24045),
+                bar(9, 25, 24045, 24080, 24040, 24070), bar(9, 30, 24070, 24075, 24060, 24065));
+        // 1-minute: the 09:20–09:23 candle closes 24055, above 24050, two minutes before any 5-minute close.
+        List<Candle> one = List.of(bar(9, 20, 24040, 24045, 24035, 24042), bar(9, 21, 24042, 24050, 24040, 24048),
+                bar(9, 22, 24048, 24058, 24046, 24055), bar(9, 23, 24055, 24060, 24052, 24058), bar(9, 24, 24058, 24066, 24056, 24064),
+                bar(9, 25, 24064, 24080, 24062, 24075));   // climbs: the trailing stop (block lows) is never reached
+        Params p = params("directions", "CE", "initialStop", "BREAKOUT_CANDLE", "targetPoints", "20", "entryCandleMinutes", "3");
+        NiftyTradeLog t = run(p, five, one, closeOf(9, 30), null).tradeLogs().get(0);
+        assertThat(t.getEntrySpotPrice()).isEqualTo(24055.0);
+        assertThat(t.getEntryTimestamp()).isEqualTo(at(9, 18));            // timed as the 5-minute candle closing at 09:23
+        assertThat(t.getInitialStopLoss()).isEqualTo(24035.0);             // the 3-minute breakout candle's low
+        assertThat(t.getExitReason()).isEqualTo("TARGET_HIT");             // 24075 at 09:25
+        assertThat(t.getExitSpotPrice()).isEqualTo(24075.0);
+
+        NiftyTradeLog fiveMin = run(params("directions", "CE", "initialStop", "BREAKOUT_CANDLE", "targetPoints", "20"), five, one, closeOf(9, 30), null)
+                .tradeLogs().get(0);
+        assertThat(fiveMin.getEntrySpotPrice()).isEqualTo(24070.0);       // the 09:25 5-minute close
+    }
+
+    @Test
+    void entryCandleMinutesIsCheckedAndNotForGapFillOrEma() {
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("entryCandleMinutes", "4")))
+                .hasMessageContaining("entryCandleMinutes must be 3 or 5");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("referenceMode", "EMA_CROSS", "entryCandleMinutes", "3")))
+                .hasMessageContaining("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
+        NiftyOpeningBreakoutEngine.validateParams(params("referenceMode", "CPR", "entryCandleMinutes", "3"));
     }
 
     // ── Configurable rules (CE-only gap-up variant) ─────────────────────────

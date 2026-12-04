@@ -88,6 +88,7 @@ public class PreviousRangeEngine {
         Settings cfg = Settings.from(params);
         FixedStopTrade.Protect protect = FixedStopTrade.Protect.from(params);
         EntryGuard guard = EntryGuard.from(params);
+        int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
         String from = params.stringOr("entryFrom", "").trim();
         LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams
 
@@ -200,15 +201,19 @@ public class PreviousRangeEngine {
                 continue;
             }
 
-            // The first 5-min close outside yesterday's range, fresh from inside it, before the entry cutoff.
-            List<Candle> trading = day.stream().filter(c -> c.timestamp().isAfter(ref.timestamp())).toList();
+            // The first close (5-min, or 3-min with entryCandleMinutes=3) outside yesterday's range, fresh from inside
+            // it, before the entry cutoff.
+            Instant tradingFrom = ref.timestamp().plus(java.time.Duration.ofMinutes(5));
+            EntryCandles.Day entries = EntryCandles.of(day.stream().filter(c -> c.timestamp().isAfter(ref.timestamp())).toList(),
+                    day, oneMin, date, tradingFrom, entryMinutes);
+            List<Candle> trading = entries.candles();
             Candle entryCandle = null;
             boolean call = false;
             double prevClose = ref.close().doubleValue();
             double upLevel = pHigh + cfg.breakBufferPoints(), downLevel = pLow - cfg.breakBufferPoints();
             String refused = null;   // the last breakout an entry guard refused, for the day report
             for (Candle c : trading) {
-                if (c.timestamp().plus(java.time.Duration.ofMinutes(5)).isAfter(now)) break;   // still forming
+                if (c.timestamp().plus(entries.length()).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(cfg.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
                 double spot = c.close().doubleValue();
@@ -216,11 +221,11 @@ public class PreviousRangeEngine {
                 boolean down = peToday && prevClose >= downLevel && spot < downLevel;
                 if (entryFrom != null && t.isBefore(entryFrom)) up = down = false;   // a cross before entryFrom isn't fresh later
                 if ((up || down) && guard.on()) {
-                    String guardWhy = guard.refusal(day, c, up, pClose);
+                    String guardWhy = guard.refusal(entries.guardDay(), c, up, pClose, entries.length());
                     if (guardWhy != null) { refused = guardWhy; up = down = false; }
                 }
-                if (up) { entryCandle = c; call = true; break; }
-                if (down) { entryCandle = c; call = false; break; }
+                if (up) { entryCandle = entries.entry(c); call = true; break; }
+                if (down) { entryCandle = entries.entry(c); call = false; break; }
                 prevClose = spot;
             }
             if (entryCandle == null && refused != null) {

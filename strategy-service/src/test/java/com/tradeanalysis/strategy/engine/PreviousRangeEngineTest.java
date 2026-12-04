@@ -66,6 +66,32 @@ class PreviousRangeEngineTest {
     }
 
     @Test
+    void withThreeMinuteEntriesItEntersAtTheFirstThreeMinuteCloseBelowTheLow() {
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24100, 24120, 24050, 24080));
+        fiveMin.add(c(DAY, 9, 20, 24080, 24090, 24040, 24060));
+        fiveMin.add(c(DAY, 9, 25, 24060, 24060, 23960, 23970));
+        // 1-minute: the 09:23–09:26 candle closes 23995, below 24000; the 5-minute close is only at 09:30 (23970).
+        List<Candle> oneMin = List.of(
+                c(DAY, 9, 20, 24080, 24090, 24070, 24075), c(DAY, 9, 21, 24075, 24080, 24060, 24065), c(DAY, 9, 22, 24065, 24070, 24050, 24060),
+                c(DAY, 9, 23, 24060, 24060, 24030, 24040), c(DAY, 9, 24, 24040, 24045, 24010, 24015), c(DAY, 9, 25, 24015, 24020, 23990, 23995),
+                c(DAY, 9, 26, 23995, 24000, 23985, 23990), c(DAY, 9, 27, 23990, 23992, 23960, 23962));   // 23960 <= 23995 - 30: target
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, oneMin);
+
+        NiftyTradeLog t = new PreviousRangeEngine().run(series, minutes, params(Map.of("entryCandleMinutes", "3")), 7L, NOW, null).tradeLogs().get(0);
+        assertThat(t.getEntrySpotPrice()).isEqualTo(23995.0);
+        // Recorded as the 5-minute candle closing at 09:26 (EntryCandles): the entry is at 09:26.
+        assertThat(t.getEntryTimestamp()).isEqualTo(LocalDateTime.of(DAY, LocalTime.of(9, 21)).atZone(IST).toInstant());
+        assertThat(t.getExitReason()).isEqualTo("TARGET_HIT");
+        assertThat(t.getExitSpotPrice()).isEqualTo(23965.0);
+
+        // The same day on 5-minute closes: in at 09:30 at 23970.
+        NiftyTradeLog five = new PreviousRangeEngine().run(series, minutes, params(Map.of()), 7L, NOW, null).tradeLogs().get(0);
+        assertThat(five.getEntrySpotPrice()).isEqualTo(23970.0);
+    }
+
+    @Test
     void aDayThatOpensOutsideYesterdaysRangeIsNotTraded() {
         List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
         fiveMin.add(c(DAY, 9, 15, 23900, 23950, 23850, 23880));   // opens 23900: below yesterday's low

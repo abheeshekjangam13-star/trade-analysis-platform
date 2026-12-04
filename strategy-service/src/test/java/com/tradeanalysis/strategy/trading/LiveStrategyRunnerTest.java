@@ -149,6 +149,20 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aStrategySetToThreeMinuteEntriesIsNotTraded() {
+        jdbc.update("INSERT INTO strategy_param (strategy_id, param_key, param_value) VALUES (56, 'entryCandleMinutes', '3')");
+        try {
+            when(kite.ltp(anyList())).thenReturn(Map.of("NFO:NIFTY26N0324150CE", 120.0));
+            CLOCK.set(at(TUE, 9, 26));
+            assertThat(runner.runAll()).anyMatch(l -> l.contains("#56: not traded, 3-minute entry candles (entryCandleMinutes=3) are for backtests only"))
+                    .noneMatch(l -> l.contains("BUY"));
+            assertThat(positions.findByTradeDateOrderByOpenedAtDesc(TUE)).isEmpty();
+        } finally {
+            jdbc.update("DELETE FROM strategy_param WHERE strategy_id = 56 AND param_key = 'entryCandleMinutes'");
+        }
+    }
+
+    @Test
     void opensOnTheBreakoutAndClosesOnTheStopWithRealOptionPnl() {
         when(kite.ltp(anyList())).thenReturn(Map.of("NFO:NIFTY26N0324150CE", 120.0));
         CLOCK.set(at(TUE, 9, 26));

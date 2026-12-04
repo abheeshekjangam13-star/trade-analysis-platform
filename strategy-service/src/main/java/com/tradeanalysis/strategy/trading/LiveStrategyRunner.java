@@ -307,6 +307,11 @@ public class LiveStrategyRunner {
         PriceSeries five = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_5,
                 today.minusDays(NiftyOpeningBreakoutEngine.warmupDays(params)).atStartOfDay(IST).toInstant(), now);
         PriceSeries one = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
+        if (TradingService.entryMinutes(s) != 5) {   // set to 3 after it was switched on: never traded
+            String problem = "#" + s.getId() + ": not traded, " + TradingService.THREE_MINUTE_BACKTEST_ONLY;
+            if (invalidWarned.add(s.getId() + "|" + today + "|3m")) log.warn("RUNNER_SKIPPED {}", problem);
+            return new Evaluation(s, null, null, today, now, problem);
+        }
         try {
             NiftyOpeningBreakoutEngine.validateParams(params);
         } catch (IllegalArgumentException e) {   // saved before parameters were checked: skip it, warn once a day

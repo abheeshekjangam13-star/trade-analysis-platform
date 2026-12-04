@@ -65,6 +65,7 @@ public class CprEngine {
         Settings cfg = Settings.from(params);
         Basics b = cfg.basics();
         EntryGuard guard = EntryGuard.from(params);
+        int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
         String from = params.stringOr("entryFrom", "").trim();
         LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
@@ -119,14 +120,16 @@ public class CprEngine {
                 continue;
             }
 
-            // The first 5-min close beyond R1 / S1, fresh from inside, before the entry cutoff.
+            // The first close (5-min, or 3-min with entryCandleMinutes=3) beyond R1 / S1, fresh from inside, before the
+            // entry cutoff.
+            EntryCandles.Day entries = EntryCandles.of(day.stream().filter(c -> c.timestamp().isAfter(ref.timestamp())).toList(),
+                    day, oneMin, date, ref.timestamp().plus(Duration.ofMinutes(5)), entryMinutes);
             Candle entry = null;
             boolean call = false;
             double prevClose = ref.close().doubleValue();
             String refused = null;   // the last breakout an entry guard refused, for the day report
-            for (Candle c : day) {
-                if (!c.timestamp().isAfter(ref.timestamp())) continue;
-                if (c.timestamp().plus(Duration.ofMinutes(5)).isAfter(now)) break;   // still forming
+            for (Candle c : entries.candles()) {
+                if (c.timestamp().plus(entries.length()).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(b.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
                 double close = c.close().doubleValue();
@@ -134,11 +137,11 @@ public class CprEngine {
                 boolean down = b.allowPe() && prevClose >= s1 && close < s1;
                 if (entryFrom != null && t.isBefore(entryFrom)) up = down = false;   // a cross before entryFrom isn't fresh later
                 if ((up || down) && guard.on()) {
-                    String why = guard.refusal(day, c, up, cl);
+                    String why = guard.refusal(entries.guardDay(), c, up, cl, entries.length());
                     if (why != null) { refused = why; up = down = false; }
                 }
-                if (up) { entry = c; call = true; break; }
-                if (down) { entry = c; call = false; break; }
+                if (up) { entry = entries.entry(c); call = true; break; }
+                if (down) { entry = entries.entry(c); call = false; break; }
                 prevClose = close;
             }
             if (entry == null && refused != null) {
