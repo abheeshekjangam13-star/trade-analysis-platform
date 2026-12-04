@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  * - Second entry only on fresh breakout after position is closed
  *
  * Parameters (defaults reproduce the original rules):
- *   lots (2), directions BOTH|CE|PE (BOTH), maxTradesPerDay (2), trailMinutes (1),
+ *   lots (2), directions BOTH|CE|PE (BOTH), maxTradesPerDay (2), trailMinutes (1; 0 = no candle trail, only the breakeven move),
  *   targetPoints (0 = none), gapFilter NONE|GAP_UP|GAP_DOWN|ANY_GAP|FLAT|NOT_GAP_DOWN (NONE; NOT_GAP_DOWN skips
  *   days that open the threshold or more below the previous close, flat and gap-up days trade), gap threshold as gapPct (0.2) in %
  *   of the previous close, or gapPoints in NIFTY points (set one, not both),
@@ -201,10 +201,16 @@ public class NiftyOpeningBreakoutEngine {
             int trendSma = p.intOr("trendSma", 0);
             if (trendSma < 0 || trendSma > 200)
                 throw new IllegalArgumentException("trendSma must be from 0 to 200 sessions: " + trendSma);
+            int trailMinutes = p.intOr("trailMinutes", 1);
+            if (trailMinutes < 0 || trailMinutes > 60)
+                throw new IllegalArgumentException("trailMinutes must be 0 (no candle trail) to 60: " + trailMinutes);
+            boolean trailTrigger = p.doubleOr("trailAfterPoints", 0) > 0 || trailAfterR > 0;
+            if (trailMinutes == 0 && trailTrigger && !Boolean.parseBoolean(p.stringOr("breakevenOnTrail", "false").trim()))
+                throw new IllegalArgumentException("With trailMinutes 0 (no candle trail), set breakevenOnTrail, or the trail trigger does nothing");
             // The lot size is the index's own (NIFTY 65, Bank Nifty 30), not a parameter: quantity = lots × lot size.
             return new Settings(p.intOr("lots", 2), u.defaultLotSize,
                     !dirs.equals("PE"), !dirs.equals("CE"),
-                    p.intOr("maxTradesPerDay", 2), p.intOr("trailMinutes", 1),
+                    p.intOr("maxTradesPerDay", 2), trailMinutes,
                     p.doubleOr("targetPoints", 0), GapFilter.valueOf(p.stringOr("gapFilter", "NONE").toUpperCase()),
                     Threshold.from(p, "gapPct", "gapPoints", 0.2), p.doubleOr("costPerTrade", 0),
                     parseTime("entryFrom", p.stringOr("entryFrom", "")),
@@ -559,10 +565,10 @@ public class NiftyOpeningBreakoutEngine {
                         String optType = freshBullish ? "CE" : "PE";
                         int strike = cfg.underlying().strike(freshBullish, spot);
                         stop = switch (cfg.stopBasis()) {
-                            case OPPOSITE -> TrailingStopLoss.openAt(dir, freshBullish ? refLow : refHigh, at.timestamp(), cfg.trailMinutes());
+                            case OPPOSITE -> TrailingStopLoss.openAt(dir, freshBullish ? refLow : refHigh, at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
                             case BREAKOUT_CANDLE -> TrailingStopLoss.openAt(dir,
-                                    (freshBullish ? candle.low() : candle.high()).doubleValue(), at.timestamp(), cfg.trailMinutes());
-                            case MIDPOINT -> TrailingStopLoss.open(dir, refHigh, refLow, at.timestamp(), cfg.trailMinutes());
+                                    (freshBullish ? candle.low() : candle.high()).doubleValue(), at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
+                            case MIDPOINT -> TrailingStopLoss.open(dir, refHigh, refLow, at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
                         };
                         if (cfg.maxStopPoints() > 0)
                             stop.tightenTo(freshBullish ? spot - cfg.maxStopPoints() : spot + cfg.maxStopPoints());

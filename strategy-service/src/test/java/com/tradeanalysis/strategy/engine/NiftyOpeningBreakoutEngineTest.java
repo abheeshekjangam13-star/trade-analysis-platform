@@ -440,6 +440,38 @@ class NiftyOpeningBreakoutEngineTest {
     }
 
     @Test
+    void noCandleTrailWithBreakevenOnlyMovesTheStopToEntry() {
+        // With 1-minute trailing the stop would reach 24150 (09:30 low); trailMinutes 0 leaves it at entry.
+        NiftyTradeLog t = run(params("trailMinutes", "0", "trailAfterPoints", "40", "breakevenOnTrail", "true"),
+                trailFiveMin(), trailOneMin(), closeOf(9, 30), null).tradeLogs().get(0);
+        assertThat(t.getFinalStopLoss()).isEqualTo(24120.0);       // armed at 09:27 (+40) → stop to entry, never trailed
+        assertThat(t.getExitTimestamp()).isEqualTo(at(9, 31));     // 09:31 low 24080 ≤ 24120
+        assertThat(t.getExitSpotPrice()).isEqualTo(24120.0);
+    }
+
+    @Test
+    void noCandleTrailWithoutATriggerKeepsTheInitialStop() {
+        NiftyTradeLog t = run(params("trailMinutes", "0"), trailFiveMin(), trailOneMin(), closeOf(9, 30), null)
+                .tradeLogs().get(0);
+        assertThat(t.getFinalStopLoss()).isEqualTo(24050.0);
+        assertThat(t.getExitTimestamp()).isEqualTo(at(9, 32));
+    }
+
+    @Test
+    void trailMinutesIsValidated() {
+        NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "0", "trailAfterPoints", "40", "breakevenOnTrail", "true"));
+        NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "0"));
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "0", "trailAfterPoints", "40")))
+                .hasMessageContaining("breakevenOnTrail");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "0", "trailAfterR", "1")))
+                .hasMessageContaining("breakevenOnTrail");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "-1")))
+                .hasMessageContaining("trailMinutes");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("trailMinutes", "61")))
+                .hasMessageContaining("trailMinutes");
+    }
+
+    @Test
     void newParametersLeftUnsetKeepTheOriginalBehaviour() {
         NiftyTradeLog t = run(params("trailMinutes", "5"), trailFiveMin(), trailOneMin(), closeOf(9, 30), null)
                 .tradeLogs().get(0);
