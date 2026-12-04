@@ -122,6 +122,15 @@ class StrategyDescriberTest {
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "CE", "gapFillTarget", "1"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "PE", "referenceMinutes", "15", "legMinPoints", "80",
+                "pullbackMin", "0.382", "pullbackMax", "0.618", "pullbackCancel", "0.786", "stopBufferPoints", "5",
+                "pullbackTarget", "LEG_LOW", "maxStopPoints", "50", "entryUntil", "14:00", "lots", "1"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "BOTH", "pullbackTarget", "EXTENSION", "trailAfterPoints", "40",
+                "breakevenOnTrail", "true", "skipMonthEndExpiry", "true"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "CE", "pullbackMin", "0.5", "targetR", "2", "vixMax", "20"));
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "15", "initialStop", "OPPOSITE", "prevRangeSweep", "true", "targetR", "2",
+                "maxStopPoints", "60", "entryUntil", "11:00", "maxTradesPerDay", "1"));
+        roundTrip(B, m("directions", "BOTH", "prevRangeSweep", "true"));
     }
 
     @Test

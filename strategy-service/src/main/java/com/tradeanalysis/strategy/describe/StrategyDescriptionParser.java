@@ -131,6 +131,10 @@ public class StrategyDescriptionParser {
                 m -> s.set("openVsPrevRange", m.group(1).toUpperCase(Locale.ROOT), m, "Opens " + m.group(1).toLowerCase(Locale.ROOT) + " the previous session's " + m.group(4).toLowerCase(Locale.ROOT)));
         s.match("\\bonly\\s+after\\s+a\\s+(red|green)\\s+session\\b|\\bonly\\s+after\\s+a\\s+session\\s+in\\s+the\\s+trade'?s\\s+direction\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce\\b",
                 m -> s.set("prevCandleConfirms", "true", m, "The previous session must point the trade's way: red for PE, green for CE"));
+        // Failed sweep of the previous session's extreme (prevRangeSweep): read before the previous-day rules take "high"/"low".
+        s.match("\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+(trades|goes)\\s+(above|below)\\s+" + PREV_SESSION + "\\s+(high|low)\\b"
+                        + "|\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+sweeps\\s+" + PREV_SESSION + "\\s+range(\\s*:\\s*above\\s+its\\s+high\\s+for\\s+pe\\s*,\\s*below\\s+its\\s+low\\s+for\\s+ce)?",
+                m -> s.set("prevRangeSweep", "true", m, "The opening range must take out the previous session's high (PE) / low (CE)"));
         // Widest opening range to trade on (maxRangePoints): "Skip ranges over 120 points", "skip days when the opening
         // range is wider than 120 points", "opening range at most 120 points". Read early, so the points aren't a target.
         s.match("\\b(?:skip|avoid|no\\s+trades?\\s+(?:on|when))\\s+(?:the\\s+)?(?:days?\\s+(?:when|with)\\s+(?:the\\s+|an?\\s+)?)?(?:opening\\s+)?ranges?\\s+(?:is\\s+)?"
@@ -196,9 +200,36 @@ public class StrategyDescriptionParser {
             s.builtin("\\bema\\s+cross(over|es)?\\b|\\bcross(es)?\\s+(above|below)\\s+the\\s+slow\\s+ema\\b", "EMA crossover");
         }
 
+        // ── Pullback continuation: leg 1 out of the opening range, a measured pullback, entry on its roll-over (PullbackEngine) ──
+        boolean pullback = !cpr && !emaCross && s.peek("\\bpullback\\s+continuation\\b|\\b(lower[- ]high|higher[- ]low)\\s+(continuation|setup|entry|short|long)\\b");
+        if (pullback) {
+            s.params.put("referenceMode", "PULLBACK");
+            s.findings.add(new Finding("referenceMode", "PULLBACK", "pullback continuation",
+                    "Pullback continuation: after leg 1 breaks the opening range, enter when a 38.2–61.8% pullback rolls over"));
+            // Read first, so the general rules don't take the % as a gap or the points as a target or stop cap.
+            s.match("\\bpullback\\s+between\\s+" + NUM + "\\s*%\\s*(and|-|–|to)\\s*" + NUM + "\\s*%(\\s+of\\s+the\\s+leg)?",
+                    m -> { s.setNum("pullbackMin", share(m.group(1)), 0.01, 0.99, m); s.setNum("pullbackMax", share(m.group(3)), 0.01, 0.99, m); });
+            s.match("\\bpullback\\s+(at\\s+least|of\\s+at\\s+least|>=|≥)\\s*" + NUM + "\\s*%(\\s+of\\s+the\\s+leg)?",
+                    m -> s.setNum("pullbackMin", share(m.group(2)), 0.01, 0.99, m));
+            s.match("\\bpullback\\s+(at\\s+most|up\\s+to|<=|≤)\\s*" + NUM + "\\s*%(\\s+of\\s+the\\s+leg)?",
+                    m -> s.setNum("pullbackMax", share(m.group(2)), 0.01, 0.99, m));
+            s.match("\\b(cancel|skip|no\\s+trade)\\s+(the\\s+setup\\s+)?(if\\s+it\\s+goes\\s+)?(past|beyond|above|over)\\s+" + NUM + "\\s*%(\\s+of\\s+the\\s+leg)?",
+                    m -> s.setNum("pullbackCancel", share(m.group(5)), 0.01, 1, m));
+            s.match("\\b(first\\s+)?leg\\s+(of\\s+)?(at\\s+least|>=|≥|min(imum)?)\\s*" + NUM + "\\s*(points?|pts?)\\b",
+                    m -> s.setNum("legMinPoints", m.group(5), 1, 3000, m));
+            s.match("\\b(sl|stop(?:[- ]loss)?)\\s+" + NUM + "\\s*(points?|pts?)\\s+(beyond|above|below|past)\\s+the\\s+pullback(\\s+(high|low|extreme))?\\b",
+                    m -> s.setNum("stopBufferPoints", m.group(2), 0, 500, m));
+            s.match("\\btarget\\s+(a\\s+)?1\\s*:\\s*1\\s+extension(\\s+of\\s+the\\s+(first\\s+)?leg)?\\b|\\btarget\\s+(a\\s+)?(measured\\s+move|leg\\s+extension)\\b",
+                    m -> s.set("pullbackTarget", "EXTENSION", m, "Target: a 1:1 repeat of leg 1 from the pullback"));
+            s.match("\\btarget\\s+the\\s+(end\\s+of\\s+the\\s+leg|leg'?s?\\s+(low|high|end)|day'?s?\\s+(low|high))\\b",
+                    m -> s.set("pullbackTarget", "LEG_LOW", m, "Target: the end of leg 1"));
+            s.builtin("\\bpullback\\s+continuation\\b(\\s*:\\s*after\\s+the\\s+first\\s+leg\\s+out\\s+of\\s+the\\s+opening\\s+range,\\s*enters\\s+when\\s+a\\s+measured\\s+pullback\\s+rolls\\s+over)?"
+                    + "|\\b(lower[- ]high|higher[- ]low)\\s+(continuation|setup|entry|short|long)\\b", "Pullback continuation");
+        }
+
         // ── Reference: yesterday's high-low range instead of today's opening candle (PreviousRangeEngine) ──
         String YDAY = "(yesterday'?s?|previous[- ]day'?s?|prev(ious)?\\s+day'?s?|prior[- ]day'?s?|pdh|pdl)";
-        boolean prevDay = !cpr && !emaCross && s.peek("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?(range|high|low)\\b|\\bpd[hl]\\b");
+        boolean prevDay = !cpr && !emaCross && !pullback && s.peek("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?(range|high|low)\\b|\\bpd[hl]\\b");
         if (prevDay) {
             s.params.put("referenceMode", "PREVIOUS_DAY");
             s.findings.add(new Finding("referenceMode", "PREVIOUS_DAY", "yesterday's high and low",
@@ -214,7 +245,7 @@ public class StrategyDescriptionParser {
             s.builtin("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?range\\b", "Yesterday's high-low range");
         }
         // ── Gap fill: after an opening gap, trade back towards yesterday's close once price re-enters the gap (GapFillEngine) ──
-        boolean gapFill = s.peek("\\bgap[- ]?fill(ing|s)?\\b|\\bfill(s|ing)?\\s+(the|its)\\s+gap\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b");
+        boolean gapFill = !pullback && s.peek("\\bgap[- ]?fill(ing|s)?\\b|\\bfill(s|ing)?\\s+(the|its)\\s+gap\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b");
         if (gapFill) {
             s.params.put("referenceMode", "GAP_FILL");
             s.findings.add(new Finding("referenceMode", "GAP_FILL", "gap fill", "Gap fill: trade back towards yesterday's close once price re-enters the gap"));
@@ -234,7 +265,7 @@ public class StrategyDescriptionParser {
             s.builtin("\\bgap[- ]?fill(ing|s)?\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b", "Gap fill");
         }
         // The CPR and opening-range modes take the same narrow-range day filter as the previous-day mode.
-        if (!prevDay && !emaCross && !gapFill) narrowRangeDays(s, YDAY);
+        if (!prevDay && !emaCross && !gapFill && !pullback) narrowRangeDays(s, YDAY);
         s.builtin("\\bfresh\\s+cross(es|ing)?\\b", "Fresh crosses only");
         s.builtin("\\bfrom\\s+the\\s+09?[:.]20\\s+candle\\b", "Entries checked from the 09:20 candle");
 
@@ -447,6 +478,12 @@ public class StrategyDescriptionParser {
                 if (s.params.remove(k) != null)
                     s.warnings.add("\"" + k + "\" is not used by the " + (cpr ? "CPR" : "EMA crossover") + " strategy and was dropped");
         }
+        if (pullback) {
+            // The pullback engine trades any opening and stops beyond the pullback: drop what it ignores.
+            for (String k : List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "maxTradesPerDay"))
+                if (s.params.remove(k) != null)
+                    s.warnings.add("\"" + k + "\" is not used by the pullback strategy and was dropped");
+        }
 
         if ("GAP_FILL".equals(s.params.get("referenceMode"))) {
             // The gap-fill engine trades both gap directions by itself and stops at the 09:15 candle: drop what it ignores.
@@ -568,6 +605,15 @@ public class StrategyDescriptionParser {
             }
             else n.append(" EMA ").append(p.getOrDefault("fastEma", "9")).append("/").append(p.getOrDefault("slowEma", "21")).append(" Cross");
             if (p.containsKey("targetPoints") && !p.get("targetPoints").equals("0")) n.append(" ").append(trim(p.get("targetPoints"))).append(" Target");
+            if (p.containsKey("maxStopPoints")) n.append(" - stop cap ").append(trim(p.get("maxStopPoints")));
+            if (p.containsKey("lots")) n.append(" - ").append(lots(p.get("lots")));
+            return n.toString();
+        }
+        else if ("PULLBACK".equals(p.get("referenceMode"))) {
+            n.append(dir.equals("PE") ? " Lower-High" : dir.equals("CE") ? " Higher-Low" : " Pullback").append(" Continuation");
+            if (p.containsKey("targetPoints") && !p.get("targetPoints").equals("0")) n.append(" ").append(trim(p.get("targetPoints"))).append(" Target");
+            else if (p.containsKey("targetR")) n.append(" ").append(trim(p.get("targetR"))).append("R Target");
+            else if ("EXTENSION".equalsIgnoreCase(p.get("pullbackTarget"))) n.append(" Extension Target");
             if (p.containsKey("maxStopPoints")) n.append(" - stop cap ").append(trim(p.get("maxStopPoints")));
             if (p.containsKey("lots")) n.append(" - ").append(lots(p.get("lots")));
             return n.toString();

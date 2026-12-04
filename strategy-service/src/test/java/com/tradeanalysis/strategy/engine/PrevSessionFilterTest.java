@@ -73,4 +73,17 @@ class PrevSessionFilterTest {
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "CPR", "openVsPrevRange", "BELOW"))))
                 .hasMessageContaining("opening-range breakout only");
     }
+
+    @Test
+    void prevRangeSweepNeedsTheReferenceRangeAboveYesterdaysHighForPe() {
+        // Reference high = open + 10: 24205 sweeps yesterday's 24200 high, 24160 doesn't.
+        assertThat(run(24150, 24100, 24195, Map.of("prevRangeSweep", "true")).tradeLogs()).hasSize(1);
+        var none = run(24150, 24100, 24150, Map.of("prevRangeSweep", "true"));
+        assertThat(none.tradeLogs()).isEmpty();
+        assertThat(none.days().get(none.days().size() - 1).reason()).contains("didn't sweep the previous session's high");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("prevRangeSweep", "yes"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("prevRangeSweep", "true", "referenceMode", "GAP_FILL"))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

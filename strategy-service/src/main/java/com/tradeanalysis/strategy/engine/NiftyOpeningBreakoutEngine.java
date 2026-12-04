@@ -77,7 +77,8 @@ import java.util.stream.Collectors;
  *   NR-N day that is not also an NR-M day, as in the previous-day mode (see {@link NarrowRange}),
  *   openVsPrevRange (off) BELOW | ABOVE | INSIDE | OUTSIDE and prevCandleConfirms (false): day filters on the previous
  *   session (today's 09:15 open against its range; CE only after a green session, PE only after a red one), see
- *   {@link PrevSessionFilter},
+ *   {@link PrevSessionFilter}, prevRangeSweep (false): PE only when the reference range traded above the previous
+ *   session's high, CE only when below its low,
  *   followThroughPoints / followThroughMinutes (off; both or neither, minutes a multiple of 5): close a trade whose index
  *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
  *   (NO_FOLLOW_THROUGH; see {@link FollowThrough}),
@@ -104,26 +105,30 @@ public class NiftyOpeningBreakoutEngine {
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
         PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
         if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes: also checks them
-                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params)))
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("skipIfGapFilled and maxSwingPoints work with the opening-range, previous-day and CPR breakouts only");
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
-                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params)))
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
         if (maxRangePoints(params) > 0   // also checks the range
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("maxRangePoints works with the opening-range breakout only");
         if (!params.stringOr("openVsPrevRange", "").isBlank() && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("openVsPrevRange works with the opening-range breakout only");
+        if (Boolean.parseBoolean(params.stringOr("prevRangeSweep", "false").trim()) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
+            throw new IllegalArgumentException("prevRangeSweep works with the opening-range breakout only");
         if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
         if (CprEngine.handles(params)) CprEngine.validateParams(params);
         if (EmaCrossEngine.handles(params)) EmaCrossEngine.validateParams(params);
+        if (PullbackEngine.handles(params)) PullbackEngine.validateParams(params);
     }
 
     /**
@@ -132,7 +137,7 @@ public class NiftyOpeningBreakoutEngine {
      */
     public static int warmupDays(Params params) {
         // narrowRangeDays / excludeNarrowRangeDays: the previous-day, CPR and opening-range modes (0 when not set).
-        boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params);
+        boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params) && !PullbackEngine.handles(params);
         int n = Math.max(Math.max(0, params.intOr("trendSma", 0)),
                 narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0);
         if (n == 0) return 7;   // only the previous close is needed
@@ -327,6 +332,8 @@ public class NiftyOpeningBreakoutEngine {
         if (CprEngine.handles(params)) return new CprEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         // referenceMode=EMA_CROSS: 5-min fast/slow EMA crossover.
         if (EmaCrossEngine.handles(params)) return new EmaCrossEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
+        // referenceMode=PULLBACK: leg out of the opening range, measured pullback, roll-over entry.
+        if (PullbackEngine.handles(params)) return new PullbackEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         return run(series, minutes, params, strategyId, now, tradeFrom, false);
     }
 
@@ -453,6 +460,15 @@ public class NiftyOpeningBreakoutEngine {
                 if (!ceToday && !peToday) {
                     days.add(new DayReport(date, gap, "NO_TRADE", "The previous session's colour doesn't match the side ("
                             + (cfg.allowCe() && cfg.allowPe() ? "CE needs green, PE needs red" : cfg.allowCe() ? "CE needs a green session" : "PE needs a red session") + ")", 0));
+                    continue;
+                }
+            }
+            if (prevFilter.sweep()) {   // PE only after the range took out yesterday's high, CE yesterday's low
+                ceToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, true);
+                peToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, false);
+                if (!ceToday && !peToday) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", "The reference range didn't sweep the previous session's "
+                            + (cfg.allowCe() && cfg.allowPe() ? "high (PE) or low (CE)" : cfg.allowCe() ? "low" : "high"), 0));
                     continue;
                 }
             }
