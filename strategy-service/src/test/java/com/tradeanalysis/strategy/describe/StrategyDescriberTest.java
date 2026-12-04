@@ -28,6 +28,16 @@ class StrategyDescriberTest {
     static final String B = "NIFTY_OPENING_BREAKOUT";
 
     @Test
+    void entryGuards() {
+        roundTrip(B, m("directions", "CE", "gapFilter", "GAP_UP", "gapPct", "0.1", "skipIfGapFilled", "true", "maxSwingPoints", "150",
+                "targetPoints", "100", "lots", "2"));
+        roundTrip(B, m("directions", "CE", "maxSwingPoints", "120.5", "swingMinutes", "20", "entryFrom", "09:30"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "PE", "skipIfGapFilled", "true", "maxSwingPoints", "150",
+                "swingMinutes", "15", "targetPoints", "60", "entryFrom", "09:30"));
+        roundTrip(B, m("referenceMode", "CPR", "directions", "BOTH", "maxCprWidthPct", "0.2", "maxSwingPoints", "100", "targetPoints", "100"));
+    }
+
+    @Test
     void openingRangeStrategies() {
         roundTrip(B, m("gapPct", "0.1", "initialStop", "OPPOSITE", "maxStopPoints", "100", "entryUntil", "14:00", "underlying", "NIFTY",
                 "gapFilter", "NOT_GAP_DOWN", "referenceMinutes", "5", "maxTradesPerDay", "1", "breakevenLockPoints", "10", "skipDays", "MON",

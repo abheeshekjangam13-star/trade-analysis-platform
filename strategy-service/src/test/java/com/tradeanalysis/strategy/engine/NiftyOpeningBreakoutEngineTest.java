@@ -851,4 +851,51 @@ class NiftyOpeningBreakoutEngineTest {
                 .hasMessageContaining("opening-range breakout only");
         NiftyOpeningBreakoutEngine.validateParams(params("referenceMinutes", "15", "maxRangePoints", "120"));
     }
+
+    @Test
+    void skipIfGapFilledRefusesACeOnceTheGapUpHasFilled() {
+        LocalDate prev = LocalDate.of(2026, 10, 26);   // DAY is 27 Oct
+        Candle prevClose = barOn(prev, 15, 25, 24000, 24010, 23990, 24000);   // close 24000; DAY opens 24050 (gap-up)
+        List<Candle> filled = List.of(prevClose, REF,                         // REF's low 24000 touches the close: filled
+                bar(9, 20, 24060, 24130, 24060, 24120));                      // CE breakout
+        var r = run(params("directions", "CE", "skipIfGapFilled", "true"), filled, List.of(), closeOf(9, 20), Candles.DAY);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days()).singleElement().satisfies(d -> {
+            assertThat(d.status()).isEqualTo("NO_TRADE");
+            assertThat(d.reason()).startsWith("Gap filled: the index traded 24000.00");
+        });
+        assertThat(run(params("directions", "CE"), filled, List.of(), closeOf(9, 20), Candles.DAY).tradeLogs()).hasSize(1);   // off
+
+        List<Candle> held = List.of(prevClose, bar(9, 15, 24050, 24100, 24010, 24060),   // stays above 24000
+                bar(9, 20, 24060, 24130, 24060, 24120));
+        assertThat(run(params("directions", "CE", "skipIfGapFilled", "true"), held, List.of(), closeOf(9, 20), Candles.DAY).tradeLogs())
+                .hasSize(1);
+    }
+
+    @Test
+    void maxSwingPointsRefusesABreakoutStraightOutOfAVReversal() {
+        List<Candle> candles = List.of(REF,                                   // 24000-24100
+                bar(9, 20, 24060, 24090, 23900, 23950),                       // flush: 24100 down to 23900
+                bar(9, 25, 23950, 24130, 23940, 24120),                       // V back: CE breakout
+                bar(9, 30, 24120, 24125, 24110, 24115));
+        var r = run(params("directions", "CE", "maxSwingPoints", "150"), candles, List.of(), closeOf(9, 30), null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days()).singleElement().satisfies(d ->
+                assertThat(d.reason()).isEqualTo("V-reversal: the index fell 200.00 points in the 15 minutes up to the CE breakout (max 150)"));
+        // Not entered late either: the next candle is no fresh breakout.
+        assertThat(r.signals()).isEmpty();
+        assertThat(run(params("directions", "CE", "maxSwingPoints", "250"), candles, List.of(), closeOf(9, 30), null).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void entryGuardsAreCheckedAndNotForTheGapFillOrEmaModes() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("maxSwingPoints", "-5")))
+                .hasMessageContaining("maxSwingPoints must be 0 (off) to 2000");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(
+                        params("referenceMode", "GAP_FILL", "skipIfGapFilled", "true")))
+                .hasMessageContaining("opening-range, previous-day and CPR breakouts only");
+        NiftyOpeningBreakoutEngine.validateParams(params("referenceMode", "PREVIOUS_DAY", "skipIfGapFilled", "true",
+                "maxSwingPoints", "150", "swingMinutes", "20"));
+        NiftyOpeningBreakoutEngine.validateParams(params("referenceMode", "CPR", "maxSwingPoints", "150"));
+    }
 }

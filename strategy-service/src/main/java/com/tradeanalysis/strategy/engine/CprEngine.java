@@ -27,7 +27,8 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  *   {@link NarrowRange}.
  * - The day must open (09:15 open) between S1 and R1.
  * - Entry: the first 5-min candle after 09:15 that closes above R1 (CE) or below S1 (PE), a fresh cross, before
- *   entryUntil (default 14:00), once a day.
+ *   entryUntil (default 14:00), from entryFrom when set, once a day; the entry guards skipIfGapFilled / maxSwingPoints
+ *   can refuse a breakout (see {@link EntryGuard}).
  * - Stop: the pivot, but never more than maxStopPoints from entry when that is set. Target: targetPoints in favour
  *   (0 = none). Checked on 1-min candles, stop first; square-off at 15:20.
  *
@@ -63,6 +64,9 @@ public class CprEngine {
                                                           Instant now, LocalDate tradeFrom, boolean closeAtEnd) {
         Settings cfg = Settings.from(params);
         Basics b = cfg.basics();
+        EntryGuard guard = EntryGuard.from(params);
+        String from = params.stringOr("entryFrom", "").trim();
+        LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
                 .collect(Collectors.groupingBy(c -> c.timestamp().atZone(IST).toLocalDate(), TreeMap::new, Collectors.toList()));
         NavigableMap<Instant, Candle> oneMin = new TreeMap<>();
@@ -119,15 +123,27 @@ public class CprEngine {
             Candle entry = null;
             boolean call = false;
             double prevClose = ref.close().doubleValue();
+            String refused = null;   // the last breakout an entry guard refused, for the day report
             for (Candle c : day) {
                 if (!c.timestamp().isAfter(ref.timestamp())) continue;
                 if (c.timestamp().plus(Duration.ofMinutes(5)).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(b.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
                 double close = c.close().doubleValue();
-                if (b.allowCe() && prevClose <= r1 && close > r1) { entry = c; call = true; break; }
-                if (b.allowPe() && prevClose >= s1 && close < s1) { entry = c; call = false; break; }
+                boolean up = b.allowCe() && prevClose <= r1 && close > r1;
+                boolean down = b.allowPe() && prevClose >= s1 && close < s1;
+                if (entryFrom != null && t.isBefore(entryFrom)) up = down = false;   // a cross before entryFrom isn't fresh later
+                if ((up || down) && guard.on()) {
+                    String why = guard.refusal(day, c, up, cl);
+                    if (why != null) { refused = why; up = down = false; }
+                }
+                if (up) { entry = c; call = true; break; }
+                if (down) { entry = c; call = false; break; }
                 prevClose = close;
+            }
+            if (entry == null && refused != null) {
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", refused, 0));
+                continue;
             }
             if (entry == null) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "No close beyond R1/S1 before the entry cutoff", 0));

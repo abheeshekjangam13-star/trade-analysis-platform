@@ -30,7 +30,17 @@ public final class PortfolioTrades {
     /** As above, plus the entries one side at a time left out (OPPOSITE_SIDE_OPEN). */
     public static void store(JdbcTemplate jdbc, Long reportId, List<NiftyTradeLog> kept, List<NiftyTradeLog> left,
                              List<NiftyTradeLog> blocked, List<NiftyTradeLog> oppositeSide) {
+        store(jdbc, reportId, kept, left, blocked, oppositeSide, List.of());
+    }
+
+    /** As above, plus the entries one position per side left out (SAME_SIDE_OPEN). */
+    public static void store(JdbcTemplate jdbc, Long reportId, List<NiftyTradeLog> kept, List<NiftyTradeLog> left,
+                             List<NiftyTradeLog> blocked, List<NiftyTradeLog> oppositeSide, List<NiftyTradeLog> sameSide) {
         List<Object[]> rows = new ArrayList<>();
+        for (NiftyTradeLog t : sameSide) {
+            t.markSkipped(com.tradeanalysis.strategy.estimate.OneSide.SAME_SIDE_REASON);
+            rows.add(row(reportId, t, com.tradeanalysis.strategy.estimate.OneSide.SAME_SIDE_REASON));
+        }
         for (NiftyTradeLog t : oppositeSide) {
             t.markSkipped(com.tradeanalysis.strategy.estimate.OneSide.REASON);
             rows.add(row(reportId, t, com.tradeanalysis.strategy.estimate.OneSide.REASON));

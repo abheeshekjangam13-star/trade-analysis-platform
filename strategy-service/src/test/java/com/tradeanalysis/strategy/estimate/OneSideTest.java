@@ -50,6 +50,26 @@ class OneSideTest {
     }
 
     @Test
+    void onePositionPerSideLeavesOutASecondTradeOnTheSameSide() {
+        // As on 4 Dec 2026: CE ORB (lower id) and CE Gap-Up bought the same option in the same minute.
+        NiftyTradeLog orb = of(492, "CE", 10, 20, 10, 23), gapUp = of(496, "CE", 10, 20, 10, 23);
+        NiftyTradeLog afterExit = of(498, "CE", 10, 23, 11, 0), pe = of(499, "PE", 10, 21, 10, 40);
+        OneSide.Result r = OneSide.apply(List.of(gapUp, pe, afterExit, orb), NiftyTradeLog::getBacktestResultId, false, true);
+        assertThat(r.kept()).containsExactly(orb, pe, afterExit);
+        assertThat(r.sameSide()).containsExactly(gapUp);
+        assertThat(r.blocked()).isEmpty();
+
+        // Both rules: one position per index; the PE counts as the opposite side.
+        OneSide.Result both = OneSide.apply(List.of(gapUp, pe, afterExit, orb), NiftyTradeLog::getBacktestResultId, true, true);
+        assertThat(both.kept()).containsExactly(orb, afterExit);
+        assertThat(both.blocked()).containsExactly(pe);
+        assertThat(both.sameSide()).containsExactly(gapUp);
+
+        OneSide.Result off = OneSide.apply(List.of(gapUp, orb), NiftyTradeLog::getBacktestResultId, false, false);
+        assertThat(off.kept()).containsExactlyInAnyOrder(gapUp, orb);
+    }
+
+    @Test
     void eachIndexIsSeparateAndUntradedTradesHoldNoSide() {
         NiftyTradeLog ce = of(1, "CE", 9, 20, 10, 0);
         NiftyTradeLog bank = new NiftyTradeLog(2L, "NIFTY BANK", ce.getTradeDate(), 1, "BEARISH", 51000, 50800, at(9, 15),

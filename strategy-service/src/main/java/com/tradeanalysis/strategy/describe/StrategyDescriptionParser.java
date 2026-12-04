@@ -139,6 +139,18 @@ public class StrategyDescriptionParser {
         s.match("\\b(?:opening\\s+)?range\\s+(?:of\\s+)?(?:at\\s+most|up\\s+to|no\\s+more\\s+than|<=|≤)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
                 m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
 
+        // Entry guards (skipIfGapFilled, maxSwingPoints / swingMinutes; see EntryGuard), read before the reference modes:
+        // "the gap has filled" is not the gap-fill strategy, and the swing's points and minutes aren't a target or trail.
+        s.match("\\b(?:skip|no|don'?t\\s+take)\\s+(?:the\\s+)?(?:breakouts?|entr(?:y|ies)|trades?)\\s+(?:once|after|if|when)\\s+(?:the\\s+)?(?:opening\\s+)?gap\\s+"
+                        + "(?:has\\s+(?:been\\s+)?|is\\s+|was\\s+|gets\\s+)?(?:filled|fills|closed|closes)\\b"
+                        + "|\\bskip\\s+(?:the\\s+)?(?:days?|breakouts?)\\s+(?:once|after|when|where)\\s+(?:the\\s+)?gap\\s+(?:has\\s+)?(?:filled|fills)\\b",
+                m -> s.set("skipIfGapFilled", "true", m, "No CE once a gap-up has filled (PE: once a gap-down has filled)"));
+        s.match("\\b(?:skip|no|avoid)\\s+(?:the\\s+)?(?:breakouts?|entr(?:y|ies)|trades?)\\s+(?:right\\s+|straight\\s+)?(?:after|following|out\\s+of)\\s+(?:a\\s+)?"
+                        + "(?:swing|move|v[- ]?reversal|whipsaw)\\s+of\\s+" + NUM + "\\s*(?:points?|pts?)(?:\\s+against\\s+(?:them|it|the\\s+trade))?"
+                        + "(?:\\s+(?:within|in)\\s+(?:the\\s+(?:last\\s+)?)?" + NUM + "\\s*(?:minutes?|mins?))?",
+                m -> { s.setNum("maxSwingPoints", m.group(1), 1, 2000, m);
+                       if (m.group(2) != null) s.setInt("swingMinutes", m.group(2), 5, 120, m); });
+
         // ── Pivot (CPR) breakout: R1 / S1 from yesterday, stop at the pivot (CprEngine) ──
         boolean cpr = s.peek("\\bcpr\\b|\\bcentral\\s+pivot\\b|\\bpivot\\s+(point\\s+)?(breakout|levels?)\\b|\\b(above|below)\\s+(the\\s+)?(r1|s1)\\b");
         if (cpr) {

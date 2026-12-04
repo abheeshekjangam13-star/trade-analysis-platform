@@ -71,8 +71,10 @@ public class PortfolioController {
                                      @Parameter(description = "Max day loss for this report only (rupees, 0 = none); leave out for your account's")
                                      @RequestParam(required = false) Double maxDayLoss,
                                      @Parameter(description = "One side at a time for this report only; leave out for your account's setting")
-                                     @RequestParam(required = false) Boolean oneSide) {
-        return svc.run(id, windows, capital, symbol, maxDayLoss, oneSide);
+                                     @RequestParam(required = false) Boolean oneSide,
+                                     @Parameter(description = "One position per side for this report only; leave out for your account's setting")
+                                     @RequestParam(required = false) Boolean onePerSide) {
+        return svc.run(id, windows, capital, symbol, maxDayLoss, oneSide, onePerSide);
     }
 
     @GetMapping("/{id}/reports")

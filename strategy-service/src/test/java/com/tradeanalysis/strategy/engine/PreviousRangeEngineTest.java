@@ -283,4 +283,30 @@ class PreviousRangeEngineTest {
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params(Map.of("narrowRangeDays", "7")))).isGreaterThanOrEqualTo(20);
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params(Map.of()))).isEqualTo(7);
     }
+
+    @Test
+    void entryGuardsAndEntryFromApplyToThePreviousDayBreakout() {
+        // Yesterday closed 24100 (range 24000-24200); today opens 24050, a gap-down, inside the range.
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24050, 24100, 24030, 24040));   // high 24100 touches yesterday's close: the gap-down has filled
+        fiveMin.add(c(DAY, 9, 20, 24040, 24045, 23985, 23990));   // closes below yesterday's low 24000: PE breakout
+        fiveMin.add(c(DAY, 9, 25, 23990, 23995, 23970, 23975));
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+
+        assertThat(new PreviousRangeEngine().run(series, minutes, params(Map.of()), 7L, NOW, null).tradeLogs()).hasSize(1);
+
+        var gap = new PreviousRangeEngine().run(series, minutes, params(Map.of("skipIfGapFilled", "true")), 7L, NOW, null);
+        assertThat(gap.tradeLogs()).isEmpty();
+        assertThat(gap.days()).anyMatch(d -> d.date().equals(DAY) && d.reason().startsWith("Gap filled"));
+
+        // A PE counts rises from a low to a later high: 24030 → 24100 inside the 09:15 candle is 70.
+        var swing = new PreviousRangeEngine().run(series, minutes, params(Map.of("maxSwingPoints", "60")), 7L, NOW, null);
+        assertThat(swing.tradeLogs()).isEmpty();
+        assertThat(swing.days()).anyMatch(d -> d.date().equals(DAY) && d.reason().startsWith("V-reversal: the index rose 70.00"));
+
+        // entryFrom 09:25: the 09:20 cross is too early and the 09:25 candle is no fresh cross.
+        var late = new PreviousRangeEngine().run(series, minutes, params(Map.of("entryFrom", "09:25")), 7L, NOW, null);
+        assertThat(late.tradeLogs()).isEmpty();
+    }
 }

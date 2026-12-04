@@ -82,7 +82,9 @@ import java.util.stream.Collectors;
  *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
  *   (NO_FOLLOW_THROUGH; see {@link FollowThrough}),
  *   maxRangePoints (0 = off, up to 2000): skip the day when the reference range (high − low) is wider than this many
- *   points, so a wide opening range never sets a stop too big for the target
+ *   points, so a wide opening range never sets a stop too big for the target,
+ *   skipIfGapFilled (false) and maxSwingPoints / swingMinutes (off / 15): entry guards shared with the previous-day and
+ *   CPR modes: no CE once a gap-up has filled (PE: gap-down), no entry straight out of a V-reversal (see {@link EntryGuard})
  */
 @Component
 public class NiftyOpeningBreakoutEngine {
@@ -101,6 +103,9 @@ public class NiftyOpeningBreakoutEngine {
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
         PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
+        if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes: also checks them
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params)))
+            throw new IllegalArgumentException("skipIfGapFilled and maxSwingPoints work with the opening-range, previous-day and CPR breakouts only");
         if (maxRangePoints(params) > 0   // also checks the range
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
@@ -327,6 +332,7 @@ public class NiftyOpeningBreakoutEngine {
         Settings cfg = Settings.from(params);
         PrevSessionFilter prevFilter = PrevSessionFilter.from(params);
         double maxRange = maxRangePoints(params);
+        EntryGuard guard = EntryGuard.from(params);
 
         // Group and sort candles by IST trading date
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
@@ -467,6 +473,7 @@ public class NiftyOpeningBreakoutEngine {
             FollowThrough follow = null;   // the open trade's follow-through exit (null = off)
             double prevClose   = lastRef.close().doubleValue();
             Instant walkedTo   = null;   // end of the last completed 5-min candle walked
+            String refused     = null;   // the last breakout an entry guard refused, for the day report
 
             for (Candle candle : tradingCandles) {
                 if (candle.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE).isAfter(now)) break; // still forming
@@ -518,6 +525,10 @@ public class NiftyOpeningBreakoutEngine {
                         double pos = range > 0 ? (spot - candle.low().doubleValue()) / range : 1.0;
                         if ((freshBullish ? pos : 1 - pos) < cfg.breakoutStrength()) freshBullish = freshBearish = false;
                     }
+                    if ((freshBullish || freshBearish) && guard.on()) {
+                        String why = guard.refusal(dayCandles, candle, freshBullish, prevClose0);
+                        if (why != null) { refused = why; freshBullish = freshBearish = false; }
+                    }
 
                     if (freshBullish || freshBearish) {
                         TrailingStopLoss.Direction dir = freshBullish
@@ -553,7 +564,7 @@ public class NiftyOpeningBreakoutEngine {
 
             days.add(tradesThisDay > 0
                     ? new DayReport(date, gap, "TRADED", null, tradesThisDay)
-                    : new DayReport(date, gap, "NO_TRADE", "No fresh breakout in the entry window", 0));
+                    : new DayReport(date, gap, "NO_TRADE", refused != null ? refused : "No fresh breakout in the entry window", 0));
 
             // Residual open position that didn't hit EOD candle (data ends before 15:20)
             if (open != null && !closeAtEnd) {

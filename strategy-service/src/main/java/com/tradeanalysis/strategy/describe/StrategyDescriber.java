@@ -129,6 +129,10 @@ public final class StrategyDescriber {
         }
         if (!mode.equals("GAP_FILL") && !mode.equals("EMA_CROSS") && p.containsKey("narrowRangeDays"))
             out.add("After an NR" + p.get("narrowRangeDays") + " day" + (p.containsKey("excludeNarrowRangeDays") ? ", but not also an NR" + p.get("excludeNarrowRangeDays") + " day." : "."));
+        if ("true".equalsIgnoreCase(p.get("skipIfGapFilled"))) out.add("Skip the breakout once the gap has filled.");
+        if (p.containsKey("maxSwingPoints"))
+            out.add("Skip breakouts after a swing of " + p.get("maxSwingPoints") + " points against them"
+                    + (p.containsKey("swingMinutes") ? " within " + p.get("swingMinutes") + " minutes." : "."));
         if (p.containsKey("maxTradesPerDay")) out.add(p.get("maxTradesPerDay") + " trade" + ("1".equals(p.get("maxTradesPerDay")) ? "" : "s") + " per day.");
 
         if (p.containsKey("entryFrom")) out.add("No entries before " + p.get("entryFrom") + ".");

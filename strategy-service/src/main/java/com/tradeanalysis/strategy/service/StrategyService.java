@@ -470,6 +470,14 @@ public class StrategyService {
         return !v.isEmpty() && Boolean.TRUE.equals(v.get(0));
     }
 
+    /** Whether the caller's strategies hold one position per side: portfolio reports apply it as live trading does. */
+    public boolean currentOnePositionPerSide() {
+        Long id = CurrentUser.id().orElse(null);
+        if (id == null) return false;
+        List<Boolean> v = jdbc.queryForList("SELECT one_position_per_side FROM app_user WHERE id = ?", Boolean.class, id);
+        return !v.isEmpty() && Boolean.TRUE.equals(v.get(0));
+    }
+
     /** The caller's own max day loss (My account), or null when none is set: backtests apply it as live trading does. */
     public Double currentMaxDayLoss() {
         Long id = CurrentUser.id().orElse(null);

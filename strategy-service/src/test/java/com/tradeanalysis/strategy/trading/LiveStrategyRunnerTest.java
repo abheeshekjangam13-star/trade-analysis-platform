@@ -585,6 +585,35 @@ class LiveStrategyRunnerTest {
         jdbc.update("UPDATE app_user SET one_side_at_a_time = FALSE");
     }
 
+    @Test
+    void onePositionPerSideRefusesASecondPositionOnTheSameSideAndIndex() {
+        long a = user("runner-same");
+        CLOCK.set(at(TUE, 9, 40));
+        positions.save(new LivePosition(56L, a, TUE, TradingMode.PAPER, "CE", "NIFTY26N0324150CE", 130, at(TUE, 9, 20), 24190, 24115.0));
+        StrategyLiveConfig paperA = new StrategyLiveConfig(55L, a), own = new StrategyLiveConfig(56L, a);
+        paperA.set(TradingMode.PAPER, "MIS");
+        own.set(TradingMode.PAPER, "MIS");
+        Params nifty = new Params(new HashMap<>(Map.of("underlying", "NIFTY")));
+
+        jdbc.update("UPDATE app_user SET one_position_per_side = FALSE, one_side_at_a_time = FALSE");
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "CE", TUE)).isNull();                  // off: same side stacks
+
+        jdbc.update("UPDATE app_user SET one_position_per_side = TRUE WHERE id = ?", a);
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "CE", TUE))
+                .isEqualTo("same side open (#56 holds a CE; one position per side is on)");
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "PE", TUE)).isNull();                  // the other side may enter
+        assertThat(runner.oppositeSideRefusal(own, nifty, "CE", TUE)).isNull();                     // its own position isn't another's
+        // Both settings: the opposite side is refused too, and named as such.
+        jdbc.update("UPDATE app_user SET one_side_at_a_time = TRUE WHERE id = ?", a);
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "PE", TUE)).startsWith("opposite side open (#56 holds a CE");
+
+        LivePosition held = positions.findAll().stream().filter(p -> p.getUserId().equals(a)).findFirst().orElseThrow();
+        held.closed(null, 24200.0, "TARGET_HIT", 0.0, "done");
+        positions.save(held);
+        assertThat(runner.oppositeSideRefusal(paperA, nifty, "CE", TUE)).isNull();                  // free once it exits
+        jdbc.update("UPDATE app_user SET one_position_per_side = FALSE, one_side_at_a_time = FALSE");
+    }
+
     /** Two strategies of one user holding the same option from the same signal candle (no entry orders: paper). */
     private List<LivePosition> pair(long userId) {
         List<LivePosition> out = new ArrayList<>();

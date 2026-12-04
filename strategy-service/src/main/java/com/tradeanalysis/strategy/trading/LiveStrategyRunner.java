@@ -377,14 +377,23 @@ public class LiveStrategyRunner {
      */
     String oppositeSideRefusal(StrategyLiveConfig cfg, Params params, String optionType, LocalDate today) {
         if (!today.equals(oneSideDay)) { oneSideBlocked.clear(); oneSideDay = today; }
-        if (optionType == null || !orderService.oneSideAtATime(cfg.getUserId())) return null;
+        if (optionType == null) return null;
+        boolean opposite = orderService.oneSideAtATime(cfg.getUserId());
+        // One position per side: no second CE (PE) on the index while one is held (the user's own setting, the same way).
+        boolean same = orderService.onePositionPerSide(cfg.getUserId());
+        if (!opposite && !same) return null;
         Underlying index = underlying(params);
+        String sameSide = null;
         for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, cfg.getMode(), LivePosition.Status.OPEN)) {
-            if (!Objects.equals(p.getUserId(), cfg.getUserId()) || optionType.equals(p.getOptionType())) continue;
+            if (!Objects.equals(p.getUserId(), cfg.getUserId()) || Objects.equals(p.getStrategyId(), cfg.getStrategyId())) continue;
             if (underlying(paramsOf(p.getStrategyId())) != index) continue;
-            return "opposite side open (#" + p.getStrategyId() + " holds a " + p.getOptionType() + "; one side at a time is on)";
+            boolean held = optionType.equals(p.getOptionType());
+            if (!held && opposite)
+                return "opposite side open (#" + p.getStrategyId() + " holds a " + p.getOptionType() + "; one side at a time is on)";
+            if (held && same && sameSide == null)
+                sameSide = "same side open (#" + p.getStrategyId() + " holds a " + p.getOptionType() + "; one position per side is on)";
         }
-        return null;
+        return sameSide;
     }
 
     /** Today's India VIX at the open, once known (the same all day). */

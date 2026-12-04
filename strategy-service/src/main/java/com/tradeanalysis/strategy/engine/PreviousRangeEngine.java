@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
  *   is used only for the opening price.
  * - The day must open (09:15 open) inside that range; otherwise no trade.
  * - Entry: the first 5-min candle that closes above yesterday's high (CE) or below yesterday's low (PE), a fresh
- *   cross, after 09:15 and before entryUntil (default 14:00), once a day. With directions BOTH the first breakout
+ *   cross, after 09:15 (or from entryFrom, when set) and before entryUntil (default 14:00), once a day; the entry
+ *   guards skipIfGapFilled / maxSwingPoints can refuse a breakout (see {@link EntryGuard}). With directions BOTH the first breakout
  *   either way is taken.
  * - Stop: the other side of the range (CE: yesterday's low, PE: yesterday's high), but never more than maxStopPoints
  *   from entry when that is set (0 or missing = no cap). Target: targetPoints in favour (0 = none), checked on 1-min
@@ -86,6 +87,9 @@ public class PreviousRangeEngine {
                                                           Long strategyId, Instant now, LocalDate tradeFrom, boolean closeAtEnd) {
         Settings cfg = Settings.from(params);
         FixedStopTrade.Protect protect = FixedStopTrade.Protect.from(params);
+        EntryGuard guard = EntryGuard.from(params);
+        String from = params.stringOr("entryFrom", "").trim();
+        LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams
 
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
                 .collect(Collectors.groupingBy(c -> c.timestamp().atZone(IST).toLocalDate(), TreeMap::new, Collectors.toList()));
@@ -202,14 +206,26 @@ public class PreviousRangeEngine {
             boolean call = false;
             double prevClose = ref.close().doubleValue();
             double upLevel = pHigh + cfg.breakBufferPoints(), downLevel = pLow - cfg.breakBufferPoints();
+            String refused = null;   // the last breakout an entry guard refused, for the day report
             for (Candle c : trading) {
                 if (c.timestamp().plus(java.time.Duration.ofMinutes(5)).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(cfg.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
                 double spot = c.close().doubleValue();
-                if (ceToday && prevClose <= upLevel && spot > upLevel) { entryCandle = c; call = true; break; }
-                if (peToday && prevClose >= downLevel && spot < downLevel) { entryCandle = c; call = false; break; }
+                boolean up = ceToday && prevClose <= upLevel && spot > upLevel;
+                boolean down = peToday && prevClose >= downLevel && spot < downLevel;
+                if (entryFrom != null && t.isBefore(entryFrom)) up = down = false;   // a cross before entryFrom isn't fresh later
+                if ((up || down) && guard.on()) {
+                    String guardWhy = guard.refusal(day, c, up, pClose);
+                    if (guardWhy != null) { refused = guardWhy; up = down = false; }
+                }
+                if (up) { entryCandle = c; call = true; break; }
+                if (down) { entryCandle = c; call = false; break; }
                 prevClose = spot;
+            }
+            if (entryCandle == null && refused != null) {
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", refused, 0));
+                continue;
             }
             if (entryCandle == null) {
                 String buffer = cfg.breakBufferPoints() > 0 ? " by " + num(cfg.breakBufferPoints()) + " points" : "";

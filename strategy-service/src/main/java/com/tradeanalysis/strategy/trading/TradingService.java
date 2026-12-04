@@ -179,6 +179,21 @@ public class TradingService {
         return u.isOneSideAtATime();
     }
 
+    /** Whether the caller's strategies hold one position per side (see LiveStrategyRunner#oppositeSideRefusal). */
+    public boolean currentOnePositionPerSide() {
+        return CurrentUser.id().flatMap(users::findById).map(com.tradeanalysis.strategy.user.AppUser::isOnePositionPerSide).orElse(false);
+    }
+
+    /** Turns one position per side on or off for the caller's own strategies (live and paper). */
+    @org.springframework.transaction.annotation.Transactional
+    public boolean setOnePositionPerSide(boolean on) {
+        Long me = CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
+        var u = users.findById(me).orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
+        u.setOnePositionPerSide(on);
+        users.save(u);
+        return u.isOnePositionPerSide();
+    }
+
     public static final int MAX_PAIR_STOP_POINTS = 500;
 
     /**
