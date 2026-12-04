@@ -32,6 +32,17 @@ public class CockpitController {
         return status.today(CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first")));
     }
 
+    @GetMapping("/today/bars")
+    @Operation(summary = "Today's closed 1-minute candles of an index (NIFTY 50 or NIFTY BANK), for the chart's other timeframes")
+    public List<StrategyStatusService.Bar> todayBars(@RequestParam(defaultValue = "NIFTY 50") String index) {
+        CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
+        try {
+            return status.minuteBars(index);
+        } catch (IllegalArgumentException e) {
+            throw new TradingException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
     @PostMapping("/strategies/{id}/stop")
     @Operation(summary = "Stop one of your strategies: it goes OFF for you and your open position in it is closed now")
     public TradingService.StopResult stopStrategy(@PathVariable Long id) { return trading.stopStrategy(id); }

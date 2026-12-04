@@ -117,6 +117,54 @@ public class StrategyStatusService {
         return new IndexChart(index, spot, prevClose, bars, prevDay);
     }
 
+    /**
+     * Today's closed 1-minute candles of an index ("NIFTY 50" or "NIFTY BANK"), for the chart's other timeframes (the
+     * page builds 2, 3, 10, 15 and 60-minute candles from them). Cached until just after the next 1-minute close; a
+     * failed fetch is not cached and gives no candles.
+     */
+    public List<Bar> minuteBars(String index) {
+        String symbol = indexSymbol(index);
+        Instant now = clock.instant();
+        MinuteBars hit = minuteCache.get(symbol);
+        if (hit != null && freshMinute(hit.at(), now)) return hit.bars();
+        LocalDate today = now.atZone(IST).toLocalDate();
+        try {
+            PriceSeries one = marketData.getRange(symbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
+            List<Bar> bars = closedToday(one.candles(), today, now, Duration.ofMinutes(1));
+            minuteCache.put(symbol, new MinuteBars(now, bars));
+            return bars;
+        } catch (RuntimeException e) {
+            log.warn("STATUS_MINUTE_BARS_FAILED {}: {}", symbol, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** The index's candle symbol for a name the page sends; IllegalArgumentException for any other. */
+    static String indexSymbol(String index) {
+        String n = index == null ? "" : index.trim();
+        return Arrays.stream(Underlying.values()).map(u -> u.indexSymbol).filter(n::equalsIgnoreCase).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown index: " + n + " (NIFTY 50 or NIFTY BANK)"));
+    }
+
+    /** Today's candles of {@code length} that have closed by {@code now}, oldest first. */
+    static List<Bar> closedToday(List<Candle> candles, LocalDate today, Instant now, Duration length) {
+        return candles.stream().filter(c -> c.timestamp().plus(length).compareTo(now) <= 0)
+                .filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(today))
+                .sorted(Comparator.comparing(Candle::timestamp))
+                .map(c -> new Bar(c.timestamp(), c.open().doubleValue(), c.high().doubleValue(), c.low().doubleValue(), c.close().doubleValue()))
+                .toList();
+    }
+
+    /** {@link #fresh} for 1-minute candles: never past a 1-minute close (plus the same few seconds' grace). */
+    static boolean freshMinute(Instant at, Instant now) {
+        long close = 60, grace = 5;
+        return Duration.between(at, now).compareTo(CACHE) < 0
+                && Math.floorDiv(at.getEpochSecond() - grace, close) == Math.floorDiv(now.getEpochSecond() - grace, close);
+    }
+
+    private record MinuteBars(Instant at, List<Bar> bars) {}
+    private final Map<String, MinuteBars> minuteCache = new ConcurrentHashMap<>();
+
     /** The open, high, low and close of the latest day before {@code today} among the candles (oldest first); null if none. */
     static PreviousDay previousDay(List<Candle> candles, LocalDate today) {
         LocalDate day = candles.stream().map(c -> c.timestamp().atZone(IST).toLocalDate()).filter(d -> d.isBefore(today))
