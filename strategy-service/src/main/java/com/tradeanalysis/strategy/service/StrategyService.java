@@ -330,13 +330,17 @@ public class StrategyService {
     private void deleteHistory(Long id) {
         List<Long> reports = jdbc.queryForList(
                 "SELECT DISTINCT portfolio_report_id FROM portfolio_report_item WHERE strategy_id = ?", Long.class, id);
-        jdbc.update("DELETE FROM portfolio_report_item WHERE strategy_id = ? "
-                + "OR backtest_result_id IN (SELECT b.id FROM backtest_result b WHERE b.strategy_id = ?)", id, id);
+        // Each delete in two parts, not one "a OR b": an OR across two columns can't use their indexes, so it scanned
+        // the whole table for every strategy deleted
+        jdbc.update("DELETE FROM portfolio_report_item WHERE strategy_id = ?", id);
+        jdbc.update("DELETE FROM portfolio_report_item WHERE backtest_result_id IN "
+                + "(SELECT b.id FROM backtest_result b WHERE b.strategy_id = ?)", id);
         for (Long r : reports)
             jdbc.update("DELETE FROM portfolio_report WHERE id = ? "
                     + "AND NOT EXISTS (SELECT 1 FROM portfolio_report_item i WHERE i.portfolio_report_id = ?)", r, r);
-        jdbc.update("DELETE FROM nifty_trade_log WHERE strategy_id = ? "
-                + "OR backtest_result_id IN (SELECT b.id FROM backtest_result b WHERE b.strategy_id = ?)", id, id);
+        jdbc.update("DELETE FROM nifty_trade_log WHERE backtest_result_id IN "
+                + "(SELECT b.id FROM backtest_result b WHERE b.strategy_id = ?)", id);
+        jdbc.update("DELETE FROM nifty_trade_log WHERE strategy_id = ?", id);
         jdbc.update("DELETE FROM backtest_result WHERE strategy_id = ?", id);
     }
 
