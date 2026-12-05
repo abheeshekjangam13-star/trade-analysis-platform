@@ -124,7 +124,8 @@ auth:
 notifications:
   app-url: ${APP_URL:http://localhost:5173}     # links in emails point here (the UI)
   email:
-    from: ${MAIL_FROM:}                          # e.g. "Trade Analysis <alerts@yourdomain.com>"; defaults to MAIL_USERNAME
+    from: ${MAIL_FROM:}                          # e.g. "SysGrow <alerts@sysgrowapp.com>"; defaults to MAIL_USERNAME
+    reply-to: ${MAIL_REPLY_TO:support@sysgrowapp.com}   # where users' replies go ("" for none)
     dispatch-ms: 15000
 
 # Plans users can pick at sign-up or buy online; the rest show "Premium is coming shortly" (admins can still give any plan).

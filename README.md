@@ -324,7 +324,8 @@ retried up to 5 times (`GET /api/notifications/emails`, `POST /api/notifications
 | `MAIL_HOST` | `smtp.gmail.com` | SMTP server. **Unset = emails are only logged** (status `LOGGED`) |
 | `MAIL_PORT` | `587` | SMTP port (STARTTLS) |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | `you@gmail.com` / app password | SMTP login (Gmail needs an [app password](https://myaccount.google.com/apppasswords)) |
-| `MAIL_FROM` | `Trade Analysis <you@gmail.com>` | Sender; defaults to `MAIL_USERNAME` |
+| `MAIL_FROM` | `SysGrow <alerts@sysgrowapp.com>` | Sender; defaults to `MAIL_USERNAME` |
+| `MAIL_REPLY_TO` | `support@sysgrowapp.com` (default) | Reply-To on every email; empty for none |
 | `APP_URL` | `https://trade.example.com` | UI address used in email links |
 
 ### Payments (Razorpay)

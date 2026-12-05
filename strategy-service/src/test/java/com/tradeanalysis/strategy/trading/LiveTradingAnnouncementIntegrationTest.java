@@ -89,13 +89,13 @@ class LiveTradingAnnouncementIntegrationTest {
                 "please use it only to upgrade your plan",
                 "Your dedicated trading IP is 34.180.21.47", "https://staging.sysgrowapp.com/kite/callback",
                 "The old address (sysgrow.in) still works for now (please use it only to upgrade your plan) but will be retired", "Your account, strategies, backtests, trades and settings are all safe",
-                "New sign-ups stay on paper trading", "Email us at admin@sysgrowapp.com", "Thank you for waiting",
+                "New sign-ups stay on paper trading", "Email us at support@sysgrowapp.com", "Thank you for waiting",
                 "https://staging.sysgrowapp.com/account");
         assertThat(nagu.getBody()).doesNotContain("https://app.test");
 
         EmailNotification prem = announcementFor("prem");
         assertThat(prem.getBody()).contains("Your current plan, PREMIUM, includes live trading", "up to 8 strategies trading live",
-                "To get your dedicated trading IP, email admin@sysgrowapp.com");
+                "To get your dedicated trading IP, email support@sysgrowapp.com");
         assertThat(prem.getBody()).contains("Log in at our new address, https://staging.sysgrowapp.com");
         assertThat(prem.getBody()).doesNotContain("Upgrade your plan on our current site", "34.93.182.13");
     }
@@ -120,7 +120,7 @@ class LiveTradingAnnouncementIntegrationTest {
                 "Your current plan: GOLD", "Live trading comes with PREMIUM (₹2499/month)", "PREMIUM_PLUS (₹4499/month)",
                 "Log in at https://sysgrow.in", "Open My account → Subscription, choose PREMIUM, PREMIUM_PLUS or PREMIUM_PRO, and pay",
                 "Within 1–2 hours of your payment, we'll email you the new SysGrow address for live trading",
-                "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at admin@sysgrowapp.com",
+                "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at support@sysgrowapp.com",
                 "Upgrade now: https://sysgrow.in/account");
         assertThat(e.getBody()).doesNotContain("staging.sysgrowapp.com");
     }

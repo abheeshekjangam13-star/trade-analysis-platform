@@ -275,7 +275,7 @@ final class UserEmails {
     static final String NEW_APP_URL = "https://staging.sysgrowapp.com";
     static final String OLD_APP_ADDRESS = "sysgrow.in";
     static final String OLD_APP_URL = "https://sysgrow.in";
-    static final String SUPPORT_EMAIL = "admin@sysgrowapp.com";
+    static final String SUPPORT_EMAIL = "support@sysgrowapp.com";
 
     /**
      * ADMIN announcement to existing users: live trading is open. Apologises for the long hold, says whether their plan

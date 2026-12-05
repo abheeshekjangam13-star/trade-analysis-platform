@@ -185,14 +185,16 @@ GCP blocks outgoing port 25, so use port **587** (STARTTLS), which works. SysGro
 ```bash
 MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
-MAIL_USERNAME=admin@sysgrowapp.com
+MAIL_USERNAME=alerts@sysgrowapp.com
 MAIL_PASSWORD=the-app-password          # not your normal password
-MAIL_FROM=SysGrow <admin@sysgrowapp.com>
+MAIL_FROM=SysGrow <alerts@sysgrowapp.com>
+MAIL_REPLY_TO=support@sysgrowapp.com   # replies reach support (the default)
 ```
 
-The app password: turn on 2-Step Verification for `admin@sysgrowapp.com`, then Google Account → Security → App
-passwords (if that option is missing, allow it in the Workspace Admin console). To send as `noreply@sysgrowapp.com`
-instead, add it as an alias of admin@ and use it in `MAIL_FROM` only.
+Every user email goes out from `alerts@sysgrowapp.com` (its own Workspace user); replies go to
+`support@sysgrowapp.com`, the address on the Contact page. The app password: sign in as alerts@, turn on 2-Step
+Verification, then Google Account → Security → App passwords (if that option is missing, allow it in the Workspace
+Admin console).
 
 Then:
 1. Run `./03-deploy.sh`.

@@ -135,12 +135,14 @@ class EmailNotificationIntegrationTest {
         ArgumentCaptor<MimeMessagePreparator> sent = ArgumentCaptor.forClass(MimeMessagePreparator.class);
         verify(mail, atLeastOnce()).send(sent.capture());
         List<String> froms = new java.util.ArrayList<>();
+        List<String> replyTos = new java.util.ArrayList<>();
         List<String> toSpam = new java.util.ArrayList<>();
         for (MimeMessagePreparator p : sent.getAllValues()) {
             var m = new jakarta.mail.internet.MimeMessage((jakarta.mail.Session) null);
             p.prepare(m);
             m.saveChanges();
             froms.add(m.getFrom()[0].toString());
+            replyTos.add(m.getReplyTo()[0].toString());
             if (m.getAllRecipients()[0].toString().equals("spam@example.com")) {
                 java.io.ByteArrayOutputStream raw = new java.io.ByteArrayOutputStream();
                 m.writeTo(raw);
@@ -148,6 +150,7 @@ class EmailNotificationIntegrationTest {
             }
         }
         assertThat(froms).containsOnly("alerts@test.local");
+        assertThat(replyTos).containsOnly("support@sysgrowapp.com");   // replies reach support, not the sending mailbox
         assertThat(toSpam).anySatisfy(mime -> assertThat(mime).contains("multipart/alternative", "text/plain", "text/html"));
     }
 

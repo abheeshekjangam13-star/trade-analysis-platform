@@ -32,15 +32,18 @@ public class EmailDispatcher {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final String from;
+    private final String replyTo;
 
     public EmailDispatcher(EmailNotificationRepository repo, ObjectProvider<JavaMailSender> mail,
                            TransactionTemplate tx, Clock clock,
                            @Value("${spring.mail.host:}") String host,
                            @Value("${spring.mail.username:}") String username,
-                           @Value("${notifications.email.from:}") String from) {
+                           @Value("${notifications.email.from:}") String from,
+                           @Value("${notifications.email.reply-to:}") String replyTo) {
         // Spring Boot creates a JavaMailSender even for an empty host, so check the host ourselves.
         this.repo = repo; this.mail = host.isBlank() ? null : mail.getIfAvailable(); this.tx = tx; this.clock = clock;
         this.from = from.isBlank() ? username : from;
+        this.replyTo = replyTo == null ? "" : replyTo.trim();
         if (this.mail == null) log.warn("EMAIL disabled: spring.mail.host is not set; emails are logged instead of sent");
     }
 
@@ -65,6 +68,7 @@ public class EmailDispatcher {
             boolean html = n.getHtmlBody() != null && !n.getHtmlBody().isBlank();
             MimeMessageHelper h = new MimeMessageHelper(mime, html, "UTF-8");
             if (!from.isBlank()) h.setFrom(from);
+            if (!replyTo.isBlank()) h.setReplyTo(replyTo);   // replies reach support, not the sending mailbox
             h.setTo(n.getRecipient());
             h.setSubject(n.getSubject());
             if (html) h.setText(n.getBody(), n.getHtmlBody());
