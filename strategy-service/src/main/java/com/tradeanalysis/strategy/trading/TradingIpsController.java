@@ -14,8 +14,11 @@ public class TradingIpsController {
 
     private final TradingIps ips;
     private final ComplianceAudit audit;
+    private final LiveTradingAnnouncement announcement;
 
-    public TradingIpsController(TradingIps ips, ComplianceAudit audit) { this.ips = ips; this.audit = audit; }
+    public TradingIpsController(TradingIps ips, ComplianceAudit audit, LiveTradingAnnouncement announcement) {
+        this.ips = ips; this.audit = audit; this.announcement = announcement;
+    }
 
     @GetMapping("/ips")
     @Operation(summary = "Trading IP groups: each group's public IP, proxy health (checked now) and users (ADMIN)")
@@ -28,6 +31,15 @@ public class TradingIpsController {
         TradingIps.Overview o = ips.setUserGroup(userId, r.group());
         audit.record("EGRESS_GROUP_SET", "user " + userId + " group " + EgressGroups.nameOf(r.group()));
         return o;
+    }
+
+    public record AnnouncementRequest(java.util.List<Long> userIds, String note, LiveTradingAnnouncement.Template template) {}
+
+    @PostMapping("/live-announcement")
+    @Operation(summary = "ADMIN: email picked users that live trading is open (template LIVE_TRADING, the default) or that they can upgrade to Premium on sysgrow.in first (UPGRADE)")
+    public LiveTradingAnnouncement.Result announce(@RequestBody AnnouncementRequest r) {
+        if (r == null) throw new TradingException("Pick at least one user");
+        return announcement.send(r.userIds(), r.note(), r.template());
     }
 
     @GetMapping("/my-ip")

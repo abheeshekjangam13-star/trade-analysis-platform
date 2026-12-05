@@ -26,6 +26,13 @@ on() { local vm=$1; shift; gcloud compute ssh "$vm" --zone "$ZONE" --tunnel-thro
 # MAIL_FROM=SysGrow <admin@...> or an app password with spaces break `. .env`).
 DB_ENV="eval \"\$(sudo grep -E '^DB_(HOST|USER|NAME|PASSWORD)=' $APP/.env | sed 's/^/export /')\""
 
+# Once users work on staging (STAGING_SERVES_USERS=true in its .env), a refresh would wipe their work: refuse.
+if on "$STAGING" "sudo grep -q '^STAGING_SERVES_USERS=true' $APP/.env" </dev/null; then
+  echo "Refused: staging serves real users (STAGING_SERVES_USERS=true in $STAGING's .env). A refresh would overwrite"
+  echo "their strategies, trades and settings with production's. Remove that line there first only if you mean to."
+  exit 1
+fi
+
 echo "This REPLACES the staging database ($STAGING) with a copy of production ($PROD)."
 read -r -p "Type 'refresh' to continue (or pipe it in: echo refresh | bash $0): " answer
 [ "$answer" = "refresh" ] || { echo "Cancelled."; exit 1; }

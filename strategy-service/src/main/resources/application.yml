@@ -25,6 +25,9 @@ spring:
     table: flyway_history_strategy
     baseline-on-migrate: true
     baseline-version: 0
+    # main and staging share one migration list; a version one branch got before the other (V42 reached production
+    # after V43) still runs instead of failing validation.
+    out-of-order: true
 
   # Email (SMTP). Leave MAIL_HOST unset to only log emails. Gmail: smtp.gmail.com:587 with an app password.
   mail:
