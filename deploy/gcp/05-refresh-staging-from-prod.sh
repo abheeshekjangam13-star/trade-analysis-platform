@@ -22,22 +22,25 @@ APP=/opt/trade/trade-analysis-platform/deploy/gcp
 COMPOSE="docker compose -f docker-compose.prod.yml"
 
 on() { local vm=$1; shift; gcloud compute ssh "$vm" --zone "$ZONE" --tunnel-through-iap --command "$*" 2> >(grep -viE "numpy|tcp_upload|^$" >&2); }
+# The database settings from a VM's .env, exported. Only DB_* is read: .env is not shell syntax (values such as
+# MAIL_FROM=SysGrow <admin@...> or an app password with spaces break `. .env`).
+DB_ENV="eval \"\$(sudo grep -E '^DB_(HOST|USER|NAME|PASSWORD)=' $APP/.env | sed 's/^/export /')\""
 
 echo "This REPLACES the staging database ($STAGING) with a copy of production ($PROD)."
-read -r -p "Type 'refresh' to continue: " answer
+read -r -p "Type 'refresh' to continue (or pipe it in: echo refresh | bash $0): " answer
 [ "$answer" = "refresh" ] || { echo "Cancelled."; exit 1; }
 
 echo "== Stopping staging's database services"
 on "$STAGING" "cd $APP && $COMPOSE stop strategy-service market-data-service api-gateway"
 
 echo "== Dumping production (on $PROD)"
-on "$PROD" "set -e; set -a; . $APP/.env; set +a; sudo rm -rf ~/dbcopy; mkdir -p ~/dbcopy && chmod 700 ~/dbcopy
+on "$PROD" "set -e; $DB_ENV; sudo rm -rf ~/dbcopy; mkdir -p ~/dbcopy && chmod 700 ~/dbcopy
   docker run --rm --network host -e PGPASSWORD=\"\$DB_PASSWORD\" -v ~/dbcopy:/out postgres:16 \
     pg_dump -h \"\$DB_HOST\" -U \"\$DB_USER\" -d \"\$DB_NAME\" -Fc --no-owner --no-acl -f /out/prod.dump
   sudo chmod 600 ~/dbcopy/prod.dump; sudo ls -la ~/dbcopy/prod.dump"
 
 echo "== Restoring into staging"
-on "$PROD" "sudo cat ~/dbcopy/prod.dump" | on "$STAGING" "set -e; set -a; . $APP/.env; set +a
+on "$PROD" "sudo cat ~/dbcopy/prod.dump" | on "$STAGING" "set -e; $DB_ENV
   umask 077; cat > /tmp/prod.dump; trap 'rm -f /tmp/prod.dump' EXIT
   PG=\"docker run --rm -i --network host -e PGPASSWORD=\$DB_PASSWORD -v /tmp/prod.dump:/in/prod.dump:ro postgres:16\"
   \$PG psql -h \"\$DB_HOST\" -U \"\$DB_USER\" -d \"\$DB_NAME\" -qAt -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public' 2>/dev/null
@@ -46,7 +49,7 @@ on "$PROD" "sudo cat ~/dbcopy/prod.dump" | on "$STAGING" "set -e; set -a; . $APP
 on "$PROD" "sudo rm -rf ~/dbcopy"
 
 echo "== Cleaning up staging's copy"
-on "$STAGING" "set -a; . $APP/.env; set +a; docker run --rm -i --network host -e PGPASSWORD=\"\$DB_PASSWORD\" postgres:16 \
+on "$STAGING" "$DB_ENV; docker run --rm -i --network host -e PGPASSWORD=\"\$DB_PASSWORD\" postgres:16 \
   psql -h \"\$DB_HOST\" -U \"\$DB_USER\" -d \"\$DB_NAME\" -qAt -F' ' -v ON_ERROR_STOP=1" <<'SQL'
 BEGIN;
 UPDATE trading_control SET live_enabled = false, updated_at = now();
