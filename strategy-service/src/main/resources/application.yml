@@ -74,6 +74,13 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
+# Admin Renewals page: domains whose registry expiry is looked up daily (RDAP), and hosts whose HTTPS certificate is
+# checked (blank: the host of notifications.app-url; "-" for none). Admins are alerted 30/7/1/0 days before each date.
+renewals:
+  domains: ${RENEWAL_DOMAINS:sysgrowapp.com,sysgrow.in}
+  cert-hosts: ${RENEWAL_CERT_HOSTS:}
+  alert-cron: ${RENEWAL_ALERT_CRON:0 30 9 * * *}
+
 # Outbound IP groups for users' own broker orders (Zerodha: one static IP per family). "default" = this server's own
 # IP; each other group goes through its own proxy VM (deploy/gcp/06-create-egress-proxy.sh). An admin puts users in a
 # group on the Trading page. Format: name=proxyHost:port@publicIp, comma-separated. Never a fallback between groups.

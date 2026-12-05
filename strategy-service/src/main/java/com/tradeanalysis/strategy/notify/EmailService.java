@@ -145,6 +145,23 @@ public class EmailService {
                 .forEach(a -> queue(a, EmailNotification.Kind.EGRESS_DOWN, UserEmails.egressDown(a, group, publicIp, error, affected, appUrl)));
     }
 
+    /** An application renewal is due: every active admin gets an email. */
+    @Transactional
+    public void renewalDue(String item, String detail, java.time.LocalDate due, long daysLeft) {
+        users.findAll().stream()
+                .filter(a -> a.isAdmin() && a.getStatus() == AppUser.Status.ACTIVE && hasEmail(a))
+                .forEach(a -> queue(a, EmailNotification.Kind.RENEWAL_DUE, UserEmails.renewalDue(a, item, detail, due, daysLeft, appUrl)));
+    }
+
+    /** ADMIN reminder from the Renewals page: the user's paid plan ends soon (or has ended). False without an email address. */
+    @Transactional
+    public boolean remindPlan(AppUser u, Instant now) {
+        if (!hasEmail(u) || u.getPlanExpiresAt() == null || u.getPlan() == Plan.FREE) return false;
+        queue(u, u.getPlanExpiresAt().isAfter(now) ? EmailNotification.Kind.PLAN_EXPIRING : EmailNotification.Kind.PLAN_EXPIRED,
+                u.getPlanExpiresAt().isAfter(now) ? UserEmails.planExpiring(u, appUrl) : UserEmails.planExpired(u, appUrl));
+        return true;
+    }
+
     /** ADMIN check of the mail setup: queues a test email to this user. Returns its id (or null without an address). */
     @Transactional
     public Long test(AppUser to) {

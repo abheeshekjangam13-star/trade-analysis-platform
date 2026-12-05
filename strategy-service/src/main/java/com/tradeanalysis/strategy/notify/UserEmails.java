@@ -397,6 +397,21 @@ final class UserEmails {
                 .build();
     }
 
+    /** ADMIN alert: an application renewal (Kite Connect app, domain, certificate, cloud bill...) is due. */
+    static Message renewalDue(AppUser admin, String item, String detail, java.time.LocalDate due, long daysLeft, String appUrl) {
+        String when = daysLeft < 0 ? "was due on " : daysLeft == 0 ? "is due today, " : "is due in " + daysLeft + (daysLeft == 1 ? " day, on " : " days, on ");
+        String date = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy").format(due);
+        return EmailTemplate.subject("Renewal " + (daysLeft <= 0 ? "due: " : "in " + daysLeft + (daysLeft == 1 ? " day: " : " days: ")) + item)
+                .headline(item + " " + (daysLeft <= 0 ? "is due" : "is due soon"))
+                .tone(daysLeft <= 1 ? Tone.DANGER : Tone.WARNING)
+                .greeting(name(admin))
+                .para(item + " " + when + date + ".")
+                .details("Item", item, "Details", orDash(detail), "Due", date)
+                .para("Renew it, then update the date on the Renewals page so the reminders move to the next due date.")
+                .action("Open Renewals", appUrl + "/renewals")
+                .build();
+    }
+
     static Message test(AppUser u, String appUrl) {
         return EmailTemplate.subject("Test email from SysGrow")
                 .headline("Email delivery works")

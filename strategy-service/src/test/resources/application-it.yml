@@ -23,3 +23,8 @@ auth:
 # Every plan on sale in tests (PlanSalesIntegrationTest checks the FREE,GOLD default).
 plans:
   on-sale: FREE,GOLD,PREMIUM,PREMIUM_PLUS,PREMIUM_PRO
+
+# No registry or certificate lookups over the network in tests.
+renewals:
+  domains: "-"
+  cert-hosts: "-"
