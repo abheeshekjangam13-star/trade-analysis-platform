@@ -91,6 +91,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: strategy-service
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET}
       KITE_ENCRYPTION_KEY: ${KITE_ENCRYPTION_KEY:?set KITE_ENCRYPTION_KEY}
+      KITE_API_KEY: ${KITE_API_KEY:-}                         # market-data app: one login serves it and its owner's account
       APP_URL: https://${DOMAIN:?set DOMAIN}
       TRADING_RUNNER_ENABLED: ${TRADING_RUNNER_ENABLED:-true}
       EGRESS_GROUPS: ${EGRESS_GROUPS:-}                       # trading IP groups (proxy VMs): name=host:port@publicIp,...

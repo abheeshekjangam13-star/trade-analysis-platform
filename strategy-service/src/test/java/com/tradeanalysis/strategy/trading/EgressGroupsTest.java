@@ -97,6 +97,7 @@ class EgressGroupsTest {
 
     private static KiteAccounts kiteAccounts(EgressGroups egress, AppUserRepository users, String baseUrl) {
         return new KiteAccounts(mock(JdbcTemplate.class), mock(KiteSecrets.class), mock(KiteApi.class), users, new ObjectMapper(),
-                RestClient.builder(), Clock.systemUTC(), egress, baseUrl, "https://kite.zerodha.com/connect/login");
+                RestClient.builder(), Clock.systemUTC(), egress, baseUrl, "https://kite.zerodha.com/connect/login",
+                mock(KiteLoginSharing.class));
     }
 }

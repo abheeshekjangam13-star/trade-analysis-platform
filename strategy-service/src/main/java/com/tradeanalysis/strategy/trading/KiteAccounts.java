@@ -64,18 +64,20 @@ public class KiteAccounts {
     private final Map<String, RestClient> httpByGroup;   // the user's own account calls (orders, positions, …), per IP group
     private final Clock clock;
     private final String loginUrl;
+    private final KiteLoginSharing sharing;
 
     public KiteAccounts(JdbcTemplate jdbc, KiteSecrets secrets, KiteApi platform, AppUserRepository users, ObjectMapper json,
                         RestClient.Builder builder, Clock clock, EgressGroups egress,
                         @Value("${kite.base-url:https://api.kite.trade}") String baseUrl,
-                        @Value("${kite.login-url:https://kite.zerodha.com/connect/login}") String loginUrl) {
+                        @Value("${kite.login-url:https://kite.zerodha.com/connect/login}") String loginUrl,
+                        KiteLoginSharing sharing) {
         this.jdbc = jdbc; this.secrets = secrets; this.platform = platform; this.users = users; this.json = json;
         this.http = builder.clone().baseUrl(baseUrl).defaultHeader("X-Kite-Version", "3").build();
         Map<String, RestClient> byGroup = new HashMap<>();
         for (EgressGroups.Group g : egress.all())
             byGroup.put(g.name(), egress.builder(g, builder).baseUrl(baseUrl).defaultHeader("X-Kite-Version", "3").build());
         this.httpByGroup = Map.copyOf(byGroup);
-        this.clock = clock; this.loginUrl = loginUrl;
+        this.clock = clock; this.loginUrl = loginUrl; this.sharing = sharing;
     }
 
     // ---- whose account trades -------------------------------------------------------------------------------------
@@ -184,14 +186,20 @@ public class KiteAccounts {
         String token = str(data.get("access_token"));
         String kiteUser = str(data.get("user_id"));
         if (token == null || token.isBlank()) throw new TradingException("Kite did not return an access token: log in to Kite again");
+        java.time.Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);   // as the database keeps it
         try {
             jdbc.update("UPDATE kite_account SET access_token_enc = ?, kite_user_id = ?, kite_user_name = ?, token_updated_at = ?, updated_at = ? "
                             + "WHERE user_id = ?", secrets.encrypt(token), kiteUser, str(data.get("user_name")),
-                    Timestamp.from(clock.instant()), Timestamp.from(clock.instant()), userId);
+                    Timestamp.from(now), Timestamp.from(now), userId);
         } catch (DuplicateKeyException e) {
             throw new TradingException(HttpStatus.CONFLICT, "Kite account " + kiteUser + " is already connected to another user of this app");
         }
         log.info("KITE_ACCOUNT_LOGIN user={} kiteUser={}", userId, kiteUser);
+        try {   // the market-data app too: one login a day serves both
+            sharing.shareUserLogin(r.apiKey(), token, kiteUser, str(data.get("user_name")), now);
+        } catch (RuntimeException e) {
+            log.warn("KITE_LOGIN_SHARED not shared with market data: {}", e.getMessage());
+        }
         return status(userId);
     }
 

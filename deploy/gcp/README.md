@@ -149,6 +149,8 @@ Caddy gets the HTTPS certificate automatically once the DNS record points at the
   go in the VM's `.env` (`KITE_API_KEY`, `KITE_API_SECRET`). Users who connect their own Kite app (My Kite account)
   need `https://app.sysgrowapp.com/kite/callback` on it too (or a separate app for production).
 - **Log in to Kite** from Market data (admin) each trading day, as before.
+  When market data uses a user's own Kite app (the same app and Kite user, as Usha's), one login serves both: the
+  user's login on My account also feeds market data, and an admin's Market Data login is saved to that user's account.
 - **Email and Razorpay:** see section 8.
 - **Live trading** starts off. To turn it on: register the static IP with Zerodha (Kite developer console → your
   app → IP whitelist), run strategies in PAPER first, then an admin turns it on with the **Live trading** switch on

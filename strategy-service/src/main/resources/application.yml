@@ -144,6 +144,9 @@ razorpay:
 # base64 of 32 bytes (openssl rand -base64 32). Unset = a random key kept in table kite_account_key.
 kite:
   encryption-key: ${KITE_ENCRYPTION_KEY:}
+  # The market-data Kite app (KITE_API_KEY): a user's own login on this same app also serves market data, and an
+  # admin's Market Data login is saved to that user (KiteLoginSharing). Blank: the key of the stored market-data session.
+  platform-api-key: ${KITE_API_KEY:}
 
 # Users' own Angel One SmartAPI apps (GOLD/PREMIUM), as an alternative to Kite. Tokens use the kite encryption key.
 # SmartAPI wants the caller's IPs and MAC in headers: set ANGEL_PUBLIC_IP to the server's static IP (the one

@@ -41,6 +41,17 @@ public class KiteCredentials {
         store.save(apiKey, newToken, userId, userName);
     }
 
+    /**
+     * Picks up a login stored by someone else: strategy-service saves a user's own Kite login here when it is this
+     * same app (one daily login serves both). Returns true when the token changed; nothing is written back.
+     */
+    public boolean reloadFromStore() {
+        String stored = store.load().filter(s -> apiKey.equals(s.apiKey())).map(KiteSessionStore.Session::accessToken).orElse(null);
+        if (stored == null || stored.isBlank() || stored.equals(accessToken)) return false;
+        this.accessToken = stored;
+        return true;
+    }
+
     public String authHeader() {
         return "token " + apiKey + ":" + accessToken;
     }

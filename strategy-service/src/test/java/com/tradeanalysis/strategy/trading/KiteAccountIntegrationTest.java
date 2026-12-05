@@ -35,6 +35,8 @@ class KiteAccountIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired OrderService orders;
     @Autowired LivePositionRepository positionRepo;
+    @Autowired KiteLoginSharing sharing;
+    @Autowired KiteSecrets secrets;
     @MockitoBean KiteApi platform;             // the admin's platform session
     @MockitoSpyBean KiteAccounts accounts;
     final KiteApi own = mock(KiteApi.class);   // the user's own Kite account
@@ -124,6 +126,42 @@ class KiteAccountIntegrationTest {
 
         call(delete("/api/trading/kite-account"), "goldie", 204);
         assertThat(call(get("/api/trading/kite-account"), "goldie", 200).get("configured").asBoolean()).isFalse();
+    }
+
+    @Test
+    void oneKiteLoginServesMarketDataAndTheUserWhoseAppItIs() throws Exception {
+        // market-data-service owns kite_session; in tests strategy-service's database doesn't have it yet
+        jdbc.execute("CREATE TABLE IF NOT EXISTS kite_session (id SMALLINT DEFAULT 1 PRIMARY KEY, api_key VARCHAR(64) NOT NULL, "
+                + "access_token VARCHAR(255) NOT NULL, user_id VARCHAR(32), user_name VARCHAR(255), updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL)");
+        jdbc.update("DELETE FROM kite_session");
+        jdbc.update("INSERT INTO kite_session (id, api_key, access_token, user_id, user_name, updated_at) "
+                + "VALUES (1, 'platkey123', 'md-yesterday', 'EZT539', 'Usha', TIMESTAMP '2026-12-04 07:47:00+05:30')");
+        plan("ushaish", "PREMIUM");
+        call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"platkey123\",\"apiSecret\":\"secretp1\"}"), "ushaish", 200);
+
+        // The user's own login also becomes the market-data session.
+        doReturn(Map.of("access_token", "tok-today", "user_id", "EZT539", "user_name", "Usha"))
+                .when(accounts).createSession("platkey123", "req-u", "secretp1");
+        call(post("/api/trading/kite-account/session").content("{\"requestToken\":\"req-u\"}"), "ushaish", 200);
+        assertThat(jdbc.queryForObject("SELECT access_token FROM kite_session WHERE id = 1", String.class)).isEqualTo("tok-today");
+        assertThat(sharing.pullMarketDataLogin()).isZero();            // the same login: nothing copied back
+
+        // An admin's newer login on Market Data becomes the user's login too.
+        jdbc.update("UPDATE kite_session SET access_token = 'tok-admin', updated_at = ? WHERE id = 1",
+                java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(60)));
+        assertThat(sharing.pullMarketDataLogin()).isEqualTo(1);
+        assertThat(secrets.decrypt(jdbc.queryForObject("SELECT access_token_enc FROM kite_account WHERE api_key = 'platkey123'", String.class)))
+                .isEqualTo("tok-admin");
+        assertThat(sharing.pullMarketDataLogin()).isZero();
+
+        // Another user's own app is never touched, and their login doesn't replace market data's.
+        plan("otherapp", "PREMIUM");
+        call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"ownkey456\",\"apiSecret\":\"secreto1\"}"), "otherapp", 200);
+        doReturn(Map.of("access_token", "tok-other", "user_id", "JE9118", "user_name", "Nagu"))
+                .when(accounts).createSession("ownkey456", "req-o", "secreto1");
+        call(post("/api/trading/kite-account/session").content("{\"requestToken\":\"req-o\"}"), "otherapp", 200);
+        assertThat(jdbc.queryForObject("SELECT access_token FROM kite_session WHERE id = 1", String.class)).isEqualTo("tok-admin");
+        jdbc.update("DELETE FROM kite_session");
     }
 
     @Test
