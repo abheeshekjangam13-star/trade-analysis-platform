@@ -40,13 +40,16 @@ public class PaymentService {
     private final Clock clock;
     private final com.tradeanalysis.strategy.trading.LiveOrderBilling billing;
     private final com.tradeanalysis.strategy.user.PlanSales planSales;
+    private final com.tradeanalysis.strategy.compliance.PanRegistry pans;
 
     /** Credits a user may buy at once, in rupees. */
     public static final int MIN_CREDITS = 100, MAX_CREDITS = 50_000;
 
     public PaymentService(RazorpayProperties props, RazorpayApi razorpay, PaymentOrderRepository orders, UserService users,
                           EmailService emails, ObjectMapper json, Clock clock,
-                          com.tradeanalysis.strategy.trading.LiveOrderBilling billing, com.tradeanalysis.strategy.user.PlanSales planSales) {
+                          com.tradeanalysis.strategy.trading.LiveOrderBilling billing, com.tradeanalysis.strategy.user.PlanSales planSales,
+                          com.tradeanalysis.strategy.compliance.PanRegistry pans) {
+        this.pans = pans;
         this.props = props; this.razorpay = razorpay; this.orders = orders; this.users = users;
         this.emails = emails; this.json = json; this.clock = clock; this.billing = billing; this.planSales = planSales;
     }
@@ -89,6 +92,9 @@ public class PaymentService {
 
     public record Outcome(PaymentOrder.Status status, Plan plan, Instant validUntil, String message) {}
 
+    /** Shown when a paid upgrade or a first Kite connection is missing the PAN or phone; the UI matches on it. */
+    public static final String NEEDS_DETAILS = "Add your PAN and phone number on My account (Your details) before upgrading";
+
     /** Creates a Razorpay order for the logged-in user; the UI opens Checkout with it. */
     @Transactional
     public Checkout createOrder(Plan plan) {
@@ -107,6 +113,9 @@ public class PaymentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, com.tradeanalysis.strategy.user.PlanSales.COMING_SHORTLY);
         if (current == plan && me.getPlanExpiresAt() == null)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Your " + plan + " plan has no expiry; nothing to pay");
+        // Free sign-ups skip PAN and phone; an upgrade asks for them (renewing the plan you have does not).
+        if (me.getPlan() != plan && (me.getPhone() == null || !pans.kyc(me.getId()).panAdded()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, NEEDS_DETAILS);
 
         return newOrder(me, plan);
     }

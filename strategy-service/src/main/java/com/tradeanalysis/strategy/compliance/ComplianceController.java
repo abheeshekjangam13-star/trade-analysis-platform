@@ -31,7 +31,7 @@ public class ComplianceController {
                                   String grievanceName, String grievanceEmail, String grievancePhone) {}
     public record AcceptRequest(String version) {}
     public record CodeRequest(String code) {}
-    public record PanRequest(String pan, String nameOnPan) {}
+    public record PanRequest(String pan, String nameOnPan, String phone) {}
     public record VerifyRequest(Boolean verified) {}
 
     private final AlgoIds algoIds;
@@ -42,11 +42,13 @@ public class ComplianceController {
     private final PanRegistry pans;
     private final AppUserRepository users;
     private final Clock clock;
+    private final com.tradeanalysis.strategy.user.UserService userService;
 
     public ComplianceController(AlgoIds algoIds, ComplianceSettings settings, ComplianceAudit audit, RiskDisclosure disclosure,
-                                TwoFactor twoFactor, PanRegistry pans, AppUserRepository users, Clock clock) {
+                                TwoFactor twoFactor, PanRegistry pans, AppUserRepository users, Clock clock,
+                                com.tradeanalysis.strategy.user.UserService userService) {
         this.algoIds = algoIds; this.settings = settings; this.audit = audit; this.disclosure = disclosure;
-        this.twoFactor = twoFactor; this.pans = pans; this.users = users; this.clock = clock;
+        this.twoFactor = twoFactor; this.pans = pans; this.users = users; this.clock = clock; this.userService = userService;
     }
 
     private static Long me() { return CurrentUser.id().orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Log in first")); }
@@ -178,8 +180,12 @@ public class ComplianceController {
     public PanRegistry.Kyc myKyc() { return pans.kyc(me()); }
 
     @PutMapping("/api/users/me/kyc")
-    @Operation(summary = "Add your PAN and your name as on the PAN card (once; changes go through an admin)")
+    @Operation(summary = "Add your PAN and your name as on the PAN card (once; changes go through an admin), and/or your phone number")
     public PanRegistry.Kyc saveMyPan(@RequestBody PanRequest r) {
+        boolean pan = r.pan() != null && !r.pan().isBlank(), phone = r.phone() != null && !r.phone().isBlank();
+        if (!pan && !phone) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter your PAN or phone number");
+        if (phone) userService.setMyPhone(me(), r.phone());
+        if (!pan) return pans.kyc(me());
         PanRegistry.Kyc k = run(() -> pans.save(me(), r.pan(), r.nameOnPan(), false));
         audit.record("PAN_ADDED", "masked " + k.panMasked());
         return k;

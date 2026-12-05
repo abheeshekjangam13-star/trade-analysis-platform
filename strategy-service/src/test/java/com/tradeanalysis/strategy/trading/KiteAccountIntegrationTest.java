@@ -65,9 +65,14 @@ class KiteAccountIntegrationTest {
         return jdbc.queryForObject("SELECT id FROM strategy WHERE name = ?", Long.class, name);
     }
 
+    private static int pans;
+
     private void plan(String user, String plan) throws Exception {
         call(get("/api/trading/kite-account"), user, 200);   // registers the user
         jdbc.update("UPDATE app_user SET plan = ?, plan_expires_at = NULL WHERE username = ?", plan, user);
+        // Connecting Kite the first time needs a PAN on file (Free sign-ups add it later).
+        if (!plan.equals("FREE") && jdbc.queryForObject("SELECT COUNT(*) FROM user_pan p JOIN app_user u ON u.id = p.user_id WHERE u.username = ?", Integer.class, user) == 0)
+            call(put("/api/users/me/kyc").content("{\"pan\":\"" + String.format("ABCPZ%04dZ", ++pans) + "\",\"nameOnPan\":\"Test User\"}"), user, 200);
         // Set straight in the database, so credit the plan's included live orders as a payment would.
         if (!plan.equals("FREE") && !plan.equals("GOLD")) {
             jdbc.update("UPDATE app_user SET live_orders_left = 100, live_orders_granted = 100, live_orders_warned = FALSE WHERE username = ?", user);
@@ -85,6 +90,16 @@ class KiteAccountIntegrationTest {
         plan("freeuser", "FREE");
         assertThat(call(get("/api/trading/kite-account"), "freeuser", 200).get("configured").asBoolean()).isFalse();
         call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"abc123key\",\"apiSecret\":\"secret123\"}"), "freeuser", 403);
+    }
+
+    @Test
+    void connectingKiteTheFirstTimeNeedsAPan() throws Exception {
+        call(get("/api/trading/kite-account"), "nopan", 200);
+        jdbc.update("UPDATE app_user SET plan = 'GOLD', plan_expires_at = NULL WHERE username = 'nopan'");
+        call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"nopan12key\",\"apiSecret\":\"secret123\"}"), "nopan", 400);
+        call(put("/api/users/me/kyc").content("{\"phone\":\"9876501234\"}"), "nopan", 200);   // a phone alone is fine
+        call(put("/api/users/me/kyc").content("{\"pan\":\"ABCPN1234N\",\"nameOnPan\":\"No Pan\"}"), "nopan", 200);
+        call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"nopan12key\",\"apiSecret\":\"secret123\"}"), "nopan", 200);
     }
 
     @Test

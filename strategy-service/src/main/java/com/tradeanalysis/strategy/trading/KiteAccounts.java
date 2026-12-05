@@ -150,6 +150,8 @@ public class KiteAccounts {
         apiSecret = apiSecret == null ? "" : apiSecret.trim();
         if (!KEY.matcher(apiKey).matches()) throw new TradingException("Enter the API key of your Kite Connect app (letters and digits)");
         Row old = row(userId).orElse(null);
+        if (old == null && !Boolean.TRUE.equals(jdbc.queryForObject("SELECT COUNT(*) > 0 FROM user_pan WHERE user_id = ?", Boolean.class, userId)))
+            throw new TradingException("Add your PAN on My account (Your details) before connecting Kite: Zerodha matches orders to it");
         boolean sameKey = old != null && old.apiKey().equals(apiKey);
         if (apiSecret.isEmpty() && !sameKey) throw new TradingException("Enter the API secret of your Kite Connect app");
         if (!apiSecret.isEmpty() && !KEY.matcher(apiSecret).matches()) throw new TradingException("The API secret has letters and digits only");

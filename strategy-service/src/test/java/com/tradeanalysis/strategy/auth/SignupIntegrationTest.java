@@ -170,4 +170,17 @@ class SignupIntegrationTest {
         assertThat(users.findByUsernameIgnoreCase("temp")).isEmpty();
         call(delete("/api/users/" + temp), "admin", 404);
     }
+
+    @Test @Order(99)
+    void freeSignUpNeedsOnlyUsernameEmailAndPassword() throws Exception {
+        String quick = "{\"username\":\"quick\",\"password\":\"Pass1234\",\"email\":\"quick@example.com\",\"acceptTerms\":true,\"plan\":\"FREE\"}";
+        JsonNode r = call(post("/api/auth/signup").content(quick), null, 201);
+        assertThat(r.get("status").asText()).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT phone FROM app_user WHERE username = 'quick'", String.class)).isNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_pan p JOIN app_user u ON u.id = p.user_id WHERE u.username = 'quick'", Integer.class)).isZero();
+        // a paid plan still needs the PAN, the name as on PAN and the phone
+        JsonNode paid = call(post("/api/auth/signup").content(quick.replace("quick", "quick2").replace("FREE", "GOLD")), null, 400);
+        assertThat(paid.get("message").asText()).contains("PAN");
+        assertThat(users.findByUsernameIgnoreCase("quick2")).isEmpty();
+    }
 }

@@ -96,4 +96,14 @@ class PlanUpgradesIntegrationTest {
         call(post("/api/payments/orders").content("{\"plan\":\"PREMIUM\"}"), "oldgold", 201);
         call(post("/api/payments/orders").content("{\"plan\":\"PREMIUM_PRO\"}"), "oldgold", 201);
     }
+
+    @Test @Order(4)
+    void aFreeSignUpWithoutPanOrPhoneAddsThemBeforeUpgrading() throws Exception {
+        call(post("/api/auth/signup").content("{\"username\":\"quickfree\",\"password\":\"Pass1234\",\"email\":\"qf@example.com\",\"acceptTerms\":true,\"plan\":\"FREE\"}"), null, 201);
+        call(post("/api/users/" + id("quickfree") + "/approve").content("{\"plan\":\"FREE\"}"), "admin", 200);
+        JsonNode no = call(post("/api/payments/orders").content("{\"plan\":\"GOLD\"}"), "quickfree", 400);
+        assertThat(no.get("message").asText()).isEqualTo(PaymentService.NEEDS_DETAILS);
+        call(put("/api/users/me/kyc").content("{\"pan\":\"" + TestPan.of("quickfree") + "\",\"nameOnPan\":\"Quick Free\",\"phone\":\"9876500013\"}"), "quickfree", 200);
+        call(post("/api/payments/orders").content("{\"plan\":\"GOLD\"}"), "quickfree", 201);
+    }
 }

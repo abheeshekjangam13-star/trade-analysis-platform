@@ -147,20 +147,29 @@ public class AuthService {
         checkPassword(password);
         if (!planSales.onSale(plan))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, com.tradeanalysis.strategy.user.PlanSales.COMING_SHORTLY);
-        // PAN and the full name exactly as on the PAN card: one PAN per account, linked to the new client ID.
-        String panNorm, nameOnPan;
-        try {
-            panNorm = com.tradeanalysis.strategy.compliance.PanRegistry.normalize(pan);
-            nameOnPan = com.tradeanalysis.strategy.compliance.PanRegistry.normalizeName(fullName);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        // PAN and the full name exactly as on the PAN card: one PAN per account, linked to the new client ID. A Free
+        // sign-up may leave them (and the phone) for later: they are asked when upgrading to a paid plan or connecting Kite.
+        boolean paid = plan != null && plan != com.tradeanalysis.strategy.user.Plan.FREE;
+        boolean hasPan = pan != null && !pan.isBlank();
+        if (paid && (!hasPan || phone == null || phone.isBlank()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A paid plan needs your PAN, full name as on PAN and phone number");
+        String panNorm = null, nameOnPan = fullName == null || fullName.isBlank() ? null : fullName.trim();
+        if (hasPan) {
+            try {
+                panNorm = com.tradeanalysis.strategy.compliance.PanRegistry.normalize(pan);
+                nameOnPan = com.tradeanalysis.strategy.compliance.PanRegistry.normalizeName(fullName);
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+            if (pans.taken(panNorm, null)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This PAN is already linked to another account: log in instead");
         }
-        if (pans.taken(panNorm, null)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This PAN is already linked to another account: log in instead");
         var r = userService.signup(username, email, phone, nameOnPan, plan, encoder.encode(password), acceptTerms);
-        try {
-            pans.save(r.id(), panNorm, nameOnPan, true);
-        } catch (RuntimeException e) {
-            log.error("AUTH_SIGNUP PAN not saved user={}: {}", r.username(), e.getMessage());
+        if (panNorm != null) {
+            try {
+                pans.save(r.id(), panNorm, nameOnPan, true);
+            } catch (RuntimeException e) {
+                log.error("AUTH_SIGNUP PAN not saved user={}: {}", r.username(), e.getMessage());
+            }
         }
         log.info("AUTH_SIGNUP user={} plan={}", r.username(), r.requestedPlan());
         com.tradeanalysis.strategy.payment.PaymentService.Checkout checkout = null;

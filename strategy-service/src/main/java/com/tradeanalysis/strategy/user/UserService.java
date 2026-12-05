@@ -122,12 +122,12 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please accept the Terms and Conditions to sign up");
         String name = validUsername(username);
         String mail = validEmail(email);
-        String tel = validPhone(phone);
+        String tel = phone == null || phone.isBlank() ? null : validPhone(phone);
         if (users.findByUsernameIgnoreCase(name).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That username is taken");
         if (users.findByEmailIgnoreCase(mail).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That email is already registered");
-        if (users.findByPhone(tel).isPresent())
+        if (tel != null && users.findByPhone(tel).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That phone number is already registered");
         AppUser u = new AppUser(name, mail, fullName == null || fullName.isBlank() ? null : fullName.trim());
         u.setPhone(tel);
@@ -146,6 +146,18 @@ public class UserService {
                 "Thanks! An admin will review your sign-up" + (p == Plan.FREE ? "" :
                 " and confirm payment for " + p + " (₹" + p.pricePerMonth() + "/month)")
                 + ". You can log in once it is approved.");
+    }
+
+    /** A user adds or changes their own phone number (asked before a paid upgrade or connecting Kite). */
+    @Transactional
+    public AppUser setMyPhone(Long id, String phone) {
+        String tel = validPhone(phone);
+        users.findByPhone(tel).filter(o -> !o.getId().equals(id)).ifPresent(o -> {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That phone number is already registered");
+        });
+        AppUser u = get(id);
+        u.setPhone(tel);
+        return u;
     }
 
     /** A PENDING GOLD/PREMIUM sign-up chose FREE instead of paying: it goes to the admin now. */

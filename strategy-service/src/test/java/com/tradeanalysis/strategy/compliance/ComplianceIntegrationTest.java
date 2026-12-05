@@ -96,7 +96,8 @@ class ComplianceIntegrationTest {
     void signUpNeedsAValidUniquePanAndTheNameAsOnIt() throws Exception {
         call(post("/api/auth/setup").content("{\"username\":\"admin\",\"password\":\"Secret123\"}"), null, 200);
 
-        assertThat(call(post("/api/auth/signup").content(signup("meera", "9876511111", "Meera Rao", null)), null, 400).get("message").asText()).contains("valid PAN");
+        // a paid sign-up needs the PAN (a Free one may add it later, see SignupIntegrationTest)
+        assertThat(call(post("/api/auth/signup").content(signup("meera", "9876511111", "Meera Rao", null).replace("FREE", "GOLD")), null, 400).get("message").asText()).contains("PAN");
         call(post("/api/auth/signup").content(signup("meera", "9876511111", "Meera Rao", "ABCDE12345")), null, 400);   // wrong format
         call(post("/api/auth/signup").content(signup("meera", "9876511111", "Meera Rao", "ABCXM1234Q")), null, 400);   // 4th letter not a holder type
         assertThat(call(post("/api/auth/signup").content(signup("meera", "9876511111", null, PAN)), null, 400).get("message").asText()).contains("as on your PAN card");

@@ -60,9 +60,14 @@ class AngelAccountIntegrationTest {
         return body.isEmpty() ? null : json.readTree(body);
     }
 
+    private static int pans;
+
     private void plan(String user, String plan) throws Exception {
         call(get("/api/trading/angel-account"), user, 200);   // registers the user
         jdbc.update("UPDATE app_user SET plan = ?, plan_expires_at = NULL WHERE username = ?", plan, user);
+        // Connecting Kite the first time needs a PAN on file (Free sign-ups add it later).
+        if (!plan.equals("FREE") && jdbc.queryForObject("SELECT COUNT(*) FROM user_pan p JOIN app_user u ON u.id = p.user_id WHERE u.username = ?", Integer.class, user) == 0)
+            call(put("/api/users/me/kyc").content("{\"pan\":\"" + String.format("ABCPZ%04dZ", ++pans) + "\",\"nameOnPan\":\"Test User\"}"), user, 200);
         if (!plan.equals("FREE") && !plan.equals("GOLD")) {
             jdbc.update("UPDATE app_user SET live_orders_left = 100, live_orders_granted = 100, live_orders_warned = FALSE WHERE username = ?", user);
             // Live trading needs the risk disclosure accepted (users, not admins).
