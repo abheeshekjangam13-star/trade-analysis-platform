@@ -154,6 +154,13 @@ class KiteAccountIntegrationTest {
                 .isEqualTo("tok-admin");
         assertThat(sharing.pullMarketDataLogin()).isZero();
 
+        // A login made before sharing existed (newer than market data's) is still shared, without logging in again.
+        jdbc.update("UPDATE kite_session SET access_token = 'md-stale', updated_at = TIMESTAMP '2026-12-04 07:47:00+05:30' WHERE id = 1");
+        assertThat(sharing.pushUserLogin()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT access_token FROM kite_session WHERE id = 1", String.class)).isEqualTo("tok-admin");
+        assertThat(sharing.pushUserLogin()).isFalse();                 // already shared
+        assertThat(sharing.pullMarketDataLogin()).isZero();
+
         // Another user's own app is never touched, and their login doesn't replace market data's.
         plan("otherapp", "PREMIUM");
         call(put("/api/trading/kite-account/app").content("{\"apiKey\":\"ownkey456\",\"apiSecret\":\"secreto1\"}"), "otherapp", 200);

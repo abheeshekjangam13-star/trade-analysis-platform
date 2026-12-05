@@ -67,6 +67,39 @@ public class KiteLoginSharing {
      * login too. Returns how many accounts were updated.
      */
     @Scheduled(fixedDelayString = "${kite.session-share-ms:30000}", initialDelayString = "${kite.session-share-ms:30000}")
+    public void share() {
+        pushUserLogin();
+        pullMarketDataLogin();
+    }
+
+    /**
+     * A user's own login on the market-data app that is newer than market data's (made before sharing was switched
+     * on, or while it failed) becomes market data's session. Returns true when it did.
+     */
+    public boolean pushUserLogin() {
+        try {
+            String key = platformKey();
+            if (key.isEmpty()) return false;
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT k.access_token_enc, k.kite_user_id, k.kite_user_name, k.token_updated_at FROM kite_account k "
+                            + "WHERE k.api_key = ? AND k.access_token_enc IS NOT NULL AND k.token_updated_at IS NOT NULL "
+                            + "AND NOT EXISTS (SELECT 1 FROM kite_session s WHERE s.id = 1 AND s.updated_at >= k.token_updated_at) "
+                            + "ORDER BY k.token_updated_at DESC", key);
+            if (rows.isEmpty()) return false;
+            Map<String, Object> r = rows.get(0);
+            return shareUserLogin(key, secrets.decrypt((String) r.get("access_token_enc")), (String) r.get("kite_user_id"),
+                    (String) r.get("kite_user_name"), instant(r.get("token_updated_at")));
+        } catch (RuntimeException e) {
+            log.debug("KITE_LOGIN_SHARED push skipped: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private Instant instant(Object at) {
+        return at instanceof Timestamp ts ? ts.toInstant()
+                : at instanceof java.time.OffsetDateTime o ? o.toInstant() : clock.instant();
+    }
+
     public int pullMarketDataLogin() {
         try {
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT api_key, access_token, user_id, updated_at FROM kite_session WHERE id = 1");
