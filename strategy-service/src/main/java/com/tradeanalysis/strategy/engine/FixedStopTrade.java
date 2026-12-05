@@ -59,8 +59,7 @@ final class FixedStopTrade {
         /** The trade's stop: fixed when off, otherwise one that waits for afterPoints and then protects as set. */
         TrailingStopLoss stop(boolean call, double stop, double entryPx, Candle entry) {
             var dir = call ? TrailingStopLoss.Direction.BULLISH : TrailingStopLoss.Direction.BEARISH;
-            // trailMinutes 0: blocks of 1,000 minutes never complete inside a session, so only the breakeven move applies.
-            var s = TrailingStopLoss.openAt(dir, stop, entry.timestamp(), trailMinutes > 0 ? trailMinutes : 1000);
+            var s = TrailingStopLoss.openAt(dir, stop, entry.timestamp(), TrailingStopLoss.blockMinutes(trailMinutes));
             return on() ? s.trailOnlyAfter(entryPx, afterPoints, breakeven, lockPoints) : s;   // off: never fed a candle, stays put
         }
     }

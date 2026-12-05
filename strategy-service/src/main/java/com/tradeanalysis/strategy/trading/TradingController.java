@@ -78,6 +78,8 @@ public class TradingController {
         out.put("controls", trading.controls());
         out.put("maxDayLoss", trading.currentMaxDayLoss());   // the caller's own, for all their strategies together
         out.put("pairStopPoints", trading.currentPairStopPoints());   // the caller's own pair stop (null = off)
+        out.put("oneSideAtATime", trading.currentOneSideAtATime());   // the caller's own (see /one-side)
+        out.put("onePositionPerSide", trading.currentOnePositionPerSide());   // the caller's own (see /one-per-side)
         Long who = trading.isAdmin() ? null : me;   // non-admins: their own numbers
         for (TradingMode m : who == null || trading.liveAllowed() ? List.of(TradingMode.PAPER, TradingMode.LIVE) : List.of(TradingMode.PAPER))
             out.put(m.name().toLowerCase(), Map.of("ordersToday", orders.ordersToday(m, who), "realizedToday", orders.realizedToday(m, who),
@@ -118,6 +120,46 @@ public class TradingController {
     public Map<String, Object> setDayLoss(@RequestBody DayLossRequest r) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("maxDayLoss", trading.setMaxDayLoss(r == null ? null : r.maxDayLoss()));
+        return out;
+    }
+
+    public record OneSideRequest(Boolean on) {}
+
+    @GetMapping("/one-side")
+    @Operation(summary = "Whether your strategies trade one side at a time")
+    public Map<String, Object> oneSide() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("on", trading.currentOneSideAtATime());
+        return out;
+    }
+
+    @PutMapping("/one-side")
+    @Operation(summary = "One side at a time: while one of your strategies holds a CE on an index, your others open no PE "
+            + "on it (and the reverse), in the same mode; open positions are never closed by it. Portfolio reports apply it "
+            + "the same way")
+    public Map<String, Object> setOneSide(@RequestBody OneSideRequest r) {
+        if (r == null || r.on() == null) throw new TradingException("Send {\"on\": true} or {\"on\": false}");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("on", trading.setOneSideAtATime(r.on()));
+        return out;
+    }
+
+    @GetMapping("/one-per-side")
+    @Operation(summary = "Whether your strategies hold one position per side")
+    public Map<String, Object> onePerSide() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("on", trading.currentOnePositionPerSide());
+        return out;
+    }
+
+    @PutMapping("/one-per-side")
+    @Operation(summary = "One position per side: while one of your strategies holds a CE on an index, your others open no "
+            + "other CE on it (PE the same), in the same mode; open positions are never closed by it. With one side at a "
+            + "time also on, one position per index at a time. Portfolio reports apply it the same way")
+    public Map<String, Object> setOnePerSide(@RequestBody OneSideRequest r) {
+        if (r == null || r.on() == null) throw new TradingException("Send {\"on\": true} or {\"on\": false}");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("on", trading.setOnePositionPerSide(r.on()));
         return out;
     }
 

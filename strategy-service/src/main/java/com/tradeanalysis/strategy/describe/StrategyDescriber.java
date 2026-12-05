@@ -92,6 +92,25 @@ public final class StrategyDescriber {
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
             }
+            case "PULLBACK" -> {
+                out.add(idx + " pullback continuation: after the first leg out of the opening range, enters when a measured pullback rolls over.");
+                if (dirs.equals("CE")) out.add("CE only.");
+                else if (dirs.equals("PE")) out.add("PE only.");
+                else if (dirs.equals("BOTH")) out.add("Both sides.");
+                if (p.containsKey("referenceMinutes")) out.add("Reference range " + p.get("referenceMinutes") + " minutes.");
+                if (p.containsKey("legMinPoints")) out.add("Leg at least " + p.get("legMinPoints") + " points.");
+                String min = p.get("pullbackMin"), max = p.get("pullbackMax");
+                if (min != null && max != null) out.add("Pullback between " + pct(min) + "% and " + pct(max) + "% of the leg.");
+                else if (min != null) out.add("Pullback at least " + pct(min) + "% of the leg.");
+                else if (max != null) out.add("Pullback at most " + pct(max) + "% of the leg.");
+                if (p.containsKey("pullbackCancel")) out.add("Cancel past " + pct(p.get("pullbackCancel")) + "% of the leg.");
+                if (p.containsKey("stopBufferPoints")) out.add("Stop " + p.get("stopBufferPoints") + " points beyond the pullback.");
+                switch (p.getOrDefault("pullbackTarget", "").toUpperCase(Locale.ROOT)) {
+                    case "EXTENSION" -> out.add("Target a 1:1 extension of the leg.");
+                    case "LEG_LOW" -> out.add("Target the end of the leg.");
+                    default -> { }
+                }
+            }
             default -> {
                 out.add(idx + " opening range breakout.");
                 if (p.containsKey("referenceTime")) out.add("Reference candle at " + p.get("referenceTime") + ".");
@@ -120,6 +139,10 @@ public final class StrategyDescriber {
                 if ("true".equalsIgnoreCase(p.get("prevCandleConfirms")))
                     out.add(dirs.equals("PE") ? "Only after a red session." : dirs.equals("CE") ? "Only after a green session."
                             : "Only after a session in the trade's direction: red for PE, green for CE.");
+                if ("true".equalsIgnoreCase(p.get("prevRangeSweep")))
+                    out.add(dirs.equals("PE") ? "Only when the opening range trades above the previous session's high."
+                            : dirs.equals("CE") ? "Only when the opening range trades below the previous session's low."
+                            : "Only when the opening range sweeps the previous session's range: above its high for PE, below its low for CE.");
                 if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
                 if (p.containsKey("breakoutStrength")) out.add("Breakout strength " + p.get("breakoutStrength") + ".");
                 if (p.containsKey("maxRangePoints")) out.add("Skip ranges over " + p.get("maxRangePoints") + " points.");
@@ -127,8 +150,21 @@ public final class StrategyDescriber {
                 if (p.containsKey("onlyOn")) out.add("Only on " + p.get("onlyOn") + ".");
             }
         }
-        if (!mode.equals("GAP_FILL") && !mode.equals("EMA_CROSS") && p.containsKey("narrowRangeDays"))
+        if (!mode.equals("GAP_FILL") && !mode.equals("EMA_CROSS") && !mode.equals("PULLBACK") && p.containsKey("narrowRangeDays"))
             out.add("After an NR" + p.get("narrowRangeDays") + " day" + (p.containsKey("excludeNarrowRangeDays") ? ", but not also an NR" + p.get("excludeNarrowRangeDays") + " day." : "."));
+        if ("true".equalsIgnoreCase(p.get("skipIfGapFilled"))) out.add("Skip the breakout once the gap has filled.");
+        if (p.containsKey("maxSwingPoints"))
+            out.add("Skip breakouts after a swing of " + p.get("maxSwingPoints") + " points against them"
+                    + (p.containsKey("swingMinutes") ? " within " + p.get("swingMinutes") + " minutes." : "."));
+        if ("3".equals(p.getOrDefault("entryCandleMinutes", "").trim())) {   // entryCandleMinutes: "5-minute close" becomes "3-minute close"
+            boolean named = false;
+            for (int k = 0; k < out.size(); k++) {
+                String t = out.get(k).replace("5-minute close", "3-minute close");
+                named |= !t.equals(out.get(k));
+                out.set(k, t);
+            }
+            if (!named) out.add("Entries on 3-minute closes.");
+        }
         if (p.containsKey("maxTradesPerDay")) out.add(p.get("maxTradesPerDay") + " trade" + ("1".equals(p.get("maxTradesPerDay")) ? "" : "s") + " per day.");
 
         if (p.containsKey("entryFrom")) out.add("No entries before " + p.get("entryFrom") + ".");

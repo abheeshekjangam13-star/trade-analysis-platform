@@ -307,6 +307,11 @@ public class LiveStrategyRunner {
         PriceSeries five = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_5,
                 today.minusDays(NiftyOpeningBreakoutEngine.warmupDays(params)).atStartOfDay(IST).toInstant(), now);
         PriceSeries one = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
+        if (TradingService.entryMinutes(s) != 5) {   // set to 3 after it was switched on: never traded
+            String problem = "#" + s.getId() + ": not traded, " + TradingService.THREE_MINUTE_BACKTEST_ONLY;
+            if (invalidWarned.add(s.getId() + "|" + today + "|3m")) log.warn("RUNNER_SKIPPED {}", problem);
+            return new Evaluation(s, null, null, today, now, problem);
+        }
         try {
             NiftyOpeningBreakoutEngine.validateParams(params);
         } catch (IllegalArgumentException e) {   // saved before parameters were checked: skip it, warn once a day
@@ -342,6 +347,14 @@ public class LiveStrategyRunner {
                 if (dayLoss != null) { did.add("entry blocked: " + dayLoss); continue; }
                 String vix = vixRefusal(params, today, now);
                 if (vix != null) { did.add("entry blocked: " + vix); continue; }
+                String key = s.getId() + "/" + cfg.getUserId() + "/" + cfg.getMode() + "/" + t.getEntryTimestamp();
+                if (oneSideBlocked.contains(key)) continue;                 // refused once: not entered late either
+                String side = oppositeSideRefusal(cfg, params, t.getOptionType(), today);
+                if (side != null) {
+                    oneSideBlocked.add(key);
+                    did.add("entry blocked: " + side);
+                    continue;
+                }
                 did.add(enter(cfg, s, params, t, today));
             } else if (existing.get().getStatus() == LivePosition.Status.OPEN) {
                 LivePosition p = existing.get();
@@ -355,6 +368,37 @@ public class LiveStrategyRunner {
             }
         }
         return "#" + s.getId() + " " + cfg.getMode() + " user " + cfg.getUserId() + ": " + (did.isEmpty() ? "no change" : String.join("; ", did));
+    }
+
+    /** Entries one side at a time refused (strategy/user/mode/entry candle), so they aren't entered late once the other side exits. */
+    private final Set<String> oneSideBlocked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile LocalDate oneSideDay;
+
+    /**
+     * One side at a time (the user's own setting): why this entry is refused because another of the user's strategies
+     * holds the opposite option type on the same index in the same mode, or null when it may enter. Only entries are
+     * refused; the open position keeps trading. The runner walks strategies by id, so in the same minute the lower id
+     * enters first (portfolio reports order them the same way, see OneSide).
+     */
+    String oppositeSideRefusal(StrategyLiveConfig cfg, Params params, String optionType, LocalDate today) {
+        if (!today.equals(oneSideDay)) { oneSideBlocked.clear(); oneSideDay = today; }
+        if (optionType == null) return null;
+        boolean opposite = orderService.oneSideAtATime(cfg.getUserId());
+        // One position per side: no second CE (PE) on the index while one is held (the user's own setting, the same way).
+        boolean same = orderService.onePositionPerSide(cfg.getUserId());
+        if (!opposite && !same) return null;
+        Underlying index = underlying(params);
+        String sameSide = null;
+        for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, cfg.getMode(), LivePosition.Status.OPEN)) {
+            if (!Objects.equals(p.getUserId(), cfg.getUserId()) || Objects.equals(p.getStrategyId(), cfg.getStrategyId())) continue;
+            if (underlying(paramsOf(p.getStrategyId())) != index) continue;
+            boolean held = optionType.equals(p.getOptionType());
+            if (!held && opposite)
+                return "opposite side open (#" + p.getStrategyId() + " holds a " + p.getOptionType() + "; one side at a time is on)";
+            if (held && same && sameSide == null)
+                sameSide = "same side open (#" + p.getStrategyId() + " holds a " + p.getOptionType() + "; one position per side is on)";
+        }
+        return sameSide;
     }
 
     /** Today's India VIX at the open, once known (the same all day). */

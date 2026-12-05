@@ -9,6 +9,7 @@ import java.time.*;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StrategyStatusServiceTest {
 
@@ -43,6 +44,36 @@ class StrategyStatusServiceTest {
         assertThat(StrategyStatusService.previousDay(withOlder, TODAY))
                 .isEqualTo(new StrategyStatusService.PreviousDay(25850, 26000, 25800, 25900));
         assertThat(StrategyStatusService.previousDay(bars.subList(2, 4), TODAY)).isNull();
+    }
+
+    @Test
+    void minuteBarsAreTodaysClosedOnes() {
+        // 09:17:30: the 09:15 and 09:16 one-minute candles have closed; 09:17 is still forming; yesterday's is left out.
+        List<Candle> ones = List.of(bar(TODAY, 9, 17, 3, 3, 3, 3), bar(YDAY, 15, 29, 9, 9, 9, 9),
+                bar(TODAY, 9, 15, 1, 1, 1, 1), bar(TODAY, 9, 16, 2, 2, 2, 2));
+        Instant now = TODAY.atTime(9, 17, 30).atZone(IST).toInstant();
+        assertThat(StrategyStatusService.closedToday(ones, TODAY, now, Duration.ofMinutes(1)))
+                .extracting(StrategyStatusService.Bar::c).containsExactly(1.0, 2.0);
+        // 09:18:00 exactly: 09:17 has closed too.
+        assertThat(StrategyStatusService.closedToday(ones, TODAY, now.plusSeconds(30), Duration.ofMinutes(1))).hasSize(3);
+    }
+
+    @Test
+    void minuteBarsAreCachedUntilJustAfterTheNextMinuteClose() {
+        Instant at = TODAY.atTime(10, 1, 10).atZone(IST).toInstant();
+        assertThat(StrategyStatusService.freshMinute(at, at.plusSeconds(50))).isTrue();    // 10:02:00: within the grace
+        assertThat(StrategyStatusService.freshMinute(at, at.plusSeconds(54))).isTrue();    // 10:02:04
+        assertThat(StrategyStatusService.freshMinute(at, at.plusSeconds(56))).isFalse();   // 10:02:06: the 10:01 candle closed
+        Instant late = TODAY.atTime(10, 1, 59).atZone(IST).toInstant();
+        assertThat(StrategyStatusService.freshMinute(late, late.plusSeconds(4))).isTrue(); // 10:02:03: still in the grace
+    }
+
+    @Test
+    void minuteBarsAreForTheTwoIndexesOnly() {
+        assertThat(StrategyStatusService.indexSymbol("NIFTY 50")).isEqualTo("NIFTY 50");
+        assertThat(StrategyStatusService.indexSymbol(" nifty bank ")).isEqualTo("NIFTY BANK");
+        assertThatThrownBy(() -> StrategyStatusService.indexSymbol("RELIANCE")).hasMessageContaining("Unknown index: RELIANCE");
+        assertThatThrownBy(() -> StrategyStatusService.indexSymbol(null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

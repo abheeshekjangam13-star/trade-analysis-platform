@@ -66,6 +66,32 @@ class PreviousRangeEngineTest {
     }
 
     @Test
+    void withThreeMinuteEntriesItEntersAtTheFirstThreeMinuteCloseBelowTheLow() {
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24100, 24120, 24050, 24080));
+        fiveMin.add(c(DAY, 9, 20, 24080, 24090, 24040, 24060));
+        fiveMin.add(c(DAY, 9, 25, 24060, 24060, 23960, 23970));
+        // 1-minute: the 09:23–09:26 candle closes 23995, below 24000; the 5-minute close is only at 09:30 (23970).
+        List<Candle> oneMin = List.of(
+                c(DAY, 9, 20, 24080, 24090, 24070, 24075), c(DAY, 9, 21, 24075, 24080, 24060, 24065), c(DAY, 9, 22, 24065, 24070, 24050, 24060),
+                c(DAY, 9, 23, 24060, 24060, 24030, 24040), c(DAY, 9, 24, 24040, 24045, 24010, 24015), c(DAY, 9, 25, 24015, 24020, 23990, 23995),
+                c(DAY, 9, 26, 23995, 24000, 23985, 23990), c(DAY, 9, 27, 23990, 23992, 23960, 23962));   // 23960 <= 23995 - 30: target
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, oneMin);
+
+        NiftyTradeLog t = new PreviousRangeEngine().run(series, minutes, params(Map.of("entryCandleMinutes", "3")), 7L, NOW, null).tradeLogs().get(0);
+        assertThat(t.getEntrySpotPrice()).isEqualTo(23995.0);
+        // Recorded as the 5-minute candle closing at 09:26 (EntryCandles): the entry is at 09:26.
+        assertThat(t.getEntryTimestamp()).isEqualTo(LocalDateTime.of(DAY, LocalTime.of(9, 21)).atZone(IST).toInstant());
+        assertThat(t.getExitReason()).isEqualTo("TARGET_HIT");
+        assertThat(t.getExitSpotPrice()).isEqualTo(23965.0);
+
+        // The same day on 5-minute closes: in at 09:30 at 23970.
+        NiftyTradeLog five = new PreviousRangeEngine().run(series, minutes, params(Map.of()), 7L, NOW, null).tradeLogs().get(0);
+        assertThat(five.getEntrySpotPrice()).isEqualTo(23970.0);
+    }
+
+    @Test
     void aDayThatOpensOutsideYesterdaysRangeIsNotTraded() {
         List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
         fiveMin.add(c(DAY, 9, 15, 23900, 23950, 23850, 23880));   // opens 23900: below yesterday's low
@@ -282,5 +308,31 @@ class PreviousRangeEngineTest {
         // Enough calendar days of history are loaded for seven sessions.
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params(Map.of("narrowRangeDays", "7")))).isGreaterThanOrEqualTo(20);
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params(Map.of()))).isEqualTo(7);
+    }
+
+    @Test
+    void entryGuardsAndEntryFromApplyToThePreviousDayBreakout() {
+        // Yesterday closed 24100 (range 24000-24200); today opens 24050, a gap-down, inside the range.
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24050, 24100, 24030, 24040));   // high 24100 touches yesterday's close: the gap-down has filled
+        fiveMin.add(c(DAY, 9, 20, 24040, 24045, 23985, 23990));   // closes below yesterday's low 24000: PE breakout
+        fiveMin.add(c(DAY, 9, 25, 23990, 23995, 23970, 23975));
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+
+        assertThat(new PreviousRangeEngine().run(series, minutes, params(Map.of()), 7L, NOW, null).tradeLogs()).hasSize(1);
+
+        var gap = new PreviousRangeEngine().run(series, minutes, params(Map.of("skipIfGapFilled", "true")), 7L, NOW, null);
+        assertThat(gap.tradeLogs()).isEmpty();
+        assertThat(gap.days()).anyMatch(d -> d.date().equals(DAY) && d.reason().startsWith("Gap filled"));
+
+        // A PE counts rises from a low to a later high: 24030 → 24100 inside the 09:15 candle is 70.
+        var swing = new PreviousRangeEngine().run(series, minutes, params(Map.of("maxSwingPoints", "60")), 7L, NOW, null);
+        assertThat(swing.tradeLogs()).isEmpty();
+        assertThat(swing.days()).anyMatch(d -> d.date().equals(DAY) && d.reason().startsWith("V-reversal: the index rose 70.00"));
+
+        // entryFrom 09:25: the 09:20 cross is too early and the 09:25 candle is no fresh cross.
+        var late = new PreviousRangeEngine().run(series, minutes, params(Map.of("entryFrom", "09:25")), 7L, NOW, null);
+        assertThat(late.tradeLogs()).isEmpty();
     }
 }

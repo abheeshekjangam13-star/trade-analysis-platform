@@ -237,7 +237,7 @@ public class BacktestEngine {
 
     /**
      * Which engine runs is decided by the strategy's parameters: referenceMode=PREVIOUS_DAY goes to the previous-day
-     * engine, GAP_FILL, CPR and EMA_CROSS to theirs; everything else runs on the 09:15 reference candle.
+     * engine, GAP_FILL, CPR, EMA_CROSS and PULLBACK to theirs; everything else runs on the 09:15 reference candle.
      */
     private NiftyOpeningBreakoutEngine.BreakoutResult engineFor(Params params, PriceSeries series, PriceSeries minutes,
                                                                  Long strategyId, Instant to, LocalDate tradeFrom) {
@@ -253,6 +253,9 @@ public class BacktestEngine {
         } else if (EmaCrossEngine.handles(params)) {   // referenceMode=EMA_CROSS: 5-min EMA crossover
             EmaCrossEngine.validateParams(params);
             return emaCrossEngine.run(series, minutes, params, strategyId, to, tradeFrom);
+        } else if (PullbackEngine.handles(params)) {   // referenceMode=PULLBACK: lower high / higher low after leg 1
+            PullbackEngine.validateParams(params);
+            return new PullbackEngine().run(series, minutes, params, strategyId, to, tradeFrom);
         }
         return niftyEngine.run(series, minutes, params, strategyId, to, tradeFrom);
     }

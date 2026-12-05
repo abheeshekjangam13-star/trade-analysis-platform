@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  * - Second entry only on fresh breakout after position is closed
  *
  * Parameters (defaults reproduce the original rules):
- *   lots (2), directions BOTH|CE|PE (BOTH), maxTradesPerDay (2), trailMinutes (1),
+ *   lots (2), directions BOTH|CE|PE (BOTH), maxTradesPerDay (2), trailMinutes (1; 0 = no candle trail, only the breakeven move),
  *   targetPoints (0 = none), gapFilter NONE|GAP_UP|GAP_DOWN|ANY_GAP|FLAT|NOT_GAP_DOWN (NONE; NOT_GAP_DOWN skips
  *   days that open the threshold or more below the previous close, flat and gap-up days trade), gap threshold as gapPct (0.2) in %
  *   of the previous close, or gapPoints in NIFTY points (set one, not both),
@@ -77,12 +77,15 @@ import java.util.stream.Collectors;
  *   NR-N day that is not also an NR-M day, as in the previous-day mode (see {@link NarrowRange}),
  *   openVsPrevRange (off) BELOW | ABOVE | INSIDE | OUTSIDE and prevCandleConfirms (false): day filters on the previous
  *   session (today's 09:15 open against its range; CE only after a green session, PE only after a red one), see
- *   {@link PrevSessionFilter},
+ *   {@link PrevSessionFilter}, prevRangeSweep (false): PE only when the reference range traded above the previous
+ *   session's high, CE only when below its low,
  *   followThroughPoints / followThroughMinutes (off; both or neither, minutes a multiple of 5): close a trade whose index
  *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
  *   (NO_FOLLOW_THROUGH; see {@link FollowThrough}),
  *   maxRangePoints (0 = off, up to 2000): skip the day when the reference range (high − low) is wider than this many
- *   points, so a wide opening range never sets a stop too big for the target
+ *   points, so a wide opening range never sets a stop too big for the target,
+ *   skipIfGapFilled (false) and maxSwingPoints / swingMinutes (off / 15): entry guards shared with the previous-day and
+ *   CPR modes: no CE once a gap-up has filled (PE: gap-down), no entry straight out of a V-reversal (see {@link EntryGuard})
  */
 @Component
 public class NiftyOpeningBreakoutEngine {
@@ -101,21 +104,31 @@ public class NiftyOpeningBreakoutEngine {
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
         PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
+        if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes: also checks them
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
+            throw new IllegalArgumentException("skipIfGapFilled and maxSwingPoints work with the opening-range, previous-day and CPR breakouts only");
+        if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
+            throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
         if (maxRangePoints(params) > 0   // also checks the range
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("maxRangePoints works with the opening-range breakout only");
         if (!params.stringOr("openVsPrevRange", "").isBlank() && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("openVsPrevRange works with the opening-range breakout only");
+        if (Boolean.parseBoolean(params.stringOr("prevRangeSweep", "false").trim()) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
+            throw new IllegalArgumentException("prevRangeSweep works with the opening-range breakout only");
         if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
         if (CprEngine.handles(params)) CprEngine.validateParams(params);
         if (EmaCrossEngine.handles(params)) EmaCrossEngine.validateParams(params);
+        if (PullbackEngine.handles(params)) PullbackEngine.validateParams(params);
     }
 
     /**
@@ -124,7 +137,7 @@ public class NiftyOpeningBreakoutEngine {
      */
     public static int warmupDays(Params params) {
         // narrowRangeDays / excludeNarrowRangeDays: the previous-day, CPR and opening-range modes (0 when not set).
-        boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params);
+        boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params) && !PullbackEngine.handles(params);
         int n = Math.max(Math.max(0, params.intOr("trendSma", 0)),
                 narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0);
         if (n == 0) return 7;   // only the previous close is needed
@@ -188,10 +201,16 @@ public class NiftyOpeningBreakoutEngine {
             int trendSma = p.intOr("trendSma", 0);
             if (trendSma < 0 || trendSma > 200)
                 throw new IllegalArgumentException("trendSma must be from 0 to 200 sessions: " + trendSma);
+            int trailMinutes = p.intOr("trailMinutes", 1);
+            if (trailMinutes < 0 || trailMinutes > 60)
+                throw new IllegalArgumentException("trailMinutes must be 0 (no candle trail) to 60: " + trailMinutes);
+            boolean trailTrigger = p.doubleOr("trailAfterPoints", 0) > 0 || trailAfterR > 0;
+            if (trailMinutes == 0 && trailTrigger && !Boolean.parseBoolean(p.stringOr("breakevenOnTrail", "false").trim()))
+                throw new IllegalArgumentException("With trailMinutes 0 (no candle trail), set breakevenOnTrail, or the trail trigger does nothing");
             // The lot size is the index's own (NIFTY 65, Bank Nifty 30), not a parameter: quantity = lots × lot size.
             return new Settings(p.intOr("lots", 2), u.defaultLotSize,
                     !dirs.equals("PE"), !dirs.equals("CE"),
-                    p.intOr("maxTradesPerDay", 2), p.intOr("trailMinutes", 1),
+                    p.intOr("maxTradesPerDay", 2), trailMinutes,
                     p.doubleOr("targetPoints", 0), GapFilter.valueOf(p.stringOr("gapFilter", "NONE").toUpperCase()),
                     Threshold.from(p, "gapPct", "gapPoints", 0.2), p.doubleOr("costPerTrade", 0),
                     parseTime("entryFrom", p.stringOr("entryFrom", "")),
@@ -319,6 +338,8 @@ public class NiftyOpeningBreakoutEngine {
         if (CprEngine.handles(params)) return new CprEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         // referenceMode=EMA_CROSS: 5-min fast/slow EMA crossover.
         if (EmaCrossEngine.handles(params)) return new EmaCrossEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
+        // referenceMode=PULLBACK: leg out of the opening range, measured pullback, roll-over entry.
+        if (PullbackEngine.handles(params)) return new PullbackEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         return run(series, minutes, params, strategyId, now, tradeFrom, false);
     }
 
@@ -327,6 +348,8 @@ public class NiftyOpeningBreakoutEngine {
         Settings cfg = Settings.from(params);
         PrevSessionFilter prevFilter = PrevSessionFilter.from(params);
         double maxRange = maxRangePoints(params);
+        EntryGuard guard = EntryGuard.from(params);
+        int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
 
         // Group and sort candles by IST trading date
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
@@ -446,6 +469,15 @@ public class NiftyOpeningBreakoutEngine {
                     continue;
                 }
             }
+            if (prevFilter.sweep()) {   // PE only after the range took out yesterday's high, CE yesterday's low
+                ceToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, true);
+                peToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, false);
+                if (!ceToday && !peToday) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", "The reference range didn't sweep the previous session's "
+                            + (cfg.allowCe() && cfg.allowPe() ? "high (PE) or low (CE)" : cfg.allowCe() ? "low" : "high"), 0));
+                    continue;
+                }
+            }
             if (trendAvg != null) {   // trade only with the trend: CE above the average, PE below it
                 ceToday &= prevClose0 != null && prevClose0 > trendAvg;
                 peToday &= prevClose0 != null && prevClose0 < trendAvg;
@@ -456,9 +488,11 @@ public class NiftyOpeningBreakoutEngine {
                 }
             }
 
-            List<Candle> tradingCandles = dayCandles.stream()
-                    .filter(c -> c.timestamp().isAfter(lastRef.timestamp()))
-                    .toList();
+            // The candles whose close can open a trade: the 5-min ones after the range, or 3-min ones from its end.
+            EntryCandles.Day entries = EntryCandles.of(dayCandles.stream().filter(c -> c.timestamp().isAfter(lastRef.timestamp())).toList(),
+                    dayCandles, oneMin, date, lastRef.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE), entryMinutes);
+            List<Candle> tradingCandles = entries.candles();
+            Duration len = entries.length();
 
             int tradesThisDay  = 0;
             NiftyTradeLog open = null;
@@ -466,11 +500,12 @@ public class NiftyOpeningBreakoutEngine {
             double openTarget  = 0;   // target distance in points for the open trade (0 = none)
             FollowThrough follow = null;   // the open trade's follow-through exit (null = off)
             double prevClose   = lastRef.close().doubleValue();
-            Instant walkedTo   = null;   // end of the last completed 5-min candle walked
+            Instant walkedTo   = null;   // end of the last completed entry candle walked
+            String refused     = null;   // the last breakout an entry guard refused, for the day report
 
             for (Candle candle : tradingCandles) {
-                if (candle.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE).isAfter(now)) break; // still forming
-                walkedTo = candle.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE);
+                if (candle.timestamp().plus(len).isAfter(now)) break; // still forming
+                walkedTo = candle.timestamp().plus(len);
                 LocalTime ist = candle.timestamp().atZone(IST).toLocalTime();
                 double spot   = candle.close().doubleValue();
 
@@ -485,9 +520,9 @@ public class NiftyOpeningBreakoutEngine {
                     break; // no more entries after EOD
                 }
 
-                // ── SL / target: walk the 1-min candles inside this 5-min candle ─
+                // ── SL / target: walk the 1-min candles inside this entry candle ─
                 if (open != null) {
-                    Exit exit = checkExit(stop, open, openTarget, follow, candle, oneMin, now);
+                    Exit exit = checkExit(stop, open, openTarget, follow, candle, len, oneMin, now);
                     if (exit != null) {
                         open.close(exit.bar().timestamp(), exit.price(), exit.reason(), stop.currentStop());
                         logs.add(open);
@@ -518,17 +553,22 @@ public class NiftyOpeningBreakoutEngine {
                         double pos = range > 0 ? (spot - candle.low().doubleValue()) / range : 1.0;
                         if ((freshBullish ? pos : 1 - pos) < cfg.breakoutStrength()) freshBullish = freshBearish = false;
                     }
+                    if ((freshBullish || freshBearish) && guard.on()) {
+                        String why = guard.refusal(entries.guardDay(), candle, freshBullish, prevClose0, len);
+                        if (why != null) { refused = why; freshBullish = freshBearish = false; }
+                    }
 
                     if (freshBullish || freshBearish) {
+                        Candle at = entries.entry(candle);   // timed as the 5-min candle closing with it (EntryCandles)
                         TrailingStopLoss.Direction dir = freshBullish
                                 ? TrailingStopLoss.Direction.BULLISH : TrailingStopLoss.Direction.BEARISH;
                         String optType = freshBullish ? "CE" : "PE";
                         int strike = cfg.underlying().strike(freshBullish, spot);
                         stop = switch (cfg.stopBasis()) {
-                            case OPPOSITE -> TrailingStopLoss.openAt(dir, freshBullish ? refLow : refHigh, candle.timestamp(), cfg.trailMinutes());
+                            case OPPOSITE -> TrailingStopLoss.openAt(dir, freshBullish ? refLow : refHigh, at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
                             case BREAKOUT_CANDLE -> TrailingStopLoss.openAt(dir,
-                                    (freshBullish ? candle.low() : candle.high()).doubleValue(), candle.timestamp(), cfg.trailMinutes());
-                            case MIDPOINT -> TrailingStopLoss.open(dir, refHigh, refLow, candle.timestamp(), cfg.trailMinutes());
+                                    (freshBullish ? candle.low() : candle.high()).doubleValue(), at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
+                            case MIDPOINT -> TrailingStopLoss.open(dir, refHigh, refLow, at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
                         };
                         if (cfg.maxStopPoints() > 0)
                             stop.tightenTo(freshBullish ? spot - cfg.maxStopPoints() : spot + cfg.maxStopPoints());
@@ -538,13 +578,13 @@ public class NiftyOpeningBreakoutEngine {
                         double trailAfter = cfg.trailAfterR() > 0 ? cfg.trailAfterR() * risk : cfg.trailAfterPoints();
                         if (trailAfter > 0) stop.trailOnlyAfter(spot, trailAfter, cfg.breakevenOnTrail(),
                                 cfg.breakevenLockPoints());
-                        follow = FollowThrough.open(params, freshBullish, spot, candle.timestamp());
+                        follow = FollowThrough.open(params, freshBullish, spot, at.timestamp());
                         open = new NiftyTradeLog(strategyId, series.symbol(), date,
                                 ++tradesThisDay, dir.name(), refHigh, refLow,
-                                refCandle.timestamp(), candle.timestamp(), spot,
+                                refCandle.timestamp(), at.timestamp(), spot,
                                 optType, strike, cfg.lots(), cfg.lotSize(), stop.currentStop());
                         open.setContext(gap, cfg.costPerTrade());
-                        signals.add(entrySignal(candle, optType, strike, cfg.underlying().atm(spot), refHigh, refLow, stop.currentStop(), gap));
+                        signals.add(entrySignal(at, optType, strike, cfg.underlying().atm(spot), refHigh, refLow, stop.currentStop(), gap));
                     }
                 }
 
@@ -553,7 +593,7 @@ public class NiftyOpeningBreakoutEngine {
 
             days.add(tradesThisDay > 0
                     ? new DayReport(date, gap, "TRADED", null, tradesThisDay)
-                    : new DayReport(date, gap, "NO_TRADE", "No fresh breakout in the entry window", 0));
+                    : new DayReport(date, gap, "NO_TRADE", refused != null ? refused : "No fresh breakout in the entry window", 0));
 
             // Residual open position that didn't hit EOD candle (data ends before 15:20)
             if (open != null && !closeAtEnd) {
@@ -564,7 +604,7 @@ public class NiftyOpeningBreakoutEngine {
             }
             if (open != null) {
                 Candle last = tradingCandles.stream()
-                        .filter(c -> !c.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE).isAfter(now))
+                        .filter(c -> !c.timestamp().plus(len).isAfter(now))
                         .reduce((a, b) -> b).orElseThrow();
                 open.close(last.timestamp(), last.close().doubleValue(), "EOD_SQUAREOFF", stop.currentStop());
                 logs.add(open);
@@ -577,18 +617,17 @@ public class NiftyOpeningBreakoutEngine {
 
     /**
      * Checks the stop (then the target, then the follow-through exit) and trails the stop on each 1-min candle of the
-     * given 5-min candle, in order. Returns the exit, or null if the position stays open.
+     * given entry candle ({@code len} long: 5 minutes, or 3), in order. Returns the exit, or null if the position stays open.
      */
     private Exit checkExit(TrailingStopLoss stop, NiftyTradeLog trade, double targetPoints, FollowThrough follow,
-                           Candle fiveMin, NavigableMap<Instant, Candle> oneMin, Instant now) {
-        Collection<Candle> bars = oneMin.subMap(fiveMin.timestamp(), true,
-                fiveMin.timestamp().plus(TrailingStopLoss.ENTRY_CANDLE), false).values();
+                           Candle fiveMin, Duration len, NavigableMap<Instant, Candle> oneMin, Instant now) {
+        Collection<Candle> bars = oneMin.subMap(fiveMin.timestamp(), true, fiveMin.timestamp().plus(len), false).values();
         if (bars.isEmpty()) {
             // No 1-min data for this window: fall back to the 5-min range, keep the stop where it is.
             if (stop.isHitWithin(fiveMin)) return new Exit(fiveMin, stop.fillPrice(fiveMin), "SL_HIT");
             Exit target = targetExit(trade, targetPoints, fiveMin);
             if (target != null) return target;
-            if (follow != null && follow.exitOn(fiveMin, TrailingStopLoss.ENTRY_CANDLE))
+            if (follow != null && follow.exitOn(fiveMin, len))
                 return new Exit(fiveMin, fiveMin.close().doubleValue(), FollowThrough.EXIT_REASON);
             return null;
         }

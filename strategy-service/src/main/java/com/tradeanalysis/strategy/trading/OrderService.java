@@ -254,6 +254,16 @@ public class OrderService {
         return userId == null ? null : users.findById(userId).map(com.tradeanalysis.strategy.user.AppUser::getMaxDayLoss).orElse(null);
     }
 
+    /** Whether the user's strategies trade one side at a time (see LiveStrategyRunner#oppositeSideRefusal). */
+    public boolean oneSideAtATime(Long userId) {
+        return userId != null && users.findById(userId).map(com.tradeanalysis.strategy.user.AppUser::isOneSideAtATime).orElse(false);
+    }
+
+    /** Whether the user's strategies hold one position per side (see LiveStrategyRunner#oppositeSideRefusal). */
+    public boolean onePositionPerSide(Long userId) {
+        return userId != null && users.findById(userId).map(com.tradeanalysis.strategy.user.AppUser::isOnePositionPerSide).orElse(false);
+    }
+
     /** The user's pair stop in index points (0 = close at once), or null when it is off (see LiveStrategyRunner#pairStop). */
     public Integer pairStopPoints(Long userId) {
         if (userId == null) return null;

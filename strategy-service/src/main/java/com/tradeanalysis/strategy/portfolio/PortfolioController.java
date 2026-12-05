@@ -1,6 +1,7 @@
 package com.tradeanalysis.strategy.portfolio;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -66,8 +67,14 @@ public class PortfolioController {
     public List<PortfolioReport> run(@PathVariable Long id,
                                      @RequestParam(defaultValue = "30,90,180,360") List<Integer> windows,
                                      @RequestParam(defaultValue = "100000") double capital,
-                                     @RequestParam(defaultValue = "") String symbol) {
-        return svc.run(id, windows, capital, symbol);
+                                     @RequestParam(defaultValue = "") String symbol,
+                                     @Parameter(description = "Max day loss for this report only (rupees, 0 = none); leave out for your account's")
+                                     @RequestParam(required = false) Double maxDayLoss,
+                                     @Parameter(description = "One side at a time for this report only; leave out for your account's setting")
+                                     @RequestParam(required = false) Boolean oneSide,
+                                     @Parameter(description = "One position per side for this report only; leave out for your account's setting")
+                                     @RequestParam(required = false) Boolean onePerSide) {
+        return svc.run(id, windows, capital, symbol, maxDayLoss, oneSide, onePerSide);
     }
 
     @GetMapping("/{id}/reports")

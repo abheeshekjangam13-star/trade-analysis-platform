@@ -150,6 +150,26 @@ public class PortfolioService {
      * the shorter ones only reuse them.
      */
     public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol) {
+        return run(portfolioId, windows, capital, symbol, null, null);
+    }
+
+    public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol, Double maxDayLossOverride) {
+        return run(portfolioId, windows, capital, symbol, maxDayLossOverride, null);
+    }
+
+    public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol, Double maxDayLossOverride,
+                                     Boolean oneSideOverride) {
+        return run(portfolioId, windows, capital, symbol, maxDayLossOverride, oneSideOverride, null);
+    }
+
+    /**
+     * As above at this max day loss instead of the account's (null = the account's, 0 = none), for comparing limits.
+     * oneSideOverride / onePerSideOverride: one side at a time / one position per side for this report only (null = the
+     * account's setting).
+     */
+    public List<PortfolioReport> run(Long portfolioId, List<Integer> windows, double capital, String symbol, Double maxDayLossOverride,
+                                     Boolean oneSideOverride, Boolean onePerSideOverride) {
+        StrategyService.checkMaxDayLoss(maxDayLossOverride);   // before the backtests run
         Portfolio portfolio = get(portfolioId);
         if (windows == null || windows.isEmpty() || windows.stream().anyMatch(w -> w == null || w < 1 || w > 3650))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "windows must be day counts between 1 and 3650");
@@ -161,9 +181,13 @@ public class PortfolioService {
         Map<Long, Map<Integer, BacktestResult>> backtests = backtestAll(portfolio.getStrategyIds(), windows,
                 ownIndex ? null : symbol, capital);
         // The user's max day loss covers all the portfolio's strategies together, as in live trading (DayLossStop).
-        Double maxDayLoss = strategies.currentMaxDayLoss();
+        Double maxDayLoss = strategies.maxDayLossFor(maxDayLossOverride);
         // Two strategies holding the same option from the same minute: one's losing stop closes the other (PairStop).
         Integer pairStopPoints = strategies.currentPairStopPoints();
+        // While one strategy holds a CE (PE) on an index, the others open no PE (CE) on it (OneSide), as live.
+        boolean oneSide = oneSideOverride != null ? oneSideOverride : strategies.currentOneSideAtATime();
+        // While one strategy holds a CE (PE) on an index, the others open no other CE (PE) on it (OneSide), as live.
+        boolean onePerSide = onePerSideOverride != null ? onePerSideOverride : strategies.currentOnePositionPerSide();
         int longest = windows.stream().mapToInt(Integer::intValue).max().orElse(0);
         Map<String, com.tradeanalysis.common.dto.PriceSeries> minutes = new HashMap<>();
         List<PortfolioReport> saved = new ArrayList<>();
@@ -179,7 +203,10 @@ public class PortfolioService {
             }
             // The stored trades carry their real premiums; the max day loss also needs each option's minute prices.
             optionPrices.apply(all);
-            com.tradeanalysis.strategy.estimate.CapitalFit.Fit fit = capitalFit.fit(all, capital);
+            // One side at a time first: an entry refused live never uses capital.
+            com.tradeanalysis.strategy.estimate.OneSide.Result sides = com.tradeanalysis.strategy.estimate.OneSide.apply(
+                    all, t -> strategyOfBacktest.get(t.getBacktestResultId()), oneSide, onePerSide);
+            com.tradeanalysis.strategy.estimate.CapitalFit.Fit fit = capitalFit.fit(sides.kept(), capital);
             if (maxDayLoss != null || (pairStopPoints != null && pairStopPoints > 0)) {
                 List<String> missing = fit.kept().stream().map(NiftyTradeLog::getSymbol).distinct()
                         .filter(sym -> !minutes.containsKey(sym)).toList();
@@ -198,9 +225,11 @@ public class PortfolioService {
             made.setCapitalToFitAll(PortfolioMath.capitalToFitAll(all));   // kept and left out, at the lots asked for
             made.setDayLoss(maxDayLoss, stop.stops().size());
             made.setPairStopPoints(pairStopPoints);
+            made.setOneSide(oneSide, sides.blocked().size());
+            made.setOnePerSide(onePerSide, sides.sameSide().size());
             PortfolioReport report = reports.save(made);
             // The report's own version of the trades; the backtests' trades stay as each backtest made them.
-            PortfolioTrades.store(jdbc, report.getId(), kept, fit.left(), stop.blocked());
+            PortfolioTrades.store(jdbc, report.getId(), kept, fit.left(), stop.blocked(), sides.blocked(), sides.sameSide());
             replaceOlderReports(report);
             saved.add(report);
         }

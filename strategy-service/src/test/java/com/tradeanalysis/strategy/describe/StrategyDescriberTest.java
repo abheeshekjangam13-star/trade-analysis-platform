@@ -28,6 +28,29 @@ class StrategyDescriberTest {
     static final String B = "NIFTY_OPENING_BREAKOUT";
 
     @Test
+    void entryGuards() {
+        roundTrip(B, m("directions", "CE", "gapFilter", "GAP_UP", "gapPct", "0.1", "skipIfGapFilled", "true", "maxSwingPoints", "150",
+                "targetPoints", "100", "lots", "2"));
+        roundTrip(B, m("directions", "CE", "maxSwingPoints", "120.5", "swingMinutes", "20", "entryFrom", "09:30"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "PE", "skipIfGapFilled", "true", "maxSwingPoints", "150",
+                "swingMinutes", "15", "targetPoints", "60", "entryFrom", "09:30"));
+        roundTrip(B, m("referenceMode", "CPR", "directions", "BOTH", "maxCprWidthPct", "0.2", "maxSwingPoints", "100", "targetPoints", "100"));
+    }
+
+    @Test
+    void threeMinuteEntries() {
+        roundTrip(B, m("referenceMode", "CPR", "directions", "BOTH", "maxCprWidthPct", "0.2", "targetPoints", "100", "entryCandleMinutes", "3"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "CE", "targetPoints", "60", "maxStopPoints", "100", "entryCandleMinutes", "3"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "narrowRangeDays", "7", "targetPoints", "80", "entryCandleMinutes", "3"));
+        roundTrip(B, m("directions", "PE", "initialStop", "OPPOSITE", "referenceMinutes", "15", "targetR", "2", "maxRangePoints", "120",
+                "prevCandleConfirms", "true", "trailAfterPoints", "100", "trailMinutes", "10", "entryCandleMinutes", "3"));
+        roundTrip(B, m("gapPct", "0.1", "gapFilter", "GAP_UP", "directions", "CE", "initialStop", "MIDPOINT", "targetPoints", "100",
+                "trailAfterPoints", "20", "trailMinutes", "10", "breakevenOnTrail", "true", "entryCandleMinutes", "3"));
+        assertThat(StrategyDescriber.describe(B, m("referenceMode", "CPR", "directions", "CE", "entryCandleMinutes", "3")))
+                .contains("CE only, on a 3-minute close above R1").doesNotContain("5-minute");
+    }
+
+    @Test
     void openingRangeStrategies() {
         roundTrip(B, m("gapPct", "0.1", "initialStop", "OPPOSITE", "maxStopPoints", "100", "entryUntil", "14:00", "underlying", "NIFTY",
                 "gapFilter", "NOT_GAP_DOWN", "referenceMinutes", "5", "maxTradesPerDay", "1", "breakevenLockPoints", "10", "skipDays", "MON",
@@ -99,6 +122,15 @@ class StrategyDescriberTest {
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "CE", "gapFillTarget", "1"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "PE", "referenceMinutes", "15", "legMinPoints", "80",
+                "pullbackMin", "0.382", "pullbackMax", "0.618", "pullbackCancel", "0.786", "stopBufferPoints", "5",
+                "pullbackTarget", "LEG_LOW", "maxStopPoints", "50", "entryUntil", "14:00", "lots", "1"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "BOTH", "pullbackTarget", "EXTENSION", "trailAfterPoints", "40",
+                "breakevenOnTrail", "true", "skipMonthEndExpiry", "true"));
+        roundTrip(B, m("referenceMode", "PULLBACK", "directions", "CE", "pullbackMin", "0.5", "targetR", "2", "vixMax", "20"));
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "15", "initialStop", "OPPOSITE", "prevRangeSweep", "true", "targetR", "2",
+                "maxStopPoints", "60", "entryUntil", "11:00", "maxTradesPerDay", "1"));
+        roundTrip(B, m("directions", "BOTH", "prevRangeSweep", "true"));
     }
 
     @Test

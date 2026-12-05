@@ -35,6 +35,13 @@ public final class TrailingStopLoss {
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     public static final Duration ENTRY_CANDLE = Duration.ofMinutes(5);
     public static final Duration TRAIL_CANDLE = Duration.ofMinutes(1);
+    /** Block length used for trailMinutes 0 ("no candle trail"): never completes inside a session, so only the breakeven move applies. */
+    public static final int NO_CANDLE_TRAIL_MINUTES = 1000;
+
+    /** The block length for a trailMinutes setting: 0 (no candle trail) becomes {@link #NO_CANDLE_TRAIL_MINUTES}. */
+    public static int blockMinutes(int trailMinutes) {
+        return trailMinutes > 0 ? trailMinutes : NO_CANDLE_TRAIL_MINUTES;
+    }
 
     public enum Direction { BULLISH, BEARISH }
 

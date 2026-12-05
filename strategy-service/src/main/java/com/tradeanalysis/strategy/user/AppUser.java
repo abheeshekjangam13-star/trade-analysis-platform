@@ -83,6 +83,14 @@ public class AppUser {
      */
     private Integer pairStopPoints;
 
+    // One side at a time: while one strategy holds a CE (PE) on an index, the others open no PE (CE) on it (same mode)
+    @Column(name = "one_side_at_a_time", nullable = false)
+    private boolean oneSideAtATime;
+
+    // One position per side: while one strategy holds a CE (PE) on an index, the others open no other CE (PE) on it (same mode)
+    @Column(name = "one_position_per_side", nullable = false)
+    private boolean onePositionPerSide;
+
     // May trade live while an admin restricts live trading to picked users (trading_control.live_restricted)
     @Column(nullable = false)
     private boolean liveAccess;
@@ -131,6 +139,10 @@ public class AppUser {
     public Double getMaxDayLoss()           { return maxDayLoss; }
     public Integer getPairStopPoints()      { return pairStopPoints; }
     public void setPairStopPoints(Integer points) { this.pairStopPoints = points; }
+    public boolean isOneSideAtATime()       { return oneSideAtATime; }
+    public void setOneSideAtATime(boolean on) { this.oneSideAtATime = on; }
+    public boolean isOnePositionPerSide()   { return onePositionPerSide; }
+    public void setOnePositionPerSide(boolean on) { this.onePositionPerSide = on; }
     public boolean isLiveAccess()           { return liveAccess; }
     public void setLiveAccess(boolean on)   { this.liveAccess = on; }
     public String getEgressGroup()          { return egressGroup; }

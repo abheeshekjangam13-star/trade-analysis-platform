@@ -391,4 +391,41 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Nifty CPR breakout, both CE and PE, CPR wider than 0.15%. Target 80 points. 4 lots.").parameters())
                 .doesNotContainKey("maxRangePoints");
     }
+
+    @Test
+    void entryGuardsFromEverydayWording() {
+        for (String d : List.of(
+                "Nifty opening range breakout, CE only on gap-up days above 0.1%. Skip the breakout once the gap has filled. Target 100 points.",
+                "Nifty opening range breakout, CE only on gap-up days above 0.1%, no trades if the gap gets filled. Target 100 points.")) {
+            var r = parse(d);
+            assertThat(r.parameters()).as(d).containsEntry("skipIfGapFilled", "true").containsEntry("targetPoints", "100")
+                    .doesNotContainEntry("referenceMode", "GAP_FILL");
+        }
+        for (String d : List.of(
+                "Nifty opening range breakout, CE only. Skip breakouts after a swing of 150 points against them within 20 minutes. Target 100 points.",
+                "Nifty opening range breakout, CE only, avoid entries right after a V-reversal of 150 points in the last 20 minutes. Target 100 points.")) {
+            var r = parse(d);
+            assertThat(r.parameters()).as(d).containsEntry("maxSwingPoints", "150").containsEntry("swingMinutes", "20")
+                    .containsEntry("targetPoints", "100");
+        }
+        var noMinutes = parse("Nifty opening range breakout, CE only. Skip breakouts after a swing of 150 points against them.");
+        assertThat(noMinutes.parameters()).containsEntry("maxSwingPoints", "150").doesNotContainKey("swingMinutes");
+        // The gap-fill strategy itself is still read as before.
+        assertThat(parse("Nifty gap fill, CE only, gap-down days above 0.3%. Target the full gap fill.").parameters())
+                .containsEntry("referenceMode", "GAP_FILL").doesNotContainKey("skipIfGapFilled");
+    }
+
+    @Test
+    void threeMinuteEntriesFromEverydayWording() {
+        for (String d : List.of(
+                "Nifty opening range breakout, CE only. Entries on 3-minute closes. Target 60 points.",
+                "Nifty opening range breakout, CE only, enter on a 3-min candle close. Target 60 points.",
+                "Nifty previous-day breakout, CE only, on a 3-minute close above yesterday's high. Target 60 points.")) {
+            assertThat(parse(d).parameters()).as(d).containsEntry("entryCandleMinutes", "3").containsEntry("targetPoints", "60")
+                    .doesNotContainKey("referenceMinutes");
+        }
+        // A 15-minute range is still the reference range, and a 5-minute close sets nothing.
+        var range = parse("Nifty 15-minute opening range breakout, PE only, on a 5-minute close below the range. Target 60 points.");
+        assertThat(range.parameters()).containsEntry("referenceMinutes", "15").doesNotContainKey("entryCandleMinutes");
+    }
 }
