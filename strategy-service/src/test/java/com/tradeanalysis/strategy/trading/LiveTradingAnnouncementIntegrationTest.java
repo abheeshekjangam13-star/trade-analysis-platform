@@ -124,4 +124,19 @@ class LiveTradingAnnouncementIntegrationTest {
                 "Upgrade now: https://sysgrow.in/account");
         assertThat(e.getBody()).doesNotContain("staging.sysgrowapp.com");
     }
+
+    @Test @Order(4)
+    void theWeveMovedEmailGoesToEveryPickedUserWithTheNewAddress() throws Exception {
+        JsonNode r = call(post("/api/trading/live-announcement").content("{\"userIds\":[" + id("nagu") + "," + id("prem")
+                + "],\"template\":\"SITE_MOVED\"}"), "admin", 200);
+        assertThat(r.get("sent")).extracting(JsonNode::asText).containsExactly("nagu", "prem");
+
+        EmailNotification e = emails.findByUserIdOrderByCreatedAtDesc(id("prem"), PageRequest.of(0, 50)).stream()
+                .filter(x -> x.getKind() == EmailNotification.Kind.SITE_MOVED).findFirst().orElseThrow();
+        assertThat(e.getSubject()).isEqualTo("SysGrow has moved: please use our new address from today");
+        assertThat(e.getBody()).contains("we're retiring our old site, https://sysgrow.in",
+                "Our new address: https://staging.sysgrowapp.com", "Your account, plan, strategies, backtests, trades and settings are all there",
+                "The old site is retired from today", "Email us at support@sysgrowapp.com and we'll help you as a priority",
+                "SysGrow is growing rapidly: our community has now reached about 2,000 traders", "Open SysGrow: https://staging.sysgrowapp.com");
+    }
 }

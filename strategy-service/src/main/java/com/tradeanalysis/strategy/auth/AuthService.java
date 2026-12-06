@@ -45,6 +45,21 @@ public class AuthService {
     private final com.tradeanalysis.strategy.compliance.TwoFactor twoFactor;
     private final com.tradeanalysis.strategy.compliance.PanRegistry pans;
     private final com.tradeanalysis.strategy.user.PlanSales planSales;
+    private boolean signupsOpen = true;
+
+    /** auth.signups-open (SIGNUPS_OPEN): false closes new sign-ups here and sends people to the new address. */
+    @org.springframework.beans.factory.annotation.Value("${auth.signups-open:true}")
+    void setSignupsOpen(boolean open) { this.signupsOpen = open; }
+
+    public boolean signupsOpen() { return signupsOpen; }
+
+    /** Why a sign-up is refused while sign-ups are closed here. */
+    public static final String SIGNUPS_CLOSED = "New sign-ups have moved to " + com.tradeanalysis.strategy.notify.EmailService.NEW_APP_URL
+            + ": please sign up there.";
+
+    private void requireSignupsOpen() {
+        if (!signupsOpen) throw new ResponseStatusException(HttpStatus.FORBIDDEN, SIGNUPS_CLOSED);
+    }
 
     public AuthService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, TokenService tokens,
                        LoginAttempts attempts, com.tradeanalysis.strategy.user.UserService userService,
@@ -142,6 +157,7 @@ public class AuthService {
      */
     public SignupResponse signup(String username, String password, String email,
             String phone, String fullName, com.tradeanalysis.strategy.user.Plan plan, boolean acceptTerms, String pan) {
+        requireSignupsOpen();
         if (!acceptTerms)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please accept the Terms and Conditions to sign up");
         checkPassword(password);
@@ -191,6 +207,7 @@ public class AuthService {
      * payment, or with {@code plan} FREE sends the sign-up to the admin as FREE instead.
      */
     public SignupResponse signupPayment(String username, String password, com.tradeanalysis.strategy.user.Plan plan) {
+        requireSignupsOpen();
         AppUser user = checkCredentials(username, password);
         if (!user.awaitingSignupPayment() || !userService.payAtSignup(user.getRequestedPlan()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, user.getStatus() == AppUser.Status.PENDING
