@@ -102,6 +102,7 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-support@sysgrowapp.com}
+      SIGNUPS_OPEN: ${SIGNUPS_OPEN:-true}                     # false = no new sign-ups on this server
       PLANS_UPGRADABLE: ${PLANS_UPGRADABLE:-}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}

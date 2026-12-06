@@ -27,8 +27,11 @@ public class AuthController {
     public AuthController(AuthService auth, com.tradeanalysis.strategy.user.PlanSales planSales) { this.auth = auth; this.planSales = planSales; }
 
     @GetMapping("/api/auth/status")
-    @Operation(summary = "Whether the first admin still has to be set up")
-    public Map<String, Object> status() { return Map.of("setupRequired", auth.setupRequired()); }
+    @Operation(summary = "Whether the first admin still has to be set up, and whether new sign-ups are open here")
+    public Map<String, Object> status() {
+        return auth.signupsOpen() ? Map.of("setupRequired", auth.setupRequired(), "signupsOpen", true)
+                : Map.of("setupRequired", auth.setupRequired(), "signupsOpen", false, "signupsClosedMessage", AuthService.SIGNUPS_CLOSED);
+    }
 
     @PostMapping("/api/auth/setup")
     @Operation(summary = "One time: create the first admin (or give an existing user ADMIN and a password)")

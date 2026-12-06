@@ -137,6 +137,15 @@ public class EmailService {
         queue(u, EmailNotification.Kind.PREMIUM_UPGRADE_OPEN, UserEmails.premiumUpgradeOpen(u, note));
     }
 
+    /** The new address users are sent to (announcements, and the closed sign-up page on the old site). */
+    public static final String NEW_APP_URL = UserEmails.NEW_APP_URL;
+
+    /** ADMIN announcement: the old site is retired; use the new address (all data is there); support for login trouble. */
+    @Transactional
+    public void siteMoved(AppUser u, String note) {
+        queue(u, EmailNotification.Kind.SITE_MOVED, UserEmails.siteMoved(u, note));
+    }
+
     /** A trading IP group's proxy went down: every active admin hears which users can't enter live trades. */
     @Transactional
     public void egressDown(String group, String publicIp, String error, java.util.List<String> affected) {

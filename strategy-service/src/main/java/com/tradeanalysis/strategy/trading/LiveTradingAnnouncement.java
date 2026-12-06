@@ -19,8 +19,11 @@ public class LiveTradingAnnouncement {
 
     public record Result(List<String> sent, List<String> skipped) {}
 
-    /** LIVE_TRADING: live trading is open (setup steps, new address). UPGRADE: upgrade to Premium on sysgrow.in first. */
-    public enum Template { LIVE_TRADING, UPGRADE }
+    /**
+     * LIVE_TRADING: live trading is open (setup steps, new address). UPGRADE: upgrade to Premium on sysgrow.in first.
+     * SITE_MOVED: the old site is retired, use the new address.
+     */
+    public enum Template { LIVE_TRADING, UPGRADE, SITE_MOVED }
 
     private final AppUserRepository users;
     private final EmailService emails;
@@ -39,7 +42,7 @@ public class LiveTradingAnnouncement {
     @Transactional
     public Result send(Collection<Long> userIds, String note, Template template) {
         Template tpl = template == null ? Template.LIVE_TRADING : template;
-        trading.requireAdmin("send the live trading email");
+        trading.requireAdmin("send announcement emails");
         if (userIds == null || userIds.isEmpty()) throw new TradingException("Pick at least one user");
         String n = note == null || note.isBlank() ? null : note.trim();
         if (n != null && n.length() > 1000) throw new TradingException("Keep the note under 1000 characters");
@@ -49,7 +52,9 @@ public class LiveTradingAnnouncement {
             if (u == null) { skipped.add("#" + id + ": no such user"); continue; }
             if (u.getStatus() != AppUser.Status.ACTIVE) { skipped.add(u.getUsername() + ": not active (" + u.getStatus() + ")"); continue; }
             if (u.getEmail() == null || u.getEmail().isBlank()) { skipped.add(u.getUsername() + ": no email address"); continue; }
-            if (tpl == Template.UPGRADE) {
+            if (tpl == Template.SITE_MOVED) {
+                emails.siteMoved(u, n);
+            } else if (tpl == Template.UPGRADE) {
                 var plan = u.effectivePlan(java.time.Instant.now());
                 if (plan.liveTrading()) { skipped.add(u.getUsername() + ": already on " + plan + " (send the live trading email)"); continue; }
                 emails.premiumUpgradeOpen(u, n);
@@ -59,7 +64,8 @@ public class LiveTradingAnnouncement {
             sent.add(u.getUsername());
         }
         if (!sent.isEmpty())
-            audit.record(tpl == Template.UPGRADE ? "PREMIUM_UPGRADE_EMAIL" : "LIVE_TRADING_EMAIL", "sent to " + String.join(", ", sent));
+            audit.record(switch (tpl) { case UPGRADE -> "PREMIUM_UPGRADE_EMAIL"; case SITE_MOVED -> "SITE_MOVED_EMAIL"; default -> "LIVE_TRADING_EMAIL"; },
+                    "sent to " + (sent.size() > 50 ? sent.size() + " users" : String.join(", ", sent)));
         return new Result(sent, skipped);
     }
 

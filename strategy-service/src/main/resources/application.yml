@@ -119,6 +119,7 @@ auth:
   token-hours: 8
   trust-user-header: false     # true = accept a bare X-User header (development only)
   auto-register-users: false
+  signups-open: ${SIGNUPS_OPEN:true}   # false = new sign-ups closed here (the sign-up page points to the new address)
 
 # Account emails (sign-up received, approved/rejected with remarks, payment received).
 notifications:

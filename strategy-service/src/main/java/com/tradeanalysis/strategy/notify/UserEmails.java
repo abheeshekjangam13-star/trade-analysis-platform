@@ -380,6 +380,35 @@ final class UserEmails {
                 .build();
     }
 
+    /** How many traders the "we've moved" email says the community has reached (the admin's figure, rounded). */
+    static final String FAMILY_SIZE = "2,000";
+
+    /**
+     * ADMIN announcement to existing users: the old site (sysgrow.in) is retired; use the new address, where all their
+     * data already is; email support for any login or sign-up trouble.
+     */
+    static Message siteMoved(AppUser u, String note) {
+        return EmailTemplate.subject("SysGrow has moved: please use our new address from today")
+                .headline("We've moved to a new address")
+                .tone(Tone.INFO)
+                .greeting(name(u))
+                .para("As we told you earlier, we're retiring our old site, " + OLD_APP_URL + ". SysGrow now lives at our new"
+                        + " address, " + NEW_APP_URL + ".")
+                .box("Our new address: " + NEW_APP_URL, "Log in there with your usual username and password. Your account,"
+                        + " plan, strategies, backtests, trades and settings are all there.", Tone.SUCCESS)
+                .box("The old site is retired from today", "From today, please don't use " + OLD_APP_URL + ": it is retired and"
+                        + " will stop accepting logins. Please use " + NEW_APP_URL + " from now on, and bookmark it.", Tone.WARNING)
+                .para("Trouble logging in or signing up? Email us at " + SUPPORT_EMAIL + " and we'll help you as a priority.")
+                .para("SysGrow is growing rapidly: our community has now reached about " + FAMILY_SIZE + " traders, and we owe"
+                        + " that to your trust and support. Thank you for being part of SysGrow. We look forward to serving you on"
+                        + " our new address.")
+                .box("A note from the SysGrow team", note, Tone.INFO)
+                .action("Open SysGrow", NEW_APP_URL)
+                .footnote("Options trading carries a high risk of loss, and past or backtested results don't guarantee future"
+                        + " returns. SysGrow does not give investment advice.")
+                .build();
+    }
+
     static Message egressDown(AppUser admin, String group, String publicIp, String error, java.util.List<String> affected, String appUrl) {
         return EmailTemplate.subject("Trading IP " + group + " is down: no new live entries for its users")
                 .headline("Trading IP " + group + " is unreachable")
