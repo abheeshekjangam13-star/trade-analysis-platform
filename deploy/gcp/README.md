@@ -31,9 +31,9 @@ SysGrow production values used throughout this guide:
 |---|---|
 | Google account (GCP owner, certificates, email sender) | `admin@sysgrowapp.com` (Google Workspace) |
 | GCP project | `project-757bc2c7-9827-4b72-adb` (moved into the `sysgrowapp.com` organization) |
-| App address (`DOMAIN`) | `app.sysgrowapp.com` |
-| Kite redirect URL (production Kite app) | `https://app.sysgrowapp.com/kite/callback` |
-| Razorpay webhook | `https://app.sysgrowapp.com/api/payments/webhook` |
+| App address (`DOMAIN`) | `sysgrowapp.com` |
+| Kite redirect URL (production Kite app) | `https://sysgrowapp.com/kite/callback` |
+| Razorpay webhook | `https://sysgrowapp.com/api/payments/webhook` |
 
 1. **Commit and push both repositories** – the VM deploys what is on GitHub (`main`).
 2. Have the DNS settings for `sysgrowapp.com` at hand (you'll add one `A` record for `app`).
@@ -68,10 +68,10 @@ The Workspace MX records and the bare `sysgrowapp.com` are untouched. Check it b
 only get the HTTPS certificate once it resolves):
 
 ```bash
-dig +short app.sysgrowapp.com     # must print the static IP
+dig +short sysgrowapp.com     # must print the static IP
 ```
 
-Caddy also tries `www.app.sysgrowapp.com` (the `www.` redirect in the `Caddyfile`); with no DNS record for it, that
+Caddy also tries `www.sysgrowapp.com` (the `www.` redirect in the `Caddyfile`); with no DNS record for it, that
 only logs certificate retries and does not affect the site.
 
 ## 3. Set up the VM
@@ -115,7 +115,7 @@ nano .env                 # DOMAIN, ACME_EMAIL, DB_HOST, DB_PASSWORD, the two ke
 SysGrow values in `.env` (email settings: section 8):
 
 ```bash
-DOMAIN=app.sysgrowapp.com
+DOMAIN=sysgrowapp.com
 ACME_EMAIL=admin@sysgrowapp.com
 KITE_API_KEY=        # the production Kite app's key (section 7), not the one you use locally
 KITE_API_SECRET=
@@ -135,7 +135,7 @@ creates the admin account on the login page).
 bash /opt/trade/trade-analysis-platform/deploy/gcp/03-deploy.sh
 ```
 
-The first build takes ~10–15 minutes (Maven + npm). It prints `Up: https://app.sysgrowapp.com` when ready.
+The first build takes ~10–15 minutes (Maven + npm). It prints `Up: https://sysgrowapp.com` when ready.
 Caddy gets the HTTPS certificate automatically once the DNS record points at the VM.
 
 **Updates later:** push to GitHub, then run the same `03-deploy.sh` again.
@@ -145,9 +145,9 @@ Caddy gets the HTTPS certificate automatically once the DNS record points at the
 - **Kite apps (one per environment):** a Kite Connect app has one redirect URL, and Kite sends the login back to
   whatever is saved on the app (the app itself sends no redirect URL; the UI shows `<its own address>/kite/callback`).
   So keep your local app on `http://localhost:5173/kite/callback`, and create a **separate production app** in the
-  Kite developer console with the redirect URL **`https://app.sysgrowapp.com/kite/callback`**; its key and secret
+  Kite developer console with the redirect URL **`https://sysgrowapp.com/kite/callback`**; its key and secret
   go in the VM's `.env` (`KITE_API_KEY`, `KITE_API_SECRET`). Users who connect their own Kite app (My Kite account)
-  need `https://app.sysgrowapp.com/kite/callback` on it too (or a separate app for production).
+  need `https://sysgrowapp.com/kite/callback` on it too (or a separate app for production).
 - **Log in to Kite** from Market data (admin) each trading day, as before.
   When market data uses a user's own Kite app (the same app and Kite user, as Usha's), one login serves both: the
   user's login on My account also feeds market data, and an admin's Market Data login is saved to that user's account.
@@ -217,7 +217,7 @@ For good delivery (not spam), add to `sysgrowapp.com`'s DNS:
 2. **Test mode first:** Dashboard → Account & Settings → API Keys → *Generate test key*. Put the key id
    (`rzp_test_…`) and secret in `.env` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
 3. **Webhook:** Dashboard → Account & Settings → Webhooks → *Add new webhook*.
-   - URL: `https://app.sysgrowapp.com/api/payments/webhook`
+   - URL: `https://sysgrowapp.com/api/payments/webhook`
    - Secret: any long random string (`openssl rand -hex 24`); put the same value in `RAZORPAY_WEBHOOK_SECRET`.
    - Active events: `payment.captured`, `payment.failed`, `order.paid`.
 
@@ -251,10 +251,10 @@ with Zerodha**, so Kite refuses any live order from it, whatever the app's switc
 |---|---|---|
 | VM | `trade-staging` (e2-medium) | `trade-app` (e2-standard-2) |
 | Static IP | `34.93.182.13` (never whitelisted) | `34.14.193.35` (whitelisted with Zerodha) |
-| Address | `https://staging.sysgrowapp.com` | the production domain |
+| Address | `https://sysgrowapp.com` (was `staging.sysgrowapp.com`, still redirected: `OLD_DOMAINS`) | the production domain |
 | Database | `trade_analysis_staging`, user `trade_staging` (same Cloud SQL instance) | `trade_analysis`, user `trade` |
 | Branch (both repos) | `staging` | `main` |
-| Kite app | a separate one, redirect `https://staging.sysgrowapp.com/kite/callback` | the production app |
+| Kite app | a separate one, redirect `https://sysgrowapp.com/kite/callback` | the production app |
 | Email / Razorpay | email off (only logged); Razorpay test keys only | live |
 
 The staging database user owns only its own database and is not in `cloudsqlsuperuser`; the production database
@@ -270,7 +270,8 @@ MACHINE_TYPE=e2-medium bash 01-create-gcp-resources.sh
 
 then `02-setup-vm.sh` on the VM, its own read-only deploy key for `trade-analysis-ui` (as in section 3), both repos
 checked out on `staging` (`git checkout -B staging origin/staging`), and a `.env` like production's but with the
-values in the table above. DNS: **`A` `staging` → `34.93.182.13`** at `sysgrowapp.com`'s DNS provider.
+values in the table above. DNS: **`A` `@` and `A` `www` → `34.93.182.13`** and **`A` `staging` → `34.93.182.13`** (kept, so old links redirect) at
+`sysgrowapp.com`'s DNS provider.
 
 **Workflow:** push to `staging` in either repo, deploy staging, test (paper trades), then merge `staging` into
 `main` and deploy production:
@@ -327,3 +328,20 @@ Account page shows them which IP to register.
 phone alert and an email naming them. Exits keep retrying through the same proxy; if it stays down, close those
 positions in Kite and check the proxy VM (`gcloud compute ssh egress-b --zone asia-south1-a --tunnel-through-iap`,
 `sudo systemctl status tinyproxy`, `sudo journalctl -u tinyproxy`).
+
+## Moving a server to a new address
+
+The address is the `DOMAIN` line of the VM's `.env`; the app takes every link it builds from it. To move (done for
+`staging.sysgrowapp.com` → `sysgrowapp.com`, after deleting Squarespace's default records for `@` and `www`), with the market closed:
+
+1. DNS: an `A` record for the new name → the VM's static IP (the IP, and so the Zerodha whitelist, does not change).
+   Wait until `dig +short <new name>` prints it. Keep the old name's record.
+2. `.env`: `DOMAIN=<new name>` and `OLD_DOMAINS=<old name>`; deploy. Caddy gets a certificate for the new name and sends
+   every old link, path and query included, to it (broker login callbacks too).
+3. Razorpay → Webhooks: the URL becomes `https://<new name>/api/payments/webhook` (same secret); update the website in
+   the business settings. Kite developer console: add `https://<new name>/kite/callback` to the platform Kite app.
+4. Check: `/api/auth/status` on the new name, a login, a Kite connection, a test payment page.
+
+Users log in once more on the new address (logins are kept per address) and reinstall the Android app from it. Users'
+own Kite / Angel One apps keep working through the redirect; ask them to change the Redirect URL to the new address
+(their account page shows it).
