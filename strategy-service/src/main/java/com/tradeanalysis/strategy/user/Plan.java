@@ -5,6 +5,7 @@ import java.util.List;
 /**
  * Subscription plans. Users pay online with Razorpay (PaymentService), or an admin confirms payment and sets the plan.
  * {@code pricePerMonth} is what is charged (after the discount); {@code listPricePerMonth} is the price before it.
+ * The prices here are defaults: an admin's prices (table plan_price, see {@link PlanPricing}) replace them at once.
  */
 public enum Plan {
     FREE(0, 0, 0, "VIEWER", 2, 90, false, false, false, 4, 0, 0, List.of(
@@ -12,25 +13,25 @@ public enum Plan {
             "Create up to 2 strategies",
             "Backtest up to the last 3 months",
             "Delete up to 4 strategies or portfolios")),
-    GOLD(1499, 2142, 30, "TRADER", 6, 365, true, false, true, -1, 0, 0, List.of(
+    GOLD(1999, 1999, 0, "TRADER", 6, 365, true, false, true, -1, 0, 0, List.of(
             "Everything in Free",
             "Up to 6 strategies, plus portfolios",
             "Edit strategies; delete as many as you like",
             "Backtest up to the last 1 year",
             "Paper trading (simulated orders)",
             "Optional: connect your own Kite or Angel One account to see positions and margins (Kite needs a Kite Connect app from Zerodha)")),
-    PREMIUM(2499, 4998, 50, "PREMIUM", 12, 730, true, true, true, -1, 8, 2, List.of(
+    PREMIUM(2999, 2999, 0, "PREMIUM", 12, 730, true, true, true, -1, 8, 2, List.of(
             "Everything in Gold",
             "Create up to 12 strategies",
             "Backtest up to the last 2 years",
             "Paper and live trading on your own Kite account",
             "Up to 8 strategies trading live, up to 2 lots per order",
             "30 live orders included each month; add credits for more (₹10 per order)")),
-    PREMIUM_PLUS(4499, 8998, 50, "PREMIUM", 20, 730, true, true, true, -1, 12, 4, List.of(
+    PREMIUM_PLUS(4999, 4999, 0, "PREMIUM", 20, 730, true, true, true, -1, 12, 4, List.of(
             "Everything in Premium",
             "Create up to 20 strategies",
             "Up to 12 strategies trading live, up to 4 lots per order")),
-    PREMIUM_PRO(7999, 15998, 50, "PREMIUM", 50, 730, true, true, true, -1, 20, 8, List.of(
+    PREMIUM_PRO(8499, 8499, 0, "PREMIUM", 50, 730, true, true, true, -1, 20, 8, List.of(
             "Everything in Premium Plus",
             "Create up to 50 strategies",
             "Up to 20 strategies trading live, up to 8 lots per order"));
@@ -62,11 +63,25 @@ public enum Plan {
     /** {@link #maxDeletes()} for plans without a delete limit. */
     public static final int UNLIMITED = -1;
 
+    /** Prices an admin set ({@link PlanPricing}): [price, list price] per plan, replacing the defaults above. */
+    private static final java.util.Map<Plan, int[]> ADMIN_PRICES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Sets the plan's price and list price (the price before a discount; equal to the price for no discount). */
+    static void setPrice(Plan p, int price, int listPrice) { ADMIN_PRICES.put(p, new int[]{price, Math.max(price, listPrice)}); }
+
+    /** Back to the defaults in this file (tests). */
+    static void clearPrices() { ADMIN_PRICES.clear(); }
+
     /** What the user pays per month (after the discount). */
-    public int pricePerMonth()     { return pricePerMonth; }
+    public int pricePerMonth()     { int[] a = ADMIN_PRICES.get(this); return a != null ? a[0] : pricePerMonth; }
     /** The price before the discount. */
-    public int listPricePerMonth() { return listPricePerMonth; }
-    public int discountPercent()   { return discountPercent; }
+    public int listPricePerMonth() { int[] a = ADMIN_PRICES.get(this); return a != null ? a[1] : listPricePerMonth; }
+    /** The discount from the list price, in whole percent (0 when the price is the list price). */
+    public int discountPercent() {
+        int[] a = ADMIN_PRICES.get(this);
+        if (a == null) return discountPercent;
+        return a[1] > a[0] ? (int) Math.round((a[1] - a[0]) * 100.0 / a[1]) : 0;
+    }
     /** The role that shows this plan in the user list. */
     public String role()           { return role; }
     /** How many strategies a user on this plan may own (clones count; shared master strategies don't). */
@@ -105,7 +120,7 @@ public enum Plan {
     public Info info() { return info(true); }
     public Info info(boolean available) { return info(available, available); }
     public Info info(boolean available, boolean upgradable) {
-        return new Info(this, label(), pricePerMonth, listPricePerMonth, discountPercent, maxStrategies, maxBacktestDays,
+        return new Info(this, label(), pricePerMonth(), listPricePerMonth(), discountPercent(), maxStrategies, maxBacktestDays,
                 paperTrading, liveTrading, editStrategies, maxDeletes, maxLiveStrategies, maxLiveLots, includedLiveOrders(), features,
                 available, upgradable);
     }

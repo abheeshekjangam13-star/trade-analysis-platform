@@ -83,7 +83,7 @@ class LiveTradingAnnouncementIntegrationTest {
         EmailNotification nagu = announcementFor("nagu");
         assertThat(nagu.getSubject()).isEqualTo("Live trading is now open for your SysGrow account");
         assertThat(nagu.getBody()).contains("we're sorry for keeping live trading on hold for so long",
-                "Your current plan, GOLD, doesn't include live trading", "upgrade to PREMIUM (₹2499/month) or higher on our current site, https://sysgrow.in",
+                "Your current plan, GOLD, doesn't include live trading", "upgrade to PREMIUM (₹2999/month) or higher on our current site, https://sysgrow.in",
                 "log in at https://sysgrow.in, open My account → Subscription, choose PREMIUM or higher and pay",
                 "Your upgraded plan becomes available at our new address, https://staging.sysgrowapp.com, within 1–2 hours",
                 "please use it only to upgrade your plan",
@@ -117,7 +117,7 @@ class LiveTradingAnnouncementIntegrationTest {
                 .filter(x -> x.getKind() == EmailNotification.Kind.PREMIUM_UPGRADE_OPEN).findFirst().orElseThrow();
         assertThat(e.getSubject()).isEqualTo("Premium is open: upgrade now to start live trading");
         assertThat(e.getBody()).contains("we're sorry for keeping live trading on hold for so long",
-                "Your current plan: GOLD", "Live trading comes with PREMIUM (₹2499/month)", "PREMIUM_PLUS (₹4499/month)",
+                "Your current plan: GOLD", "Live trading comes with PREMIUM (₹2999/month)", "PREMIUM_PLUS (₹4999/month)",
                 "Log in at https://sysgrow.in", "Open My account → Subscription, choose PREMIUM, PREMIUM_PLUS or PREMIUM_PRO, and pay",
                 "Within 1–2 hours of your payment, we'll email you the new SysGrow address for live trading",
                 "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at support@sysgrowapp.com",

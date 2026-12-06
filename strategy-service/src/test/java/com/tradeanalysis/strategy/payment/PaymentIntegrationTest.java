@@ -97,7 +97,7 @@ class PaymentIntegrationTest {
     void goldSignupPaysFirstAndReachesTheAdminOnlyAfterPaying() throws Exception {
         JsonNode r = signup("meena", "9000000001", "GOLD");
         String orderId = r.get("checkout").get("orderId").asText();
-        assertThat(r.get("checkout").get("amountPaise").asLong()).isEqualTo(149900);
+        assertThat(r.get("checkout").get("amountPaise").asLong()).isEqualTo(199900);
         assertThat(pendingForAdmin("meena")).isFalse();                         // not paid: the admin doesn't see it
         assertThat(emails.findByUserIdOrderByCreatedAtDesc(id("meena"), PageRequest.of(0, 10))).isEmpty();
 
@@ -139,10 +139,10 @@ class PaymentIntegrationTest {
         assertThat(call(get("/api/payments/config"), "ravi", 200).get("keyId").asText()).isEqualTo("rzp_test_key");
 
         JsonNode order = call(post("/api/payments/orders").content("{\"plan\":\"GOLD\"}"), "ravi", 201);
-        assertThat(order.get("amountPaise").asLong()).isEqualTo(149900);
+        assertThat(order.get("amountPaise").asLong()).isEqualTo(199900);
         assertThat(order.get("keyId").asText()).isEqualTo("rzp_test_key");
         assertThat(order.get("email").asText()).isEqualTo("ravi@example.com");
-        verify(razorpay).createOrder(eq(149900L), eq("INR"), startsWith("u" + id("ravi") + "-GOLD-"), anyMap());
+        verify(razorpay).createOrder(eq(199900L), eq("INR"), startsWith("u" + id("ravi") + "-GOLD-"), anyMap());
         String orderId = order.get("orderId").asText();
 
         call(post("/api/payments/verify").content(verifyBody(orderId, "pay_1", "forged")), "ravi", 400);
@@ -165,7 +165,7 @@ class PaymentIntegrationTest {
         assertThat(emails.findByUserIdOrderByCreatedAtDesc(id("ravi"), PageRequest.of(0, 10)))
                 .anySatisfy(e -> {
                     assertThat(e.getKind()).isEqualTo(EmailNotification.Kind.PAYMENT_RECEIVED);
-                    assertThat(e.getBody()).contains("₹1499.00", "pay_1");
+                    assertThat(e.getBody()).contains("₹1999.00", "pay_1");
                 });
     }
 
@@ -184,7 +184,7 @@ class PaymentIntegrationTest {
     void webhookRenewsFromTheCurrentExpiryWithoutALogin() throws Exception {
         Instant before = expiry("ravi");
         String orderId = call(post("/api/payments/orders").content("{\"plan\":\"GOLD\"}"), "ravi", 201).get("orderId").asText();
-        String body = webhook("payment.captured", orderId, "pay_2", 149900);
+        String body = webhook("payment.captured", orderId, "pay_2", 199900);
 
         mvc.perform(post("/api/payments/webhook").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Razorpay-Signature", "bad")).andExpect(status().isBadRequest());
@@ -224,7 +224,7 @@ class PaymentIntegrationTest {
     void aFailedPaymentIsEmailedOnce() throws Exception {
         String orderId = call(post("/api/payments/orders").content("{\"plan\":\"PREMIUM\"}"), "ravi", 201).get("orderId").asText();
         String body = "{\"event\":\"payment.failed\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_9\",\"order_id\":\""
-                + orderId + "\",\"amount\":249900,\"currency\":\"INR\",\"status\":\"failed\","
+                + orderId + "\",\"amount\":299900,\"currency\":\"INR\",\"status\":\"failed\","
                 + "\"error_description\":\"Your bank declined the payment\"}}}}";
         for (int i = 0; i < 2; i++)   // Razorpay retries webhooks
             mvc.perform(post("/api/payments/webhook").contentType(MediaType.APPLICATION_JSON).content(body)
@@ -233,7 +233,7 @@ class PaymentIntegrationTest {
                 .filter(e -> e.getKind() == EmailNotification.Kind.PAYMENT_FAILED).toList();
         assertThat(failed).singleElement().satisfies(e -> {
             assertThat(e.getSubject()).contains("PREMIUM");
-            assertThat(e.getBody()).contains("₹2499.00", "Your bank declined the payment", "/account");
+            assertThat(e.getBody()).contains("₹2999.00", "Your bank declined the payment", "/account");
         });
     }
 
