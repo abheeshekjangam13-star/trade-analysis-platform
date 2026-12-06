@@ -18,7 +18,7 @@ public enum Plan {
             "Edit strategies; delete as many as you like",
             "Backtest up to the last 1 year",
             "Paper trading (simulated orders)",
-            "Optional: connect your own Kite account to see positions and margins (needs a Kite Connect app from Zerodha)")),
+            "Optional: connect your own Kite or Angel One account to see positions and margins (Kite needs a Kite Connect app from Zerodha)")),
     PREMIUM(2499, 4998, 50, "PREMIUM", 12, 730, true, true, true, -1, 8, 2, List.of(
             "Everything in Gold",
             "Create up to 12 strategies",

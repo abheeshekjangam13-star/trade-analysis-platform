@@ -1,5 +1,7 @@
 package com.tradeanalysis.strategy.trading;
 
+import com.tradeanalysis.strategy.engine.Charges;
+
 import com.tradeanalysis.strategy.engine.CandleMemo;
 
 import com.tradeanalysis.common.dto.Interval;
@@ -170,7 +172,7 @@ public class LiveStrategyRunner {
             LivePosition p = positions.findById(positionId).orElse(null);
             if (p == null || p.getStatus() != LivePosition.Status.OPEN) return null;
             Strategy s = strategies.load(p.getStrategyId());
-            Params params = new Params(new HashMap<>(s.getParameters() == null ? Map.of() : s.getParameters()));
+            Params params = new Params(new HashMap<>(Charges.withDefault(s.getParameters())));
             Double pairLevel = pairLevels.remove(p.getId());
             if ("SL_HIT".equals(reason) && pairLevel != null && pairLevel.equals(p.getCurrentStop())) reason = PairStop.REASON;
             return "#" + p.getStrategyId() + " " + p.getMode() + " user " + p.getUserId() + ": " + exit(p, spot, reason, null, "STRATEGY", params);
@@ -238,7 +240,7 @@ public class LiveStrategyRunner {
         List<String> report = new ArrayList<>();
         for (LivePosition p : open) {
             try {
-                Params params = new Params(new HashMap<>(strategies.load(p.getStrategyId()).getParameters()));
+                Params params = new Params(new HashMap<>(Charges.withDefault(strategies.load(p.getStrategyId()).getParameters())));
                 report.add("#" + p.getStrategyId() + " " + p.getMode() + " user " + p.getUserId() + ": "
                         + exit(p, null, "MAX_DAY_LOSS", null, "MAX_DAY_LOSS", params));
             } catch (RuntimeException e) {
@@ -302,7 +304,7 @@ public class LiveStrategyRunner {
         LocalDate today = now.atZone(IST).toLocalDate();
         if (!"NIFTY_OPENING_BREAKOUT".equals(s.getType()))
             return new Evaluation(s, null, null, today, now, "#" + s.getId() + ": only NIFTY_OPENING_BREAKOUT can trade live");
-        Params params = new Params(new HashMap<>(s.getParameters()));
+        Params params = new Params(new HashMap<>(Charges.withDefault(s.getParameters())));
         String symbol = underlying(params).indexSymbol;   // NIFTY 50 or NIFTY BANK, as the strategy says
         PriceSeries five = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_5,
                 today.minusDays(NiftyOpeningBreakoutEngine.warmupDays(params)).atStartOfDay(IST).toInstant(), now);
@@ -535,7 +537,7 @@ public class LiveStrategyRunner {
                 if (points == 0 || spot == null) {
                     o.note(why + (spot == null ? "" : " at " + spot));
                     Strategy s = strategies.load(o.getStrategyId());
-                    Params params = new Params(new HashMap<>(s.getParameters() == null ? Map.of() : s.getParameters()));
+                    Params params = new Params(new HashMap<>(Charges.withDefault(s.getParameters())));
                     did.add("pair stop #" + o.getStrategyId() + ": " + exit(o, spot, PairStop.REASON, null, PairStop.REASON, params));
                 } else {
                     double level = call ? spot - points : spot + points;
@@ -624,7 +626,7 @@ public class LiveStrategyRunner {
     private Params paramsOf(Long strategyId) {
         try {
             Strategy s = strategies.load(strategyId);
-            return new Params(new HashMap<>(s.getParameters() == null ? Map.of() : s.getParameters()));
+            return new Params(new HashMap<>(Charges.withDefault(s.getParameters())));
         } catch (RuntimeException e) {
             return null;
         }

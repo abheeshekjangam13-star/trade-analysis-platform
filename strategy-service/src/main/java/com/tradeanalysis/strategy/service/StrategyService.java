@@ -292,6 +292,7 @@ public class StrategyService {
                 if (description == null && (old == null || old.isBlank() || old.equals(StrategyDescriber.describe(s.getType(), s.getParameters()))))
                     s.setDescription(StrategyDescriber.describe(s.getType(), clean));
                 s.setParameters(clean);
+                s.setParametersChangedAt(Instant.now());
             }
         }
         if (describe) s.setDescription(StrategyDescriber.describe(s.getType(), s.getParameters()));
@@ -507,6 +508,8 @@ public class StrategyService {
     }
 
     public static final List<Integer> PERFORMANCE_WINDOWS = List.of(30, 90, 180, 360);
+    /** A 365-day run (the Run backtest dialog's "1 year") counts as the 360-day window, newest of the two wins. */
+    private static final List<Integer> SUMMARY_LOOKBACKS = List.of(30, 90, 180, 360, 365);
 
     public record WindowStat(Long backtestId, double returnPct, double netPnl, double capital, int trades, int wins,
                              double maxDrawdown, Instant runAt) {}
@@ -522,11 +525,11 @@ public class StrategyService {
         Long runBy = CurrentUser.unrestricted() ? null : CurrentUser.id().orElseThrow();
         java.util.Set<Long> visible = new java.util.HashSet<>(list().stream().map(Strategy::getId).toList());
         Map<Long, Map<Integer, WindowStat>> out = new java.util.LinkedHashMap<>();
-        for (Object[] r : btRepo.summaries(PERFORMANCE_WINDOWS, runBy)) {
+        for (Object[] r : btRepo.summaries(SUMMARY_LOOKBACKS, runBy)) {
             Long strategyId = (Long) r[0];
             if (!visible.contains(strategyId)) continue;
             Map<Integer, WindowStat> w = out.computeIfAbsent(strategyId, k -> new java.util.TreeMap<>());
-            Integer window = (Integer) r[1];
+            Integer window = (Integer) r[1] == 365 ? Integer.valueOf(360) : (Integer) r[1];
             if (w.containsKey(window)) continue;   // rows are newest first: keep the latest per window
             double capital = ((Number) r[4]).doubleValue(), end = ((Number) r[5]).doubleValue();
             w.put(window, new WindowStat((Long) r[2], ((Number) r[3]).doubleValue(), end - capital, capital,

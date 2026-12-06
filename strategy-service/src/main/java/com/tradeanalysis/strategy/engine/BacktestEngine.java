@@ -124,13 +124,16 @@ public class BacktestEngine {
         Instant to   = Instant.now();
         LocalDate today = LocalDate.ofInstant(to, IST);
         LocalDate tradeFrom = today.minusDays(lookbackDays);
-        Params params = new Params(toObjectMap(strategy.getParameters()));
+        // Default charges when the strategy sets none (see Charges); also part of the day-cache key below, so days
+        // simulated before the default existed are simulated again.
+        Map<String, String> effective = Charges.withDefault(strategy.getParameters());
+        Params params = new Params(toObjectMap(effective));
 
         // Days already simulated by an earlier run are reused; only the rest are simulated (see BacktestDayCache).
         // The EMA crossover carries its EMAs across the whole loaded window, so a day depends on where the window
         // starts: it always runs in full.
         boolean cacheable = !EmaCrossEngine.handles(params);
-        String key = cacheable ? dayCache.key(strategy.getId(), symbol, strategy.getParameters()) : null;
+        String key = cacheable ? dayCache.key(strategy.getId(), symbol, effective) : null;
         Map<LocalDate, BacktestDayCache.Day> stored = cacheable ? dayCache.load(key, tradeFrom, today.minusDays(1)) : Map.of();
         List<LocalDate> sessions = cacheable && !stored.isEmpty() ? sessions(symbol, tradeFrom, today.minusDays(1), timing) : List.of();
 

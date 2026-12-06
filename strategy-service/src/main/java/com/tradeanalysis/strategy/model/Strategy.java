@@ -35,6 +35,9 @@ public class Strategy {
     /** User who created the strategy (null for strategies created before users existed or without X-User). */
     private Long createdByUserId;
 
+    /** When the parameters last changed after creation (null = never): backtests run before it are out of date. */
+    private Instant parametersChangedAt;
+
     /** Strategy this one was cloned from (null when created from scratch). */
     private Long clonedFromStrategyId;
 
@@ -85,4 +88,7 @@ public class Strategy {
         String suffix = " [deleted " + id + "]";
         this.name = (name.length() + suffix.length() > 255 ? name.substring(0, 255 - suffix.length()) : name) + suffix;
     }
+
+    public Instant getParametersChangedAt() { return parametersChangedAt; }
+    public void setParametersChangedAt(Instant at) { this.parametersChangedAt = at; }
 }

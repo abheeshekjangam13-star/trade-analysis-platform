@@ -54,7 +54,7 @@ public class StrategyPreviewController {
         Map<String, String> p = s.getParameters() == null ? Map.of() : s.getParameters();
         com.tradeanalysis.common.market.Underlying u = com.tradeanalysis.common.market.Underlying.of(p.get("underlying"));
         int lots = intOr(p, "lots", 2), lotSize = u.defaultLotSize, qty = lots * lotSize;
-        double target = numOr(p, "targetPoints", 0), targetR = numOr(p, "targetR", 0), cost = numOr(p, "costPerTrade", 0);
+        double target = numOr(p, "targetPoints", 0), targetR = numOr(p, "targetR", 0), cost = numOr(p, "costPerTrade", com.tradeanalysis.strategy.engine.Charges.DEFAULT_PER_TRADE);
         String index = u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? "Bank Nifty" : "NIFTY";
         int refMinutes = intOr(p, "referenceMinutes", 5);
         // A Max SL to try before saving it to the strategy (0 = none), else the strategy's own
