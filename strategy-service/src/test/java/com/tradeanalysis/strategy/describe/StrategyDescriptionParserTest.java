@@ -428,4 +428,24 @@ class StrategyDescriptionParserTest {
         var range = parse("Nifty 15-minute opening range breakout, PE only, on a 5-minute close below the range. Target 60 points.");
         assertThat(range.parameters()).containsEntry("referenceMinutes", "15").doesNotContainKey("entryCandleMinutes");
     }
+
+    @Test
+    void everydayRangeAndStopWording() {
+        // "First 15 minute high" is the reference range, not a 15-minute trail.
+        var r = parse("Buy CE when price breaks the first 15 minute high. Stop loss at the low. Target 2x risk. 1 lot.");
+        assertThat(r.parameters()).containsEntry("referenceMinutes", "15").containsEntry("initialStop", "OPPOSITE")
+                .containsEntry("targetR", "2").doesNotContainKey("trailMinutes");
+        assertThat(r.notUnderstood()).isEmpty();
+        // The stop and the range named in one phrase.
+        assertThat(parse("Nifty opening range breakout, CE only. Stop loss at the low of the first 15-minute candle. Target 60 points.").parameters())
+                .containsEntry("referenceMinutes", "15").containsEntry("initialStop", "OPPOSITE");
+        assertThat(parse("Nifty opening range breakout, PE only. SL at the first 15-min high. Target 60 points.").parameters())
+                .containsEntry("referenceMinutes", "15").containsEntry("initialStop", "OPPOSITE");
+        // A close above the 15-min high sets the range when nothing else did.
+        assertThat(parse("Nifty breakout, CE on a 5-min close above the 15-min high. Target 60 points.").parameters())
+                .containsEntry("referenceMinutes", "15").doesNotContainKey("trailMinutes");
+        // A trail on candle lows is still a trail, and its stop isn't taken as the range's other side.
+        assertThat(parse("Opening range breakout, CE only. Trail on 5-min lows. Target 60 points.").parameters())
+                .containsEntry("trailMinutes", "5").doesNotContainKey("initialStop");
+    }
 }

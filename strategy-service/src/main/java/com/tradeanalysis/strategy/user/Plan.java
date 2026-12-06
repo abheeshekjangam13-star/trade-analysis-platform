@@ -14,11 +14,11 @@ public enum Plan {
             "Delete up to 4 strategies or portfolios")),
     GOLD(1499, 2142, 30, "TRADER", 6, 365, true, false, true, -1, 0, 0, List.of(
             "Everything in Free",
-            "Create up to 6 strategies, and portfolios",
-            "Edit strategies, and delete without a limit",
+            "Up to 6 strategies, plus portfolios",
+            "Edit strategies; delete as many as you like",
             "Backtest up to the last 1 year",
             "Paper trading (simulated orders)",
-            "Connect your own Kite account (positions, margins, orders)")),
+            "Optional: connect your own Kite account to see positions and margins (needs a Kite Connect app from Zerodha)")),
     PREMIUM(2499, 4998, 50, "PREMIUM", 12, 730, true, true, true, -1, 8, 2, List.of(
             "Everything in Gold",
             "Create up to 12 strategies",

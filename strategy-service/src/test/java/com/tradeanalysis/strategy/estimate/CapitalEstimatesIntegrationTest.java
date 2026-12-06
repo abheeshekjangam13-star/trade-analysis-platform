@@ -186,6 +186,22 @@ class CapitalEstimatesIntegrationTest {
         call(get("/api/strategies/" + strategy + "/preview"), "cap_b", 404);       // someone else's strategy
     }
 
+    @Test @Order(4)
+    void aTargetInMultiplesOfTheRiskIsShownNotNoTarget() throws Exception {
+        long r = call(post("/api/strategies").content("""
+                {"name":"2R","type":"NIFTY_OPENING_BREAKOUT","parameters":{"directions":"CE","targetR":"2","lots":"1"}}"""), "cap_a", 201)
+                .get("id").asLong();
+        JsonNode p = call(get("/api/strategies/" + r + "/preview"), "cap_a", 200);
+        JsonNode leg = p.get("legs").get(0);
+        assertThat(leg.get("targetR").asDouble()).isEqualTo(2);
+        assertThat(leg.get("profitAtTarget").isNull()).isTrue();   // no fixed stop: the points move with each day's stop
+        assertThat(p.get("notes").toString()).contains("Target 2× the risk").doesNotContain("No target set");
+        // With a Max SL of 40 points, 2R is an 80-point target
+        JsonNode capped = call(get("/api/strategies/" + r + "/preview").param("maxStopPoints", "40"), "cap_a", 200).get("legs").get(0);
+        assertThat(capped.get("targetPoints").asDouble()).isEqualTo(80);
+        assertThat(capped.get("profitAtTarget").isNull()).isFalse();
+    }
+
     @Test @Order(5)
     void backtestReportsShowAverageAndLargestCapitalUsedPerTrade() throws Exception {
         JsonNode u = call(get("/api/backtests/capital-usage").param("ids", String.valueOf(backtest)), "cap_a", 200).get(0);

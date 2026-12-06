@@ -67,4 +67,27 @@ class CapitalFitTest {
         assertThat(t.getEstimatedPnl()).isEqualTo(pnl);
         assertThat(result.skipped()).isZero();
     }
+
+    /** A closed CE trade that lost: the index fell 100 points to its stop. */
+    static NiftyTradeLog loser(int entryH, int entryM, int exitH, int exitM, double premium, int lots) {
+        NiftyTradeLog t = new NiftyTradeLog(1L, "NIFTY 50", DAY, 1, "BREAKOUT", 24150, 24080, at(9, 15), at(entryH, entryM),
+                24150, "CE", 24150, lots, 65, 24050);
+        t.close(at(exitH, exitM), 24050, "SL_HIT", 24050);
+        t.estimated(premium, null, 0.14, false);
+        return t;
+    }
+
+    @Test
+    void lossesUseUpTheCapitalAndLaterTradesAreSkipped() {
+        // 100 × 65 = 6,500 a lot. Each loss takes money away, so later trades get fewer lots, then none.
+        NiftyTradeLog a = loser(9, 20, 9, 40, 100, 2), b = loser(10, 0, 10, 20, 100, 2), c = loser(11, 0, 11, 20, 100, 2);
+        CapitalFit.Fit result = fit.fit(java.util.List.of(a, b, c), 15_000);
+        assertThat(a.getLots()).isEqualTo(2);
+        assertThat(a.getEstimatedPnl()).isNegative();
+        assertThat(b.getLots()).isEqualTo(1);
+        assertThat(result.kept()).containsExactly(a, b);
+        assertThat(result.left()).containsExactly(c);
+        double lost = result.kept().stream().mapToDouble(NiftyTradeLog::getEstimatedPnl).sum();
+        assertThat(-lost).isLessThan(15_000);
+    }
 }

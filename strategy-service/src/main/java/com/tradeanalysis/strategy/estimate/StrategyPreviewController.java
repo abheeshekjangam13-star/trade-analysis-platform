@@ -26,7 +26,7 @@ public class StrategyPreviewController {
 
     public record Leg(String optionType, int strike, double premium, int quantity, double capitalUsed, Double capitalUsedPct,
                       Double targetPoints, Double profitAtTarget, Double stopPoints, String stopBasis, Double lossAtStop,
-                      Double riskReward) {}
+                      Double riskReward, Double targetR) {}
 
     public record Preview(Long strategyId, double capital, double spot, Instant spotAt, double iv, boolean ivAssumed,
                           LocalDate expiry, double daysToExpiry, double costPerTrade, List<Leg> legs, List<String> notes,
@@ -54,7 +54,9 @@ public class StrategyPreviewController {
         Map<String, String> p = s.getParameters() == null ? Map.of() : s.getParameters();
         com.tradeanalysis.common.market.Underlying u = com.tradeanalysis.common.market.Underlying.of(p.get("underlying"));
         int lots = intOr(p, "lots", 2), lotSize = u.defaultLotSize, qty = lots * lotSize;
-        double target = numOr(p, "targetPoints", 0), cost = numOr(p, "costPerTrade", 0);
+        double target = numOr(p, "targetPoints", 0), targetR = numOr(p, "targetR", 0), cost = numOr(p, "costPerTrade", 0);
+        String index = u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? "Bank Nifty" : "NIFTY";
+        int refMinutes = intOr(p, "referenceMinutes", 5);
         // A Max SL to try before saving it to the strategy (0 = none), else the strategy's own
         if (maxStopPoints != null && (maxStopPoints < 0 || maxStopPoints > 500))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Max SL must be between 0 and 500 points");
@@ -88,7 +90,7 @@ public class StrategyPreviewController {
             }
             if (pointsForAmount != null) {
                 maxStop = pointsForAmount;
-                amountNote = "A max loss of ₹" + trim(maxLossAmount) + " is about " + trim(pointsForAmount) + " NIFTY points at today's prices"
+                amountNote = "A max loss of ₹" + trim(maxLossAmount) + " is about " + trim(pointsForAmount) + " " + index + " points at today's prices"
                         + (types.size() > 1 ? " (the tighter of CE and PE)" : "") + ". The stop is kept in points, so the rupee loss "
                         + "at it moves a little as option prices change.";
             } else {
@@ -100,10 +102,13 @@ public class StrategyPreviewController {
 
         // A maximum loss only with a fixed stop (Max SL); otherwise the stop comes from each day's first candle.
         Double stop = maxStop > 0 ? maxStop : null;
+        // A target in multiples of the risk (targetR) is in points only when the stop is: R × the Max SL. Otherwise it
+        // moves with each day's stop, and the legs carry targetR so the page can say so instead of "no target".
+        if (target <= 0 && targetR > 0 && stop != null) target = Math.round(targetR * stop * 2) / 2.0;
         String basis = maxStop > 0 ? (pointsForAmount != null ? "Max loss ₹" + trim(maxLossAmount) + " ≈ " + trim(maxStop) + " points"
                 : "Max SL of " + trim(maxStop) + " points")
                 : "No fixed stop-loss is set, so the maximum loss isn't known in advance: the stop is placed at the first "
-                  + "5-minute candle each day and can be far away. Set \"Max SL (points)\" on this strategy to cap and see it.";
+                  + (refMinutes == 5 ? "5-minute candle" : refMinutes + "-minute range") + " each day and can be far away. Set \"Max SL (points)\" on this strategy to cap and see it.";
 
         List<Leg> legs = new ArrayList<>();
         for (String type : types) {
@@ -115,7 +120,8 @@ public class StrategyPreviewController {
                     : round(Math.min(used, (premium - price(call, spot - (call ? stop : -stop), k, years, iv)) * qty) + cost);
             legs.add(new Leg(type, k, round2(premium), qty, round(used), Math.round(used / capital * 1000) / 10.0,
                     target > 0 ? target : null, profit, stop, basis, loss,
-                    profit != null && loss != null && loss > 0 ? Math.round(profit / loss * 100) / 100.0 : null));
+                    profit != null && loss != null && loss > 0 ? Math.round(profit / loss * 100) / 100.0 : null,
+                    targetR > 0 ? targetR : null));
         }
 
         // Lots the capital pays for: one position at a time (CE or PE), so the dearer option sets the limit
@@ -129,12 +135,15 @@ public class StrategyPreviewController {
                     ? "₹" + trim(capital) + " doesn't cover even 1 lot (about ₹" + trim(round(perLot)) + " today)."
                     : "This strategy trades " + lots + " lots, but ₹" + trim(capital) + " covers only " + maxLots + " at today's premium.");
         if (amountNote != null) notes.add(amountNote);
-        notes.add("Estimates at NIFTY " + trim(round2(spot)) + " and " + (ivAssumed ? "an assumed " : "India VIX ")
+        notes.add("Estimates at " + index + " " + trim(round2(spot)) + " and " + (ivAssumed ? "an assumed " : "India VIX ")
                 + trim(round2(iv * 100)) + "% volatility, " + expiry + " expiry. Real premiums differ with spreads and skew.");
-        notes.add("The option moves less than NIFTY, so a " + (target > 0 ? trim(target) + "-point target" : "target")
+        notes.add("The option moves less than " + index + ", so a " + (target > 0 ? trim(target) + "-point target" : "target")
                 + " earns less than " + (target > 0 ? trim(target) + " × " + qty : "points × quantity") + ".");
         notes.add("A gap or a fast market can fill beyond the stop, so the loss can be larger; it can never exceed the capital used plus charges.");
-        if (target <= 0) notes.add("No target set: the trade runs until the stop or the 15:20 square-off.");
+        if (target <= 0 && targetR > 0)
+            notes.add("Target " + trim(targetR) + "× the risk: the points depend on each day's stop (entry to stop), so the profit at "
+                    + "the target isn't known in advance. Set \"Max SL (points)\" to fix the stop and see it.");
+        else if (target <= 0) notes.add("No target set: the trade runs until the stop or the 15:20 square-off.");
         return new Preview(id, capital, round2(spot), last.timestamp(), Math.round(iv * 1000) / 1000.0, ivAssumed, expiry,
                 Math.round(years * 365 * 10) / 10.0, cost, legs, notes, maxLossAmount, pointsForAmount,
                 lots, lotSize, maxLots, round(perLot));

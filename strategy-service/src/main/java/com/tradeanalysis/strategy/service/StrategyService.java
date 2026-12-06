@@ -379,6 +379,15 @@ public class StrategyService {
     @Transactional(readOnly = true)
     public List<Strategy> list() { return stratRepo.findByDeletedAtIsNull().stream().filter(this::canSee).toList(); }
 
+    /** The index symbols ("NIFTY 50", "NIFTY BANK") the user's own strategies trade, whether or not they are switched on. */
+    public List<String> indexesOf(Long userId) {
+        if (userId == null) return List.of();
+        return stratRepo.findByDeletedAtIsNull().stream()
+                .filter(s -> userId.equals(s.getCreatedByUserId()) && "NIFTY_OPENING_BREAKOUT".equals(s.getType()))
+                .map(s -> com.tradeanalysis.common.market.Underlying.of(s.getParameters() == null ? null : s.getParameters().get("underlying")).indexSymbol)
+                .distinct().toList();
+    }
+
     @Transactional
     public BacktestResult backtest(Long strategyId, String symbol, int lookbackDays, double capital) {
         return backtest(strategyId, symbol, lookbackDays, capital, true);

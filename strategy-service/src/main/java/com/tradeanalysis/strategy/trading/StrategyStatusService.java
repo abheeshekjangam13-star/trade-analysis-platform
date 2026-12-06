@@ -83,11 +83,18 @@ public class StrategyStatusService {
         Instant now = clock.instant();
         List<Status> mine = forUser(userId);
         String nifty = Underlying.NIFTY.indexSymbol;
-        List<String> indexes = new ArrayList<>(List.of(nifty));
-        mine.stream().map(Status::underlying).filter(u -> u != null && !indexes.contains(u)).distinct().forEach(indexes::add);
+        // The indexes of the strategies switched on, then of the user's other strategies; Nifty 50 first when it is one of
+        // them, and Nifty 50 alone when the user has none (a Bank Nifty-only user sees Bank Nifty, not Nifty).
+        List<String> indexes = new ArrayList<>();
+        mine.stream().map(Status::underlying).filter(u -> u != null && !indexes.contains(u)).forEach(indexes::add);
+        List<String> own;
+        try { own = strategies.indexesOf(userId); } catch (RuntimeException e) { own = List.of(); }
+        own.stream().filter(u -> !indexes.contains(u)).forEach(indexes::add);
+        if (indexes.isEmpty()) indexes.add(nifty);
+        else if (indexes.remove(nifty)) indexes.add(0, nifty);
         List<IndexChart> charts = indexes.stream().map(i -> chart(i, now)).toList();
         IndexChart main = charts.get(0);
-        return new Today(nifty, main.spot(), main.previousClose(), main.bars(), mine, charts, main.previousDay());
+        return new Today(main.index(), main.spot(), main.previousClose(), main.bars(), mine, charts, main.previousDay());
     }
 
     private IndexChart chart(String index, Instant now) {

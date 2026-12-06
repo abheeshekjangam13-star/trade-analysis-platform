@@ -276,15 +276,26 @@ public class StrategyDescriptionParser {
             if (v < 5 || v > 60 || v % 5 != 0) s.warnings.add("Reference range " + v + " minutes must be a multiple of 5 from 5 to 60; not set");
             else s.set("referenceMinutes", String.valueOf(v), m, "Reference range " + v + " minutes from the reference time");
         });
-        s.match("\\b(first|opening|reference|ref)\\s+(\\d{1,2})[- ]?min(ute)?s?\\s+(candle|range|bar)(\\s*\\(?\\s*09[:.]15\\s*[-–]\\s*\\d{1,2}[:.]\\d{2}(\\s*ist)?\\s*\\)?)?"
+        // "Stop loss at the low of the first 15-minute candle" / "SL at the first 15-min low": the stop is the reference
+        // range's other side AND the range is 15 minutes. Read before the range rule below blanks "first 15-min candle".
+        s.match("\\b(initial\\s+)?(sl|stop(?:[- ]loss)?)\\s+(is\\s+)?(at|on|below|above)\\s+(the\\s+)?(low|high)\\s+of\\s+(the\\s+)?(first|opening|reference)\\s+(\\d{1,2})[- ]?min(ute)?s?(\\s+(candle|range|bar))?"
+                + "|\\b(initial\\s+)?(sl|stop(?:[- ]loss)?)\\s+(is\\s+)?(at|on|below|above)\\s+(the\\s+)?(first|opening|reference)\\s+(\\d{1,2})[- ]?min(ute)?s?\\s+(candle'?s?\\s+|range\\s+)?(low|high)\\b",
+                m -> {
+                    s.set("initialStop", "OPPOSITE", m, "Initial SL at the reference range's low (CE) / high (PE)");
+                    s.setReferenceMinutes(m.group(9) != null ? m.group(9) : m.group(19), m);
+                });
+        s.match("\\b(first|opening|reference|ref)\\s+(\\d{1,2})[- ]?min(ute)?s?\\s+(candle|range|bar|high|low)(\\s*\\(?\\s*09[:.]15\\s*[-–]\\s*\\d{1,2}[:.]\\d{2}(\\s*ist)?\\s*\\)?)?"
                 + "|\\b(\\d{1,2})[- ]?min(ute)?s?\\s+(opening\\s+range|reference(\\s+(candle|range))?|orb)\\b",
                 m -> s.setReferenceMinutes(m.group(2) != null ? m.group(2) : m.group(7), m));
         s.match("\\b(reference|ref|opening\\s+range|range)(\\s+(candle|range))?\\s*(=|:|is|from)?\\s*09[:.]15\\s*[-–]\\s*(09|10)[:.](\\d{2})(\\s*ist)?",
                 m -> s.setReferenceMinutes(String.valueOf((Integer.parseInt(m.group(5)) - 9) * 60 + Integer.parseInt(m.group(6)) - 15), m));
 
         // The breakout itself: "a close beyond the 15-min high/low" is the reference range, not a trail block.
-        s.builtin("\\b(beyond|above|below|outside)\\s+the\\s+(\\d{1,2})[- ]?min(ute)?\\s+(range\\s+)?(high|low)(\\s*/\\s*(high|low))?\\b",
-                "Entry on a 5-min close beyond the reference range");
+        s.match("\\b(beyond|above|below|outside)\\s+the\\s+(\\d{1,2})[- ]?min(ute)?s?\\s+(range\\s+)?(high|low)(\\s*/\\s*(high|low))?\\b",
+                m -> {
+                    if (!s.params.containsKey("referenceMinutes") && !"5".equals(m.group(2))) s.setReferenceMinutes(m.group(2), m);
+                    else s.note(m, "Entry on a 5-min close beyond the reference range (built in)");
+                });
 
         // ── Trade in the direction of the gap: CE on gap-up days, PE on gap-down days ──
         s.match("\\b(in\\s+the\\s+direction\\s+of\\s+the\\s+gap|with\\s+the\\s+gap|gap\\s+direction(\\s+only)?|trade\\s+the\\s+gap(\\s+direction)?)\\b"
@@ -396,13 +407,18 @@ public class StrategyDescriptionParser {
 
         // Trailing stop
         s.match("\\btrail(ing)?(\\s+(sl|stop(-loss)?))?[^.;\\n]{0,25}?\\b(\\d{1,2})\\s*[- ]?(min(ute)?s?|m)\\b", m -> s.setInt("trailMinutes", m.group(5), 1, 60, m));
-        s.match("\\b(\\d{1,2})\\s*[- ]?(min(ute)?s?|m)\\s+(candle\\s+|block\\s+)?(lows?|highs?|low\\s*/\\s*high|trail(ing)?)\\b", m -> s.setInt("trailMinutes", m.group(1), 1, 60, m));
+        s.match("\\b(\\d{1,2})\\s*[- ]?(min(ute)?s?|m)\\s+(candle\\s+|block\\s+)?(lows|highs|lows?\\s*(/|and)\\s*highs?|trail(ing)?)\\b", m -> s.setInt("trailMinutes", m.group(1), 1, 60, m));
         s.match("\\btrail(ing)?\\s+(only\\s+)?(after|once)\\s+(\\+?" + NUM + ")\\s*(points?|pts?)(\\s+in\\s+(profit|favou?r))?", m -> s.setNum("trailAfterPoints", m.group(5), 0, 3000, m));
         s.match("\\b(after\\s+every\\s+(new\\s+)?(\\d{1,2})[- ]?min(ute)?\\s+candle\\s+closes,?\\s*)?move\\s+(your\\s+|the\\s+)?(sl|stop)\\s+(up\\s+|down\\s+)?to\\s+the\\s+(low|high)\\s+of\\s+(that|the|each)\\s+(just[- ]closed|completed|last|previous)\\s+candle\\b",
                 m -> {
                     if (m.group(3) != null && !s.params.containsKey("trailMinutes")) s.setInt("trailMinutes", m.group(3), 1, 60, m);
                     else s.note(m, "Trailing stop on each completed block's low (CE) / high (PE) (built in)");
                 });
+        // "Stop loss at the low" (CE) / "at the high" (PE) with nothing after it: the reference range's other side. Read after
+        // the breakout-candle, trailing and midpoint rules, so "trail stop at the low of each 5-min candle" stays a trail.
+        if (!s.params.containsKey("initialStop"))
+            s.match("\\b(initial\\s+)?(sl|stop(?:[- ]loss)?)\\s+(is\\s+)?(at|on|below|above)\\s+(the\\s+)?(day'?s\\s+|range'?s?\\s+|candle'?s?\\s+)?(low|high)\\b(\\s+of\\s+(the\\s+)?(range|reference(\\s+(range|candle))?|opening\\s+range|first\\s+candle))?(\\s*\\(\\s*(ce|pe)\\s*\\))?(\\s*(/|or|and)\\s*(low|high)(\\s*\\(\\s*(ce|pe)\\s*\\))?)?",
+                    m -> s.set("initialStop", "OPPOSITE", m, "Initial SL at the reference range's low (CE) / high (PE)"));
         s.match("\\bdelayed\\s+trail\\b", m -> s.note(m, "Delayed trail: give the points with \"trail after N points\""));
 
         // Target
