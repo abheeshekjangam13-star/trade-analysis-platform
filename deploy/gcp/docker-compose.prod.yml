@@ -124,6 +124,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      OLD_DOMAINS: ${OLD_DOMAINS:-}                           # earlier addresses, redirected to DOMAIN
     ports:
       - "80:80"
       - "443:443"

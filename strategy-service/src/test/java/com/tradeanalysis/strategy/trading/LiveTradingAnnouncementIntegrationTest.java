@@ -85,18 +85,18 @@ class LiveTradingAnnouncementIntegrationTest {
         assertThat(nagu.getBody()).contains("we're sorry for keeping live trading on hold for so long",
                 "Your current plan, GOLD, doesn't include live trading", "upgrade to PREMIUM (₹2499/month) or higher on our current site, https://sysgrow.in",
                 "log in at https://sysgrow.in, open My account → Subscription, choose PREMIUM or higher and pay",
-                "Your upgraded plan becomes available at our new address, https://staging.sysgrowapp.com, within 1–2 hours",
+                "Your upgraded plan becomes available at our new address, https://sysgrowapp.com, within 1–2 hours",
                 "please use it only to upgrade your plan",
-                "Your dedicated trading IP is 34.180.21.47", "https://staging.sysgrowapp.com/kite/callback",
+                "Your dedicated trading IP is 34.180.21.47", "https://sysgrowapp.com/kite/callback",
                 "The old address (sysgrow.in) still works for now (please use it only to upgrade your plan) but will be retired", "Your account, strategies, backtests, trades and settings are all safe",
                 "New sign-ups stay on paper trading", "Email us at support@sysgrowapp.com", "Thank you for waiting",
-                "https://staging.sysgrowapp.com/account");
+                "https://sysgrowapp.com/account");
         assertThat(nagu.getBody()).doesNotContain("https://app.test");
 
         EmailNotification prem = announcementFor("prem");
         assertThat(prem.getBody()).contains("Your current plan, PREMIUM, includes live trading", "up to 8 strategies trading live",
                 "To get your dedicated trading IP, email support@sysgrowapp.com");
-        assertThat(prem.getBody()).contains("Log in at our new address, https://staging.sysgrowapp.com");
+        assertThat(prem.getBody()).contains("Log in at our new address, https://sysgrowapp.com");
         assertThat(prem.getBody()).doesNotContain("Upgrade your plan on our current site", "34.93.182.13");
     }
 
@@ -122,7 +122,7 @@ class LiveTradingAnnouncementIntegrationTest {
                 "Within 1–2 hours of your payment, we'll email you the new SysGrow address for live trading",
                 "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at support@sysgrowapp.com",
                 "Upgrade now: https://sysgrow.in/account");
-        assertThat(e.getBody()).doesNotContain("staging.sysgrowapp.com");
+        assertThat(e.getBody()).doesNotContain("https://sysgrowapp.com");
     }
 
     @Test @Order(4)
@@ -135,8 +135,8 @@ class LiveTradingAnnouncementIntegrationTest {
                 .filter(x -> x.getKind() == EmailNotification.Kind.SITE_MOVED).findFirst().orElseThrow();
         assertThat(e.getSubject()).isEqualTo("SysGrow has moved: please use our new address from today");
         assertThat(e.getBody()).contains("we're retiring our old site, https://sysgrow.in",
-                "Our new address: https://staging.sysgrowapp.com", "Your account, plan, strategies, backtests, trades and settings are all there",
+                "Our new address: https://sysgrowapp.com", "Your account, plan, strategies, backtests, trades and settings are all there",
                 "The old site is retired from today", "Email us at support@sysgrowapp.com and we'll help you as a priority",
-                "SysGrow is growing rapidly: our community has now reached about 2,000 traders", "Open SysGrow: https://staging.sysgrowapp.com");
+                "SysGrow is growing rapidly: our community has now reached about 2,000 traders", "Open SysGrow: https://sysgrowapp.com");
     }
 }

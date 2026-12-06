@@ -30,7 +30,7 @@ class SignupsClosedIntegrationTest {
     void statusSaysSignupsAreClosedAndWhereToGo() throws Exception {
         mvc.perform(get("/api/auth/status")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.signupsOpen").value(false))
-                .andExpect(jsonPath("$.signupsClosedMessage").value("New sign-ups have moved to https://staging.sysgrowapp.com: please sign up there."));
+                .andExpect(jsonPath("$.signupsClosedMessage").value("New sign-ups have moved to https://sysgrowapp.com: please sign up there."));
     }
 
     @Test
@@ -40,6 +40,6 @@ class SignupsClosedIntegrationTest {
         var res = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden()).andReturn().getResponse();
         String text = res.getErrorMessage() != null ? res.getErrorMessage() : res.getContentAsString();
-        assertThat(text).contains("New sign-ups have moved to https://staging.sysgrowapp.com");
+        assertThat(text).contains("New sign-ups have moved to https://sysgrowapp.com");
     }
 }

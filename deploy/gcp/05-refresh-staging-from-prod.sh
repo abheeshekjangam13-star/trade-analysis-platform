@@ -77,4 +77,4 @@ SQL
 
 echo "== Starting staging"
 on "$STAGING" "cd $APP && $COMPOSE --env-file .env up -d 2>&1 | tail -1"
-echo "Done. Staging is back in ~2 minutes: https://staging.sysgrowapp.com"
+echo "Done. Staging is back in ~2 minutes: https://sysgrowapp.com"

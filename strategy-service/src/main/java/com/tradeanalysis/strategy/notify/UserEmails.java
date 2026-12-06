@@ -272,7 +272,7 @@ final class UserEmails {
     }
 
     /** The address the live-trading announcement sends users to (the admin chose the new address, whichever server sends it). */
-    static final String NEW_APP_URL = "https://staging.sysgrowapp.com";
+    static final String NEW_APP_URL = "https://sysgrowapp.com";
     static final String OLD_APP_ADDRESS = "sysgrow.in";
     static final String OLD_APP_URL = "https://sysgrow.in";
     static final String SUPPORT_EMAIL = "support@sysgrowapp.com";
