@@ -104,9 +104,9 @@ public class NiftyOpeningBreakoutEngine {
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
         PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
-        if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes: also checks them
+        if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes / minRvol / rvolDays: also checks them
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
-            throw new IllegalArgumentException("skipIfGapFilled and maxSwingPoints work with the opening-range, previous-day and CPR breakouts only");
+            throw new IllegalArgumentException("skipIfGapFilled, maxSwingPoints and minRvol work with the opening-range, previous-day and CPR breakouts only");
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
@@ -138,8 +138,9 @@ public class NiftyOpeningBreakoutEngine {
     public static int warmupDays(Params params) {
         // narrowRangeDays / excludeNarrowRangeDays: the previous-day, CPR and opening-range modes (0 when not set).
         boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params) && !PullbackEngine.handles(params);
-        int n = Math.max(Math.max(0, params.intOr("trendSma", 0)),
-                narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0);
+        int n = Math.max(Math.max(Math.max(0, params.intOr("trendSma", 0)),
+                narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0),
+                EntryGuard.rvolSessions(params));   // minRvol: the slot averages over rvolDays sessions
         if (n == 0) return 7;   // only the previous close is needed
         return Math.max(7, (int) Math.ceil(n * 7 / 5.0) + 10);   // N sessions ≈ 7N/5 calendar days, plus holidays
     }
@@ -348,7 +349,7 @@ public class NiftyOpeningBreakoutEngine {
         Settings cfg = Settings.from(params);
         PrevSessionFilter prevFilter = PrevSessionFilter.from(params);
         double maxRange = maxRangePoints(params);
-        EntryGuard guard = EntryGuard.from(params);
+        EntryGuard guard = EntryGuard.from(params).withVolumes(series);   // minRvol reads the futures volume on the 5-min candles
         int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
 
         // Group and sort candles by IST trading date

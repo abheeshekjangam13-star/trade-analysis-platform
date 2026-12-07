@@ -408,6 +408,14 @@ class StrategyDescriptionParserTest {
             assertThat(r.parameters()).as(d).containsEntry("maxSwingPoints", "150").containsEntry("swingMinutes", "20")
                     .containsEntry("targetPoints", "100");
         }
+        for (String d : List.of(
+                "Nifty opening range breakout, CE only. Skip breakouts with relative volume below 1.2 (20-session average). Target 100 points.",
+                "Nifty opening range breakout, CE only, avoid entries when RVOL is under 1.2x over the last 20 days. Target 100 points.",
+                "Nifty opening range breakout, CE only, only enter when relative volume is at least 1.2 over 20 sessions. Target 100 points.")) {
+            assertThat(parse(d).parameters()).as(d).containsEntry("minRvol", "1.2").containsEntry("rvolDays", "20").containsEntry("targetPoints", "100");
+        }
+        assertThat(parse("Nifty opening range breakout, CE only. Skip breakouts with relative volume below 1.5. Target 100 points.").parameters())
+                .containsEntry("minRvol", "1.5").doesNotContainKey("rvolDays");
         var noMinutes = parse("Nifty opening range breakout, CE only. Skip breakouts after a swing of 150 points against them.");
         assertThat(noMinutes.parameters()).containsEntry("maxSwingPoints", "150").doesNotContainKey("swingMinutes");
         // The gap-fill strategy itself is still read as before.

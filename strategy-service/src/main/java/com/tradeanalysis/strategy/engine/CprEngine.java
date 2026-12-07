@@ -64,7 +64,7 @@ public class CprEngine {
                                                           Instant now, LocalDate tradeFrom, boolean closeAtEnd) {
         Settings cfg = Settings.from(params);
         Basics b = cfg.basics();
-        EntryGuard guard = EntryGuard.from(params);
+        EntryGuard guard = EntryGuard.from(params).withVolumes(series);   // minRvol reads the futures volume on the 5-min candles
         int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
         String from = params.stringOr("entryFrom", "").trim();
         LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams

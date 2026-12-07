@@ -35,6 +35,10 @@ class StrategyDescriberTest {
         roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "PE", "skipIfGapFilled", "true", "maxSwingPoints", "150",
                 "swingMinutes", "15", "targetPoints", "60", "entryFrom", "09:30"));
         roundTrip(B, m("referenceMode", "CPR", "directions", "BOTH", "maxCprWidthPct", "0.2", "maxSwingPoints", "100", "targetPoints", "100"));
+        roundTrip(B, m("directions", "CE", "minRvol", "1.2", "targetPoints", "100"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "minRvol", "1.5", "rvolDays", "30", "maxSwingPoints", "150",
+                "targetPoints", "60"));
+        roundTrip(B, m("referenceMode", "CPR", "directions", "PE", "maxCprWidthPct", "0.2", "minRvol", "2", "rvolDays", "10", "targetPoints", "100"));
     }
 
     @Test
