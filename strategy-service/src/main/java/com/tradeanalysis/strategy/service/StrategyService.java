@@ -580,8 +580,38 @@ public class StrategyService {
     /** Trades of the caller's own backtests of a strategy (admins: everyone's). */
     @Transactional(readOnly = true)
     public List<NiftyTradeLog> getNiftyTradeLogsByStrategy(Long strategyId) {
-        get(strategyId);
-        return mine(niftyRepo.findByStrategyId(strategyId));
+        Strategy s = get(strategyId);
+        return currentSettings(s, mine(niftyRepo.findByStrategyId(strategyId)));
+    }
+
+    /**
+     * Only the trades of backtests run with the strategy's current settings: those run at or after its last parameter
+     * change (parametersChangedAt). Older runs made trades the settings no longer take (e.g. Tuesdays after skipDays=TUE)
+     * and would stay on the Trades calendar next to the new ones. When no backtest has run since the change, the newest
+     * one's trades stand in. A strategy never edited (parametersChangedAt null) keeps every run.
+     */
+    static List<NiftyTradeLog> currentSettings(Strategy s, List<NiftyTradeLog> trades,
+                                               java.util.function.Function<java.util.Set<Long>, Map<Long, Instant>> runTimes) {
+        Instant changed = s.getParametersChangedAt();
+        if (changed == null || trades.isEmpty()) return trades;
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (NiftyTradeLog t : trades) if (t.getBacktestResultId() != null) ids.add(t.getBacktestResultId());
+        if (ids.isEmpty()) return trades;
+        Map<Long, Instant> ran = runTimes.apply(ids);
+        java.util.Set<Long> keep = new java.util.HashSet<>();
+        ran.forEach((id, at) -> { if (at != null && !at.isBefore(changed)) keep.add(id); });
+        if (keep.isEmpty())   // nothing run since the change: the newest run
+            ran.entrySet().stream().filter(e -> e.getValue() != null).max(Map.Entry.comparingByValue())
+                    .ifPresent(e -> keep.add(e.getKey()));
+        return trades.stream().filter(t -> t.getBacktestResultId() == null || keep.contains(t.getBacktestResultId())).toList();
+    }
+
+    private List<NiftyTradeLog> currentSettings(Strategy s, List<NiftyTradeLog> trades) {
+        return currentSettings(s, trades, ids -> {
+            Map<Long, Instant> out = new java.util.HashMap<>();
+            for (BacktestResult r : btRepo.findAllById(ids)) out.put(r.getId(), r.getCreatedAt());
+            return out;
+        });
     }
 
     @Transactional(readOnly = true)
