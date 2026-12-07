@@ -49,10 +49,8 @@ public class KiteConnectClient {
     public List<Candle> fetchRange(String symbol, Interval interval, Instant from, Instant to) {
         try {
             long token = instruments.tokenFor(symbol);
-            // Futures: the live contract's token with continuous=1, so Kite joins in the expired contracts for past
-            // dates (their tokens are flushed at each expiry).
-            boolean continuous = KiteInstrumentCache.isFuture(symbol);
             String ivStr = toKiteInterval(interval);
+            boolean continuous = continuous(symbol, ivStr);
             Duration maxSpan = Duration.ofDays(maxDaysPerRequest(interval));
             Instant cursor = alignDown(from, interval);
 
@@ -82,6 +80,15 @@ public class KiteConnectClient {
             log.error("Kite fetch failed for symbol={}: {}", symbol, e.getMessage(), e);
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * Futures day candles: continuous=1, so Kite joins in the expired contracts for past dates (their tokens are
+     * flushed at each expiry). Kite refuses continuous for intraday ("invalid interval for continuous data"), so
+     * intraday futures candles come from the live contract alone, which has traded for months before its expiry.
+     */
+    static boolean continuous(String symbol, String kiteInterval) {
+        return KiteInstrumentCache.isFuture(symbol) && "day".equals(kiteInterval);
     }
 
     static String historicalUri(boolean continuous) {
