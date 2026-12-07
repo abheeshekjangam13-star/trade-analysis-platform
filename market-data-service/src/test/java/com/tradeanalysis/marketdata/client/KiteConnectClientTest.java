@@ -19,6 +19,12 @@ class KiteConnectClientTest {
     }
 
     @Test
+    void futuresAskKiteForContinuousData() {
+        assertThat(KiteConnectClient.historicalUri(true)).endsWith("&continuous=1");
+        assertThat(KiteConnectClient.historicalUri(false)).doesNotContain("continuous");
+    }
+
+    @Test
     void dailyFromIsUnchanged() {
         Instant from = Instant.parse("2026-11-03T05:45:58Z");
         assertThat(KiteConnectClient.alignDown(from, Interval.DAY_1)).isEqualTo(from);
