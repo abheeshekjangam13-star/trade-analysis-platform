@@ -11,8 +11,8 @@ import java.util.Locale;
  * month, moved earlier for holidays), so its premiums are higher and its points move about 2 to 2.5 times NIFTY's.
  */
 public enum Underlying {
-    NIFTY("NIFTY 50", "NIFTY", 50, 65, false),
-    BANKNIFTY("NIFTY BANK", "BANKNIFTY", 100, 30, true);
+    NIFTY("NIFTY 50", "NIFTY", 50, 65, false, "NIFTY FUT"),
+    BANKNIFTY("NIFTY BANK", "BANKNIFTY", 100, 30, true, "BANKNIFTY FUT");
 
     /** Name of the index candles (Kite's NSE index, e.g. "NIFTY 50"). */
     public final String indexSymbol;
@@ -24,10 +24,12 @@ public enum Underlying {
     public final int defaultLotSize;
     /** Monthly expiry only (no weekly contracts). */
     public final boolean monthlyOnly;
+    /** Name of the front-month future's candles in market-data (they carry the volume the index lacks). */
+    public final String futuresSymbol;
 
-    Underlying(String indexSymbol, String optionName, int strikeStep, int defaultLotSize, boolean monthlyOnly) {
+    Underlying(String indexSymbol, String optionName, int strikeStep, int defaultLotSize, boolean monthlyOnly, String futuresSymbol) {
         this.indexSymbol = indexSymbol; this.optionName = optionName; this.strikeStep = strikeStep;
-        this.defaultLotSize = defaultLotSize; this.monthlyOnly = monthlyOnly;
+        this.defaultLotSize = defaultLotSize; this.monthlyOnly = monthlyOnly; this.futuresSymbol = futuresSymbol;
     }
 
     /** The underlying named in a strategy's parameters ("NIFTY", "BANKNIFTY"; blank or unknown = NIFTY). */

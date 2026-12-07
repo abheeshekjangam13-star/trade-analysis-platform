@@ -3,9 +3,15 @@ package com.tradeanalysis.strategy.engine;
 import com.tradeanalysis.common.dto.Candle;
 import com.tradeanalysis.common.indicator.Params;
 
+import com.tradeanalysis.common.dto.PriceSeries;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.*;
 
 /**
  * Entry guards shared by the opening-range, previous-day and CPR breakouts: they refuse one breakout entry and leave the
@@ -21,19 +27,38 @@ import java.util.List;
  *       fell this many points from a high to a later low (CE), or rose this many from a low to a later high (PE): the
  *       breakout comes straight out of a V-reversal. A candle's own high and low count as a fall (CE) or a rise (PE),
  *       since a 5-min candle doesn't say which came first.</li>
+ *   <li>{@code minRvol} (0 = off, 0.1 to 10) with {@code rvolDays} (20; 5 to 60): no entry when the relative volume of
+ *       the 5-min candle the entry closes on is below minRvol. RVOL is that candle's volume over the average volume of
+ *       the same 5-min slot (e.g. 09:20) in the previous rvolDays sessions; the time-of-day average keeps the busy open
+ *       and close from skewing it. The index has no volume, so the volume is the index future's (NIFTY FUT,
+ *       BANKNIFTY FUT), copied onto the 5-min candles by {@link FuturesVolume} and handed over with
+ *       {@link #withVolumes}. With 3-minute entries it is the last 5-min candle closed by the entry's close. When the
+ *       volume isn't known (no futures candle, or fewer than {@link #MIN_RVOL_SESSIONS} earlier sessions with one) the
+ *       rule can't decide and the entry goes ahead, as the VIX filter does.</li>
  * </ul>
  */
 public final class EntryGuard {
 
     static final String GAP_FILLED = "skipIfGapFilled", SWING = "maxSwingPoints", SWING_MINUTES = "swingMinutes";
-    static final int DEFAULT_SWING_MINUTES = 15;
+    static final String MIN_RVOL = "minRvol", RVOL_DAYS = "rvolDays";
+    static final int DEFAULT_SWING_MINUTES = 15, DEFAULT_RVOL_DAYS = 20;
+    /** Fewer earlier sessions with a volume for the slot than this, and RVOL is unknown. */
+    static final int MIN_RVOL_SESSIONS = 5;
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final Duration FIVE = Duration.ofMinutes(5);
 
     private final boolean gapFilled;
     private final double maxSwing;
     private final int swingMinutes;
+    private final double minRvol;
+    private final int rvolDays;
+    /** Futures volume of each 5-min slot, by session (oldest first); empty until {@link #withVolumes}. */
+    private final NavigableMap<LocalDate, Map<LocalTime, Long>> volumes;
 
-    private EntryGuard(boolean gapFilled, double maxSwing, int swingMinutes) {
+    private EntryGuard(boolean gapFilled, double maxSwing, int swingMinutes, double minRvol, int rvolDays,
+                       NavigableMap<LocalDate, Map<LocalTime, Long>> volumes) {
         this.gapFilled = gapFilled; this.maxSwing = maxSwing; this.swingMinutes = swingMinutes;
+        this.minRvol = minRvol; this.rvolDays = rvolDays; this.volumes = volumes;
     }
 
     /** Throws IllegalArgumentException when the settings are not valid. */
@@ -51,10 +76,69 @@ public final class EntryGuard {
         int minutes = p.intOr(SWING_MINUTES, DEFAULT_SWING_MINUTES);
         if (minutes < 5 || minutes > 120 || minutes % 5 != 0)
             throw new IllegalArgumentException(SWING_MINUTES + " must be a multiple of 5 from 5 to 120: " + minutes);
-        return new EntryGuard(Boolean.parseBoolean(gf), swing, minutes);
+        double rvol = p.doubleOr(MIN_RVOL, 0);
+        if (rvol != 0 && (rvol < 0.1 || rvol > 10 || Double.isNaN(rvol)))
+            throw new IllegalArgumentException(MIN_RVOL + " must be 0 (off) or 0.1 to 10: " + rvol);
+        boolean hasDays = !p.stringOr(RVOL_DAYS, "").isBlank();
+        if (hasDays && rvol == 0) throw new IllegalArgumentException(RVOL_DAYS + " needs " + MIN_RVOL);
+        int days = p.intOr(RVOL_DAYS, DEFAULT_RVOL_DAYS);
+        if (days < MIN_RVOL_SESSIONS || days > 60)
+            throw new IllegalArgumentException(RVOL_DAYS + " must be " + MIN_RVOL_SESSIONS + " to 60: " + days);
+        return new EntryGuard(Boolean.parseBoolean(gf), swing, minutes, rvol, days, new TreeMap<>());
     }
 
-    public boolean on() { return gapFilled || maxSwing > 0; }
+    public boolean on() { return gapFilled || maxSwing > 0 || minRvol > 0; }
+
+    /** Whether the strategy sets minRvol (never throws: a bad value is reported by {@link #validate}). */
+    public static boolean rvolOn(Params p) {
+        try { return p.doubleOr(MIN_RVOL, 0) > 0; } catch (RuntimeException e) { return false; }
+    }
+
+    /** Sessions of history minRvol needs before the first trading day (0 when off; never throws). */
+    public static int rvolSessions(Params p) {
+        if (!rvolOn(p)) return 0;
+        try { return Math.max(MIN_RVOL_SESSIONS, Math.min(60, p.intOr(RVOL_DAYS, DEFAULT_RVOL_DAYS))); }
+        catch (RuntimeException e) { return DEFAULT_RVOL_DAYS; }
+    }
+
+    /**
+     * This guard with the volume of {@code five}'s 5-min candles (the futures volume {@link FuturesVolume} put there),
+     * which minRvol compares. Candles with no volume are left out. The same guard when minRvol is off.
+     */
+    public EntryGuard withVolumes(PriceSeries five) {
+        if (minRvol <= 0 || five == null) return this;
+        NavigableMap<LocalDate, Map<LocalTime, Long>> v = new TreeMap<>();
+        for (Candle c : five.candles()) {
+            if (c.volume() <= 0) continue;
+            ZonedDateTime z = c.timestamp().atZone(IST);
+            v.computeIfAbsent(z.toLocalDate(), d -> new HashMap<>()).put(z.toLocalTime(), c.volume());
+        }
+        return new EntryGuard(gapFilled, maxSwing, swingMinutes, minRvol, rvolDays, v);
+    }
+
+    /**
+     * RVOL of the 5-min candle that closed last at {@code close}: its volume over the average of the same slot in the
+     * previous rvolDays sessions that have one. Null when it isn't known.
+     */
+    Double rvol(Instant close) {
+        long step = FIVE.getSeconds();
+        Instant slot = Instant.ofEpochSecond(Math.floorDiv(close.getEpochSecond(), step) * step).minus(FIVE);
+        ZonedDateTime z = slot.atZone(IST);
+        LocalDate day = z.toLocalDate();
+        LocalTime time = z.toLocalTime();
+        Long now = volumes.getOrDefault(day, Map.of()).get(time);
+        if (now == null) return null;
+        long sum = 0;
+        int n = 0;
+        for (LocalDate d : volumes.headMap(day, false).descendingKeySet()) {
+            Long v = volumes.get(d).get(time);
+            if (v == null) continue;
+            sum += v;
+            if (++n == rvolDays) break;
+        }
+        if (n < MIN_RVOL_SESSIONS) return null;
+        return now / (sum / (double) n);
+    }
 
     /**
      * Why this breakout entry is refused, or null when it may enter.
@@ -106,6 +190,12 @@ public final class EntryGuard {
             if (swing >= maxSwing)
                 return String.format("V-reversal: the index %s %.2f points in the %d minutes up to the %s breakout (max %s)",
                         call ? "fell" : "rose", swing, swingMinutes, call ? "CE" : "PE", num(maxSwing));
+        }
+        if (minRvol > 0) {
+            Double r = rvol(close);
+            if (r != null && r < minRvol)
+                return String.format("Low volume: RVOL %.2f below minRvol %s (futures volume against its %d-session average for the slot) before the %s breakout",
+                        r, num(minRvol), rvolDays, call ? "CE" : "PE");
         }
         return null;
     }

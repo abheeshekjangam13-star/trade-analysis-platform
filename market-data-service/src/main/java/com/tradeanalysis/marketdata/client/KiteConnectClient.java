@@ -50,6 +50,7 @@ public class KiteConnectClient {
         try {
             long token = instruments.tokenFor(symbol);
             String ivStr = toKiteInterval(interval);
+            boolean continuous = continuous(symbol, ivStr);
             Duration maxSpan = Duration.ofDays(maxDaysPerRequest(interval));
             Instant cursor = alignDown(from, interval);
 
@@ -59,12 +60,11 @@ public class KiteConnectClient {
                 String fromStr = KITE_FMT.format(cursor);
                 String toStr   = KITE_FMT.format(chunkEnd);
 
-                log.info("Kite fetch: symbol={} token={} interval={} from='{}' to='{}'",
-                        symbol, token, ivStr, fromStr, toStr);
+                log.info("Kite fetch: symbol={} token={} interval={} from='{}' to='{}' continuous={}",
+                        symbol, token, ivStr, fromStr, toStr, continuous);
 
                 Map<?, ?> body = http.get()
-                        .uri("/instruments/historical/{token}/{iv}?from={f}&to={t}",
-                                token, ivStr, fromStr, toStr)
+                        .uri(historicalUri(continuous), token, ivStr, fromStr, toStr)
                         .header("Authorization", credentials.authHeader())
                         .retrieve()
                         .body(Map.class);
@@ -80,6 +80,19 @@ public class KiteConnectClient {
             log.error("Kite fetch failed for symbol={}: {}", symbol, e.getMessage(), e);
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * Futures day candles: continuous=1, so Kite joins in the expired contracts for past dates (their tokens are
+     * flushed at each expiry). Kite refuses continuous for intraday ("invalid interval for continuous data"), so
+     * intraday futures candles come from the live contract alone, which has traded for months before its expiry.
+     */
+    static boolean continuous(String symbol, String kiteInterval) {
+        return KiteInstrumentCache.isFuture(symbol) && "day".equals(kiteInterval);
+    }
+
+    static String historicalUri(boolean continuous) {
+        return "/instruments/historical/{token}/{iv}?from={f}&to={t}" + (continuous ? "&continuous=1" : "");
     }
 
     static Instant alignDown(Instant ts, Interval interval) {

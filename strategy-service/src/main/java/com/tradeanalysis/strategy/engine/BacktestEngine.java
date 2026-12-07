@@ -228,6 +228,7 @@ public class BacktestEngine {
         long t = System.nanoTime();
         PriceSeries series = CandleMemo.getRange(mdClient, symbol, Interval.MINUTE_5,
                 from.minusDays(NiftyOpeningBreakoutEngine.warmupDays(params)).atStartOfDay(IST).toInstant(), end);
+        series = FuturesVolume.attach(mdClient, series, params);   // minRvol: the index future's volume on the index candles
         timing.fetch5m += Timing.ms(t);
         t = System.nanoTime();
         PriceSeries minutes = CandleMemo.getRange(mdClient, symbol, Interval.MINUTE_1, from.atStartOfDay(IST).toInstant(), end);

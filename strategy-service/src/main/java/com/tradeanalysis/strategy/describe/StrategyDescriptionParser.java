@@ -154,6 +154,18 @@ public class StrategyDescriptionParser {
                         + "(?:\\s+(?:within|in)\\s+(?:the\\s+(?:last\\s+)?)?" + NUM + "\\s*(?:minutes?|mins?))?",
                 m -> { s.setNum("maxSwingPoints", m.group(1), 1, 2000, m);
                        if (m.group(2) != null) s.setInt("swingMinutes", m.group(2), 5, 120, m); });
+        // minRvol / rvolDays (EntryGuard): "Skip breakouts with relative volume below 1.2 (20-session average)", or
+        // "only enter when RVOL is at least 1.5 over 20 sessions".
+        String rvolDays = "(?:\\s*\\(\\s*" + NUM + "[- ]?(?:sessions?|days?)\\s+(?:average|avg)\\s*\\)|\\s+(?:over|across|vs\\.?|against)\\s+(?:the\\s+)?(?:last\\s+)?"
+                + NUM + "\\s*(?:sessions?|days?)(?:\\s+(?:average|avg))?)?";
+        s.match("\\b(?:skip|no|avoid)\\s+(?:the\\s+)?(?:breakouts?|entr(?:y|ies)|trades?)\\s+(?:with|on|when|if|where)\\s+(?:the\\s+)?(?:a\\s+)?"
+                        + "(?:relative\\s+volume|rvol)\\s+(?:is\\s+)?(?:below|under|less\\s+than|<)\\s*" + NUM + "(?:\\s*x\\b)?" + rvolDays
+                + "|\\bonly\\s+(?:enter|trade|take\\s+(?:the\\s+)?(?:breakouts?|entr(?:y|ies)|trades?))\\s+(?:when|if|with)\\s+(?:the\\s+)?"
+                        + "(?:relative\\s+volume|rvol)\\s+(?:is\\s+)?(?:at\\s+least|above|over|>=?|≥)\\s*" + NUM + "(?:\\s*x\\b)?" + rvolDays,
+                m -> { String v = m.group(1) != null ? m.group(1) : m.group(4);
+                       String d = m.group(1) != null ? (m.group(2) != null ? m.group(2) : m.group(3)) : (m.group(5) != null ? m.group(5) : m.group(6));
+                       s.setNum("minRvol", v, 0.1, 10, m);
+                       if (d != null) s.setInt("rvolDays", d, 5, 60, m); });
 
         // entryCandleMinutes=3: "Entries on 3-minute closes", or "on a 3-minute close above R1" (only the "3-minute" is
         // used, so the close's own wording still reads as the entry rule). Read before the reference range length.

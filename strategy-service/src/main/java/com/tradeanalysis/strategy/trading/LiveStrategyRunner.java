@@ -308,6 +308,7 @@ public class LiveStrategyRunner {
         String symbol = underlying(params).indexSymbol;   // NIFTY 50 or NIFTY BANK, as the strategy says
         PriceSeries five = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_5,
                 today.minusDays(NiftyOpeningBreakoutEngine.warmupDays(params)).atStartOfDay(IST).toInstant(), now);
+        five = com.tradeanalysis.strategy.engine.FuturesVolume.attach(marketData, five, params);   // minRvol: futures volume
         PriceSeries one = CandleMemo.getRange(marketData, symbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
         if (TradingService.entryMinutes(s) != 5) {   // set to 3 after it was switched on: never traded
             String problem = "#" + s.getId() + ": not traded, " + TradingService.THREE_MINUTE_BACKTEST_ONLY;

@@ -287,8 +287,8 @@ public class StrategyStatusService {
             LocalDate today = now.atZone(IST).toLocalDate();
             NiftyOpeningBreakoutEngine.validateParams(p);
             Underlying u = Underlying.of(p.stringOr("underlying", ""));
-            PriceSeries five = series(u.indexSymbol, Interval.MINUTE_5,
-                    today.minusDays(Math.max(7, NiftyOpeningBreakoutEngine.warmupDays(p))).atStartOfDay(IST).toInstant(), now);
+            PriceSeries five = com.tradeanalysis.strategy.engine.FuturesVolume.attach(marketData, series(u.indexSymbol, Interval.MINUTE_5,
+                    today.minusDays(Math.max(7, NiftyOpeningBreakoutEngine.warmupDays(p))).atStartOfDay(IST).toInstant(), now), p);   // minRvol: futures volume
             PriceSeries one = series(u.indexSymbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
             NiftyOpeningBreakoutEngine.BreakoutResult r = engine.runLive(five, one, p, s.getId(), now, today);
             var day = r.days().stream().filter(d -> today.equals(d.date())).findFirst().orElse(null);

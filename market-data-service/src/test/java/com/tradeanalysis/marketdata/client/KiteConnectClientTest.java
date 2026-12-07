@@ -19,6 +19,21 @@ class KiteConnectClientTest {
     }
 
     @Test
+    void futuresAskKiteForContinuousData() {
+        assertThat(KiteConnectClient.historicalUri(true)).endsWith("&continuous=1");
+        assertThat(KiteConnectClient.historicalUri(false)).doesNotContain("continuous");
+    }
+
+    @Test
+    void onlyDailyFuturesCandlesAreContinuous() {
+        // Kite: "invalid interval for continuous data" for any intraday interval.
+        assertThat(KiteConnectClient.continuous("NIFTY FUT", "day")).isTrue();
+        assertThat(KiteConnectClient.continuous("NIFTY FUT", "5minute")).isFalse();
+        assertThat(KiteConnectClient.continuous("BANKNIFTY FUT", "minute")).isFalse();
+        assertThat(KiteConnectClient.continuous("NIFTY 50", "day")).isFalse();
+    }
+
+    @Test
     void dailyFromIsUnchanged() {
         Instant from = Instant.parse("2026-11-03T05:45:58Z");
         assertThat(KiteConnectClient.alignDown(from, Interval.DAY_1)).isEqualTo(from);

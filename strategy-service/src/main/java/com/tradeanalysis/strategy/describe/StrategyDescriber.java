@@ -156,6 +156,9 @@ public final class StrategyDescriber {
         if (p.containsKey("maxSwingPoints"))
             out.add("Skip breakouts after a swing of " + p.get("maxSwingPoints") + " points against them"
                     + (p.containsKey("swingMinutes") ? " within " + p.get("swingMinutes") + " minutes." : "."));
+        if (p.containsKey("minRvol"))   // EntryGuard: futures volume of the entry's 5-min slot over its rvolDays-session average
+            out.add("Skip breakouts with relative volume below " + p.get("minRvol")
+                    + (p.containsKey("rvolDays") ? " (" + p.get("rvolDays") + "-session average)." : "."));
         if ("3".equals(p.getOrDefault("entryCandleMinutes", "").trim())) {   // entryCandleMinutes: "5-minute close" becomes "3-minute close"
             boolean named = false;
             for (int k = 0; k < out.size(); k++) {
