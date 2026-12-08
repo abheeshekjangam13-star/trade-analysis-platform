@@ -92,6 +92,29 @@ public final class StrategyDescriber {
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
             }
+            case "SMA_CROSS" -> {
+                out.add(idx + (p.containsKey("fastSma") || p.containsKey("slowSma")
+                        ? " " + p.getOrDefault("fastSma", "9") + "/" + p.getOrDefault("slowSma", "21") + " SMA crossover on 5-minute closes."
+                        : " SMA crossover on 5-minute closes."));
+                if (dirs.equals("CE")) out.add("CE only.");
+                else if (dirs.equals("PE")) out.add("PE only.");
+                else if (dirs.equals("BOTH")) out.add("Both sides.");
+                if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
+            }
+            case "CUP_HANDLE" -> {
+                out.add(idx + " cup and handle: breakout from the morning rim after a cup and a shallow handle.");
+                if (dirs.equals("CE")) out.add("CE only.");
+                else if (dirs.equals("PE")) out.add("PE only.");
+                else if (dirs.equals("BOTH")) out.add("Both sides.");
+                if (p.containsKey("rimEnd")) out.add("Rim set before " + p.get("rimEnd") + ".");
+                if (p.containsKey("cupMinPoints")) out.add("Cup at least " + p.get("cupMinPoints") + " points deep.");
+                if (p.containsKey("cupMaxPoints")) out.add("0".equals(p.get("cupMaxPoints")) ? "No maximum cup depth." : "Cup at most " + p.get("cupMaxPoints") + " points deep.");
+                if (p.containsKey("rimTolerance")) out.add("Back within " + pct(p.get("rimTolerance")) + "% of the cup's depth from the rim.");
+                if (p.containsKey("handleMax")) out.add("Handle at most " + pct(p.get("handleMax")) + "% of the cup's depth.");
+                if ("true".equalsIgnoreCase(p.get("handleEma"))) out.add("Handle must hold the 20 EMA.");
+                if (p.containsKey("stopBufferPoints")) out.add("Stop " + p.get("stopBufferPoints") + " points beyond the handle.");
+                if (p.containsKey("cupTarget")) out.add("0".equals(p.get("cupTarget")) ? "No cup target." : "Target " + p.get("cupTarget") + "x the cup's depth.");
+            }
             case "PULLBACK" -> {
                 out.add(idx + " pullback continuation: after the first leg out of the opening range, enters when a measured pullback rolls over.");
                 if (dirs.equals("CE")) out.add("CE only.");
@@ -150,7 +173,8 @@ public final class StrategyDescriber {
                 if (p.containsKey("onlyOn")) out.add("Only on " + p.get("onlyOn") + ".");
             }
         }
-        if (!mode.equals("GAP_FILL") && !mode.equals("EMA_CROSS") && !mode.equals("PULLBACK") && p.containsKey("narrowRangeDays"))
+        if (!mode.equals("GAP_FILL") && !mode.equals("EMA_CROSS") && !mode.equals("SMA_CROSS") && !mode.equals("PULLBACK")
+                && !mode.equals("CUP_HANDLE") && p.containsKey("narrowRangeDays"))
             out.add("After an NR" + p.get("narrowRangeDays") + " day" + (p.containsKey("excludeNarrowRangeDays") ? ", but not also an NR" + p.get("excludeNarrowRangeDays") + " day." : "."));
         if ("true".equalsIgnoreCase(p.get("skipIfGapFilled"))) out.add("Skip the breakout once the gap has filled.");
         if (p.containsKey("maxSwingPoints"))

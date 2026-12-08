@@ -29,6 +29,9 @@ public class StrategyDescriptionParser {
     private static final int F = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     private static final String NUM = "(\\d+(?:\\.\\d+)?)";
     private static final String TIME = "(\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?)";
+    /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */
+    private static final String SMA_CROSS = "\\b\\d{1,3}\\s*/\\s*\\d{1,3}\\s*sma\\b|\\bsma\\s*\\(?\\s*\\d{1,3}\\s*/\\s*\\d{1,3}|\\bsma\\s+cross(over|es|ing)?\\b";
+    private static final String CUP_HANDLE = "\\bcup\\s*(and|&|-|n)\\s*handle\\b";
     /** 2026-11-08, 08-11-2026, 8 Nov 2026 or 8 November 2026. */
     private static final String DATE = "(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}|\\d{1,2}\\s+[a-z]{3,9}\\s+\\d{4})";
     private static final Map<String, Integer> WORDS = Map.of("one", 1, "two", 2, "three", 3, "four", 4, "five", 5,
@@ -92,6 +95,9 @@ public class StrategyDescriptionParser {
     private String detectType(Scan s) {
         // An EMA crossover that buys CE/PE is the intraday option engine (EMA_CROSS), not the equity SMA strategy.
         if (s.find("\\bema\\b") && s.find("\\b(ce|pe|calls?|puts?)\\b")) return "NIFTY_OPENING_BREAKOUT";
+        // Likewise an SMA crossover on CE/PE is the intraday SMA_CROSS engine; a cup and handle is always an option engine.
+        if (s.find(SMA_CROSS) && s.find("\\b(ce|pe|calls?|puts?|both\\s+sides)\\b")) return "NIFTY_OPENING_BREAKOUT";
+        if (s.find(CUP_HANDLE)) return "NIFTY_OPENING_BREAKOUT";
         if (s.find("\\b(sma|simple moving average|moving[- ]average)\\b.*\\bcross") || s.find("\\b\\d+\\s*/\\s*\\d+\\s*(sma|ma)\\b"))
             return "SMA_CROSSOVER";
         if (s.find("\\brsi\\b")) return "RSI_THRESHOLD";
@@ -195,8 +201,52 @@ public class StrategyDescriptionParser {
             s.builtin("\\b(sl|stop(?:[- ]loss)?)\\s+(at|on|=)\\s+(the\\s+)?pivot\\b", "Stop at the pivot");
         }
 
+        // ── Cup and handle: break of the morning rim after a cup and a shallow handle (CupHandleEngine) ──
+        boolean cupHandle = s.peek(CUP_HANDLE);
+        if (cupHandle) {
+            s.params.put("referenceMode", "CUP_HANDLE");
+            s.findings.add(new Finding("referenceMode", "CUP_HANDLE", "cup and handle",
+                    "Cup and handle: CE on a close above the morning high after a cup and a shallow handle, PE below the morning low"));
+            // Read first, so the general rules don't take the time as the entry window, the % as a gap or the points as a target.
+            s.match("\\brim\\s+(set\\s+|is\\s+the\\s+(morning\\s+)?(high|low|extreme)\\s+)?(before|by|until)\\s+" + TIME, m -> s.setTime("rimEnd", m.group(5), m));
+            s.match("\\bcup\\s+(at\\s+least|of\\s+at\\s+least|>=|≥|min(imum)?)\\s*" + NUM + "\\s*(points?|pts?)(\\s+deep)?\\b",
+                    m -> s.setNum("cupMinPoints", m.group(3), 1, 5000, m));
+            s.match("\\bcup\\s+(at\\s+most|up\\s+to|<=|≤|max(imum)?)\\s*" + NUM + "\\s*(points?|pts?)(\\s+deep)?\\b",
+                    m -> s.setNum("cupMaxPoints", m.group(3), 1, 10000, m));
+            s.match("\\bno\\s+max(imum)?\\s+cup\\s+depth\\b", m -> s.set("cupMaxPoints", "0", m, "No maximum cup depth"));
+            s.match("\\b(back\\s+)?within\\s+" + NUM + "\\s*%\\s+of\\s+the\\s+cup'?s?\\s+depth\\s+(from|of|under|below)\\s+the\\s+rim\\b",
+                    m -> s.setNum("rimTolerance", share(m.group(2)), 0, 0.5, m));
+            s.match("\\bhandle\\s+(at\\s+most|up\\s+to|<=|≤|max(imum)?)\\s*" + NUM + "\\s*%(\\s+of\\s+the\\s+cup('?s\\s+depth)?)?",
+                    m -> s.setNum("handleMax", share(m.group(3)), 0.05, 0.5, m));
+            s.match("\\bhandle\\s+(must\\s+)?(hold|stay\\s+(above|beyond)|respect)s?\\s+the\\s+20\\s*(-?\\s*period\\s+)?ema\\b",
+                    m -> s.set("handleEma", "true", m, "Each handle candle must close beyond the 20 EMA"));
+            s.match("\\b(sl|stop(?:[- ]loss)?)\\s+" + NUM + "\\s*(points?|pts?)\\s+(beyond|below|above|under|past)\\s+the\\s+handle(\\s+(low|high|extreme))?\\b",
+                    m -> s.setNum("stopBufferPoints", m.group(2), 0, 500, m));
+            s.match("\\btarget\\s+" + NUM + "\\s*(x|×|times)\\s+the\\s+cup'?s?\\s+depth\\b", m -> s.setNum("cupTarget", m.group(1), 0, 5, m));
+            s.match("\\btarget\\s+the\\s+(full\\s+)?cup'?s?\\s+depth\\b|\\bmeasured[- ]move\\s+target\\b", m -> s.set("cupTarget", "1", m, "Target: the cup's depth"));
+            s.match("\\bno\\s+cup\\s+target\\b", m -> s.set("cupTarget", "0", m, "No cup target"));
+            s.builtin(CUP_HANDLE + "(\\s*:\\s*breakout\\s+from\\s+the\\s+morning\\s+rim\\s+after\\s+a\\s+cup\\s+and\\s+a\\s+shallow\\s+handle)?", "Cup and handle");
+        }
+
+        // ── SMA crossover on 5-min candles (EmaCrossEngine, simple averages) ──
+        boolean smaCross = !cupHandle && s.peek(SMA_CROSS);
+        if (smaCross) {
+            s.params.put("referenceMode", "SMA_CROSS");
+            s.findings.add(new Finding("referenceMode", "SMA_CROSS", "SMA crossover", "5-min SMA crossover: CE when the fast SMA crosses above the slow one, PE below"));
+            s.match("\\b(\\d{1,3})\\s*sma\\s+cross(es|ing)?\\s+(above|over|below|under)\\s+(the\\s+)?(\\d{1,3})\\s*sma\\b",
+                    m -> { s.setInt("fastSma", m.group(1), 2, 200, m); s.setInt("slowSma", m.group(5), 2, 400, m); });
+            s.match("\\bsma\\s*\\(?\\s*(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*\\)?(\\s+cross(over|es)?)?\\b|\\b(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*sma(\\s+cross(over|es)?)?\\b",
+                    m -> { s.setInt("fastSma", first(m, 1, 5), 2, 200, m); s.setInt("slowSma", first(m, 2, 6), 2, 400, m); });
+            s.match("\\b(sl|stop(?:[- ]loss)?)\\s+(at|on|below|above)\\s+(the\\s+)?(low|high|lowest\\s+low|highest\\s+high)"
+                    + "(\\s*\\(?\\s*(ce|pe)\\s*\\)?\\s*(/|or|and)\\s*(the\\s+)?(low|high|lowest\\s+low|highest\\s+high)\\s*\\(?\\s*(ce|pe)\\s*\\)?)?"
+                    + "\\s+of\\s+the\\s+last\\s+(?<n>\\d{1,2})\\s+(5[- ]?min(ute)?\\s+)?candles\\b",
+                    m -> s.setInt("swingBars", m.group("n"), 1, 20, m));
+            s.builtin("\\b(ce|pe)\\s+when\\s+it\\s+crosses\\s+(above|below)\\b", "The other side on the opposite cross");
+            s.builtin("\\bsma\\s+cross(over|es)?(\\s+on\\s+5[- ]minute\\s+closes)?\\b|\\bcross(es)?\\s+(above|below)\\s+the\\s+slow\\s+sma\\b", "SMA crossover");
+        }
+
         // ── EMA crossover on 5-min candles (EmaCrossEngine) ──
-        boolean emaCross = s.peek("\\bema\\b");
+        boolean emaCross = !cupHandle && !smaCross && s.peek("\\bema\\b");
         if (emaCross) {
             s.params.put("referenceMode", "EMA_CROSS");
             s.findings.add(new Finding("referenceMode", "EMA_CROSS", "EMA crossover", "5-min EMA crossover: CE when the fast EMA crosses above the slow one, PE below"));
@@ -213,7 +263,7 @@ public class StrategyDescriptionParser {
         }
 
         // ── Pullback continuation: leg 1 out of the opening range, a measured pullback, entry on its roll-over (PullbackEngine) ──
-        boolean pullback = !cpr && !emaCross && s.peek("\\bpullback\\s+continuation\\b|\\b(lower[- ]high|higher[- ]low)\\s+(continuation|setup|entry|short|long)\\b");
+        boolean pullback = !cpr && !emaCross && !smaCross && !cupHandle && s.peek("\\bpullback\\s+continuation\\b|\\b(lower[- ]high|higher[- ]low)\\s+(continuation|setup|entry|short|long)\\b");
         if (pullback) {
             s.params.put("referenceMode", "PULLBACK");
             s.findings.add(new Finding("referenceMode", "PULLBACK", "pullback continuation",
@@ -241,7 +291,7 @@ public class StrategyDescriptionParser {
 
         // ── Reference: yesterday's high-low range instead of today's opening candle (PreviousRangeEngine) ──
         String YDAY = "(yesterday'?s?|previous[- ]day'?s?|prev(ious)?\\s+day'?s?|prior[- ]day'?s?|pdh|pdl)";
-        boolean prevDay = !cpr && !emaCross && !pullback && s.peek("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?(range|high|low)\\b|\\bpd[hl]\\b");
+        boolean prevDay = !cpr && !emaCross && !smaCross && !cupHandle && !pullback && s.peek("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?(range|high|low)\\b|\\bpd[hl]\\b");
         if (prevDay) {
             s.params.put("referenceMode", "PREVIOUS_DAY");
             s.findings.add(new Finding("referenceMode", "PREVIOUS_DAY", "yesterday's high and low",
@@ -257,7 +307,7 @@ public class StrategyDescriptionParser {
             s.builtin("\\b" + YDAY + "\\s+(high\\s*[-/–]?\\s*low\\s+)?range\\b", "Yesterday's high-low range");
         }
         // ── Gap fill: after an opening gap, trade back towards yesterday's close once price re-enters the gap (GapFillEngine) ──
-        boolean gapFill = !pullback && s.peek("\\bgap[- ]?fill(ing|s)?\\b|\\bfill(s|ing)?\\s+(the|its)\\s+gap\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b");
+        boolean gapFill = !pullback && !cupHandle && !smaCross && s.peek("\\bgap[- ]?fill(ing|s)?\\b|\\bfill(s|ing)?\\s+(the|its)\\s+gap\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b");
         if (gapFill) {
             s.params.put("referenceMode", "GAP_FILL");
             s.findings.add(new Finding("referenceMode", "GAP_FILL", "gap fill", "Gap fill: trade back towards yesterday's close once price re-enters the gap"));
@@ -277,7 +327,7 @@ public class StrategyDescriptionParser {
             s.builtin("\\bgap[- ]?fill(ing|s)?\\b|\\b(back\\s+)?(in|into|inside)\\s+the\\s+gap\\b|\\bre-?enters?\\s+the\\s+gap\\b", "Gap fill");
         }
         // The CPR and opening-range modes take the same narrow-range day filter as the previous-day mode.
-        if (!prevDay && !emaCross && !gapFill && !pullback) narrowRangeDays(s, YDAY);
+        if (!prevDay && !emaCross && !smaCross && !cupHandle && !gapFill && !pullback) narrowRangeDays(s, YDAY);
         s.builtin("\\bfresh\\s+cross(es|ing)?\\b", "Fresh crosses only");
         s.builtin("\\bfrom\\s+the\\s+09?[:.]20\\s+candle\\b", "Entries checked from the 09:20 candle");
 
@@ -500,11 +550,12 @@ public class StrategyDescriptionParser {
             }
         }
 
-        if (cpr || emaCross) {
-            // These engines take their stop from the pivot / the last candles and trade any opening: drop what they ignore.
+        if (cpr || emaCross || smaCross || cupHandle) {
+            // These engines take their stop from the pivot / the last candles / the handle and trade any opening: drop what they ignore.
             for (String k : List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes"))
                 if (s.params.remove(k) != null)
-                    s.warnings.add("\"" + k + "\" is not used by the " + (cpr ? "CPR" : "EMA crossover") + " strategy and was dropped");
+                    s.warnings.add("\"" + k + "\" is not used by the " + (cpr ? "CPR" : emaCross ? "EMA crossover" : smaCross ? "SMA crossover" : "cup and handle")
+                            + " strategy and was dropped");
         }
         if (pullback) {
             // The pullback engine trades any opening and stops beyond the pullback: drop what it ignores.
@@ -633,6 +684,16 @@ public class StrategyDescriptionParser {
             }
             else n.append(" EMA ").append(p.getOrDefault("fastEma", "9")).append("/").append(p.getOrDefault("slowEma", "21")).append(" Cross");
             if (p.containsKey("targetPoints") && !p.get("targetPoints").equals("0")) n.append(" ").append(trim(p.get("targetPoints"))).append(" Target");
+            if (p.containsKey("maxStopPoints")) n.append(" - stop cap ").append(trim(p.get("maxStopPoints")));
+            if (p.containsKey("lots")) n.append(" - ").append(lots(p.get("lots")));
+            return n.toString();
+        }
+        else if ("SMA_CROSS".equals(p.get("referenceMode")) || "CUP_HANDLE".equals(p.get("referenceMode"))) {
+            if ("SMA_CROSS".equals(p.get("referenceMode")))
+                n.append(" SMA ").append(p.getOrDefault("fastSma", "9")).append("/").append(p.getOrDefault("slowSma", "21")).append(" Cross");
+            else n.append(dir.equals("PE") ? " Inverted Cup and Handle" : " Cup and Handle");
+            if (p.containsKey("targetPoints") && !p.get("targetPoints").equals("0")) n.append(" ").append(trim(p.get("targetPoints"))).append(" Target");
+            else if (p.containsKey("cupTarget") && !p.get("cupTarget").equals("0")) n.append(" ").append(trim(p.get("cupTarget"))).append("x Depth Target");
             if (p.containsKey("maxStopPoints")) n.append(" - stop cap ").append(trim(p.get("maxStopPoints")));
             if (p.containsKey("lots")) n.append(" - ").append(lots(p.get("lots")));
             return n.toString();

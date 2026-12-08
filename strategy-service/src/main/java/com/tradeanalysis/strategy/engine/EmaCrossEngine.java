@@ -14,11 +14,14 @@ import java.util.*;
 import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
 
 /**
- * Intraday EMA crossover on 5-minute candles: CE when the fast EMA crosses above the slow one, PE when it crosses below.
+ * Intraday moving-average crossover on 5-minute candles: CE when the fast average crosses above the slow one, PE when
+ * it crosses below. referenceMode=EMA_CROSS uses exponential averages (fastEma / slowEma), SMA_CROSS simple ones
+ * (fastSma / slowSma); the rules are otherwise the same.
  *
  * Rules (backtests, and paper/live trading through {@link #runLive}):
  * - EMAs of 5-min closes (fastEma, default 9; slowEma, default 21), carried across days: every loaded candle feeds
- *   them, so the history before the first trading day warms them up. Seeded with the first close.
+ *   them, so the history before the first trading day warms them up. Seeded with the first close. SMA_CROSS: plain
+ *   averages of the last fastSma (default 9) / slowSma (default 21) closes, also across days.
  * - Entry: the first completed 5-min candle starting at or after entryFrom (default 09:45) and before entryUntil
  *   (default 14:00) on which the fast EMA crosses the slow one in an allowed direction (fast ≤ slow on the previous
  *   candle and fast > slow on this one for CE, the reverse for PE). Enter at its close, once a day.
@@ -26,17 +29,35 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  *   (default 3), but never more than maxStopPoints from entry when that is set. Target: targetPoints in favour
  *   (0 = none). Checked on 1-min candles, stop first; square-off at 15:20.
  *
- * Selected by {@code referenceMode=EMA_CROSS}; see {@link BacktestEngine}. Parameters: those of
- * {@link FixedStopTrade.Basics} (directions default BOTH), fastEma, slowEma, entryFrom, swingBars (1-20).
+ * Selected by {@code referenceMode=EMA_CROSS} or {@code SMA_CROSS}; see {@link BacktestEngine}. Parameters: those of
+ * {@link FixedStopTrade.Basics} (directions default BOTH), fastEma / slowEma (fastSma / slowSma), entryFrom, swingBars (1-20).
  */
 @Component
 public class EmaCrossEngine {
 
     public static final String MODE = "EMA_CROSS";
+    public static final String SMA_MODE = "SMA_CROSS";
+    /** 5-minute candles in a session (09:15-15:30). */
+    static final int BARS_PER_SESSION = 75;
     private static final LocalTime DEFAULT_ENTRY_FROM = LocalTime.of(9, 45);
 
     public static boolean handles(Params params) {
-        return MODE.equalsIgnoreCase(params.stringOr("referenceMode", "").trim());
+        String m = params.stringOr("referenceMode", "").trim();
+        return MODE.equalsIgnoreCase(m) || SMA_MODE.equalsIgnoreCase(m);
+    }
+
+    /** True for the simple-average version (referenceMode=SMA_CROSS). */
+    public static boolean simple(Params params) {
+        return SMA_MODE.equalsIgnoreCase(params.stringOr("referenceMode", "").trim());
+    }
+
+    /**
+     * Sessions of 5-min history a simple average needs before the first trading day (0 for the EMA version, which
+     * warms up on whatever is loaded): the slow average's candles, plus one.
+     */
+    public static int sessionsNeeded(Params params) {
+        if (!simple(params)) return 0;
+        return (int) Math.ceil(Settings.from(params).slow() / (double) BARS_PER_SESSION) + 1;
     }
 
     /** Throws IllegalArgumentException with a readable message when the parameters don't fit this engine. */
@@ -61,7 +82,9 @@ public class EmaCrossEngine {
         List<Candle> bars = series.candles().stream()
                 .filter(c -> !c.timestamp().plus(Duration.ofMinutes(5)).isAfter(now))
                 .sorted(Comparator.comparing(Candle::timestamp)).toList();
-        double[] fast = ema(bars, cfg.fastEma()), slow = ema(bars, cfg.slowEma());
+        double[] fast = cfg.simple() ? sma(bars, cfg.fast()) : ema(bars, cfg.fast());
+        double[] slow = cfg.simple() ? sma(bars, cfg.slow()) : ema(bars, cfg.slow());
+        String ma = cfg.simple() ? "SMA" : "EMA";
         NavigableMap<Instant, Candle> oneMin = new TreeMap<>();
         minutes.candles().forEach(c -> oneMin.put(c.timestamp(), c));
 
@@ -81,7 +104,7 @@ public class EmaCrossEngine {
             LocalDate date = e.getKey();
             if (tradeFrom != null && date.isBefore(tradeFrom)) continue;
             int first = e.getValue()[0], lastIdx = e.getValue()[1];
-            if (first == 0) { days.add(new NiftyOpeningBreakoutEngine.DayReport(date, null, "NO_DATA", "No earlier candles to warm up the EMAs", 0)); continue; }
+            if (first == 0) { days.add(new NiftyOpeningBreakoutEngine.DayReport(date, null, "NO_DATA", "No earlier candles to warm up the " + ma + "s", 0)); continue; }
             double prevClose = bars.get(first - 1).close().doubleValue();
             Double gap = (bars.get(first).open().doubleValue() - prevClose) / prevClose * 100;
             if (b.skipDays().contains(date.getDayOfWeek())) {
@@ -105,7 +128,7 @@ public class EmaCrossEngine {
                 if (down && b.allowPe()) { entryIdx = i; call = false; break; }
             }
             if (entryIdx < 0) {
-                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "No EMA " + cfg.fastEma() + "/" + cfg.slowEma()
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "No " + ma + " " + cfg.fast() + "/" + cfg.slow()
                         + " crossover between " + cfg.entryFrom() + " and " + b.entryUntil(), 0));
                 continue;
             }
@@ -123,8 +146,8 @@ public class EmaCrossEngine {
                     b.lots(), b.lotSize(), stop);
             trade.setContext(gap, b.costPerTrade());
             signals.add(new Signal(entry.timestamp(), Signal.SignalType.BUY, BigDecimal.valueOf(entrySpot), String.format(
-                    "ENTRY %s | Strike %d | EMA%d %.2f | EMA%d %.2f | Stop %.2f", side, strike, cfg.fastEma(), fast[entryIdx],
-                    cfg.slowEma(), slow[entryIdx], stop)));
+                    "ENTRY %s | Strike %d | %s%d %.2f | %s%d %.2f | Stop %.2f", side, strike, ma, cfg.fast(), fast[entryIdx],
+                    ma, cfg.slow(), slow[entryIdx], stop)));
 
             Exit exit = exitFor(call, stop, entrySpot, call ? entrySpot + b.targetPoints() : entrySpot - b.targetPoints(),
                     b.targetPoints() > 0, b.protect(), entry, date, oneMin, now, closeAtEnd, trade::trackStop);
@@ -153,16 +176,30 @@ public class EmaCrossEngine {
         return out;
     }
 
-    private record Settings(Basics basics, int fastEma, int slowEma, LocalTime entryFrom, int swingBars) {
+    /** Simple average of the last n closes; before n candles, of all of them so far. */
+    static double[] sma(List<Candle> bars, int n) {
+        double[] out = new double[bars.size()];
+        double sum = 0;
+        for (int i = 0; i < bars.size(); i++) {
+            sum += bars.get(i).close().doubleValue();
+            if (i >= n) sum -= bars.get(i - n).close().doubleValue();
+            out[i] = sum / Math.min(i + 1, n);
+        }
+        return out;
+    }
+
+    private record Settings(Basics basics, boolean simple, int fast, int slow, LocalTime entryFrom, int swingBars) {
         static Settings from(Params p) {
-            int f = p.intOr("fastEma", 9), s = p.intOr("slowEma", 21), swing = p.intOr("swingBars", 3);
-            if (f < 2 || f > 200) throw new IllegalArgumentException("fastEma must be 2-200: " + f);
-            if (s <= f || s > 400) throw new IllegalArgumentException("slowEma must be above fastEma and at most 400: " + s);
+            boolean simple = EmaCrossEngine.simple(p);
+            String fk = simple ? "fastSma" : "fastEma", sk = simple ? "slowSma" : "slowEma";
+            int f = p.intOr(fk, 9), s = p.intOr(sk, 21), swing = p.intOr("swingBars", 3);
+            if (f < 2 || f > 200) throw new IllegalArgumentException(fk + " must be 2-200: " + f);
+            if (s <= f || s > 400) throw new IllegalArgumentException(sk + " must be above " + fk + " and at most 400: " + s);
             if (swing < 1 || swing > 20) throw new IllegalArgumentException("swingBars must be 1-20: " + swing);
-            Basics b = Basics.from(p, "EMA crossover");
+            Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
-            return new Settings(b, f, s, from, swing);
+            return new Settings(b, simple, f, s, from, swing);
         }
     }
 }

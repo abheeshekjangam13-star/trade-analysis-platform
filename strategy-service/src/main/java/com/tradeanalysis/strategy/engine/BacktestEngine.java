@@ -130,9 +130,9 @@ public class BacktestEngine {
         Params params = new Params(toObjectMap(effective));
 
         // Days already simulated by an earlier run are reused; only the rest are simulated (see BacktestDayCache).
-        // The EMA crossover carries its EMAs across the whole loaded window, so a day depends on where the window
-        // starts: it always runs in full.
-        boolean cacheable = !EmaCrossEngine.handles(params);
+        // The EMA / SMA crossover and the cup and handle (its 20 EMA) carry averages across the whole loaded window, so a
+        // day depends on where the window starts: they always run in full.
+        boolean cacheable = !EmaCrossEngine.handles(params) && !CupHandleEngine.handles(params);
         String key = cacheable ? dayCache.key(strategy.getId(), symbol, effective) : null;
         Map<LocalDate, BacktestDayCache.Day> stored = cacheable ? dayCache.load(key, tradeFrom, today.minusDays(1)) : Map.of();
         List<LocalDate> sessions = cacheable && !stored.isEmpty() ? sessions(symbol, tradeFrom, today.minusDays(1), timing) : List.of();
@@ -241,7 +241,7 @@ public class BacktestEngine {
 
     /**
      * Which engine runs is decided by the strategy's parameters: referenceMode=PREVIOUS_DAY goes to the previous-day
-     * engine, GAP_FILL, CPR, EMA_CROSS and PULLBACK to theirs; everything else runs on the 09:15 reference candle.
+     * engine, GAP_FILL, CPR, EMA_CROSS / SMA_CROSS, PULLBACK and CUP_HANDLE to theirs; everything else runs on the 09:15 reference candle.
      */
     private NiftyOpeningBreakoutEngine.BreakoutResult engineFor(Params params, PriceSeries series, PriceSeries minutes,
                                                                  Long strategyId, Instant to, LocalDate tradeFrom) {
@@ -260,6 +260,9 @@ public class BacktestEngine {
         } else if (PullbackEngine.handles(params)) {   // referenceMode=PULLBACK: lower high / higher low after leg 1
             PullbackEngine.validateParams(params);
             return new PullbackEngine().run(series, minutes, params, strategyId, to, tradeFrom);
+        } else if (CupHandleEngine.handles(params)) {   // referenceMode=CUP_HANDLE: break above the rim after cup and handle
+            CupHandleEngine.validateParams(params);
+            return new CupHandleEngine().run(series, minutes, params, strategyId, to, tradeFrom);
         }
         return niftyEngine.run(series, minutes, params, strategyId, to, tradeFrom);
     }
