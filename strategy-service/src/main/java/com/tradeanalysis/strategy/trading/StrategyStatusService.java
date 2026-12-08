@@ -274,6 +274,8 @@ public class StrategyStatusService {
                     !windowOpen && notYet ? "Entry window closed at " + until : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
         String note = e.triggers().isEmpty()
                 ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an EMA cross from " + from
+                   : "SMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an SMA cross from " + from
+                   : "CUP_HANDLE".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for a cup and handle"
                    : e.dayStatus() == null ? "Waiting for the opening candles" : "Waiting for a signal")
                 : "Waiting for a signal";
         return new Status(s.getId(), s.getName(), mode, u, State.WAITING, note, e.spot(), e.triggers(), null, null, from, until);

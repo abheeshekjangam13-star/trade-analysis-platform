@@ -126,6 +126,19 @@ class StrategyDescriberTest {
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "CE", "gapFillTarget", "1"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
+        roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "BOTH", "fastSma", "20", "slowSma", "50", "swingBars", "5", "entryFrom", "09:45",
+                "entryUntil", "13:00", "trailAfterPoints", "60", "trailMinutes", "15", "lots", "2"));
+        roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "PE", "maxStopPoints", "40", "targetPoints", "80"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "BOTH", "rimEnd", "11:00", "cupMinPoints", "40", "cupMaxPoints", "250",
+                "rimTolerance", "0.3", "handleMax", "0.5", "handleEma", "true", "stopBufferPoints", "5", "cupTarget", "1",
+                "entryUntil", "14:30", "lots", "2"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "CE", "rimEnd", "10:30", "handleMax", "0.382", "targetPoints", "60",
+                "maxStopPoints", "50", "trailAfterPoints", "40", "breakevenOnTrail", "true", "skipDays", "MON"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "PE", "cupMaxPoints", "0", "cupTarget", "0", "vixMin", "12"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "BOTH", "rimEnd", "11:30", "cupMinPoints", "60", "cupMaxPoints", "200",
+                "rimTolerance", "0.2", "stopBufferPoints", "10", "maxPrevRangeRatio", "1.2", "prevRangeDays", "10", "lots", "2"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "CE", "maxPrevRangeRatio", "1.5"));
+        roundTrip(B, m("referenceMode", "CUP_HANDLE", "directions", "PE", "maxPrevRangeRatio", "0", "prevRangeDays", "20"));
         roundTrip(B, m("referenceMode", "PULLBACK", "directions", "PE", "referenceMinutes", "15", "legMinPoints", "80",
                 "pullbackMin", "0.382", "pullbackMax", "0.618", "pullbackCancel", "0.786", "stopBufferPoints", "5",
                 "pullbackTarget", "LEG_LOW", "maxStopPoints", "50", "entryUntil", "14:00", "lots", "1"));
