@@ -147,6 +147,42 @@ class CupHandleEngineTest {
         assertThat(r.openTrades()).hasSize(1);
     }
 
+    /** Three quiet sessions (range 10 each), then a previous session of range {@code prevRange}, then the cup day. */
+    static List<Candle> afterSessions(double prevRange) {
+        List<Candle> k = new ArrayList<>();
+        for (LocalDate d : List.of(LocalDate.of(2026, 10, 28), LocalDate.of(2026, 10, 29), LocalDate.of(2026, 10, 30))) {
+            k.add(c(d, 9, 15, 100, 105, 95, 100));
+            k.add(c(d, 15, 25, 100, 101, 99, 100));
+        }
+        k.add(c(PREV, 9, 15, 100, 100 + prevRange / 2, 100, 100));
+        k.add(c(PREV, 15, 25, 100, 100, 100 - prevRange / 2, 100));
+        k.addAll(cupDay().subList(3, cupDay().size()));
+        return k;
+    }
+
+    @Test
+    void aWideDayBeforeSkipsTheDay() {
+        // Previous session 30 points against an average of 10: 3x.
+        var skipped = run(afterSessions(30), List.of(), params("maxPrevRangeRatio", "2", "prevRangeDays", "3"));
+        assertThat(skipped.tradeLogs()).isEmpty();
+        var day = skipped.days().stream().filter(d -> d.date().equals(DAY)).findFirst().orElseThrow();
+        assertThat(day.status()).isEqualTo("SKIPPED");
+        assertThat(day.reason()).isEqualTo("Wide day before: the previous session's range 30.00 is 3.00x the 3-session average 10.00 (max 2x)");
+        // Within the limit, off, or too little history (the default 10 sessions): it trades.
+        assertThat(run(afterSessions(30), List.of(), params("maxPrevRangeRatio", "3.5", "prevRangeDays", "3")).tradeLogs()).hasSize(1);
+        assertThat(run(afterSessions(30), List.of(), params()).tradeLogs()).hasSize(1);
+        assertThat(run(afterSessions(30), List.of(), params("maxPrevRangeRatio", "2")).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void theWideDaySkipNeedsItsSessionsOfHistory() {
+        assertThat(CupHandleEngine.sessionsNeeded(params())).isZero();
+        assertThat(CupHandleEngine.sessionsNeeded(params("maxPrevRangeRatio", "1.2"))).isEqualTo(11);
+        assertThat(CupHandleEngine.sessionsNeeded(params("maxPrevRangeRatio", "1.2", "prevRangeDays", "20"))).isEqualTo(21);
+        assertThat(NiftyOpeningBreakoutEngine.warmupDays(params("maxPrevRangeRatio", "1.2"))).isEqualTo(26);   // 11 x 7/5 + 10
+        assertThat(NiftyOpeningBreakoutEngine.warmupDays(params())).isEqualTo(7);
+    }
+
     @Test
     void validation() {
         assertThat(CupHandleEngine.handles(params())).isTrue();
@@ -160,5 +196,11 @@ class CupHandleEngineTest {
         assertThatThrownBy(() -> CupHandleEngine.validateParams(params("cupTarget", "1", "targetPoints", "50"))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("maxRangePoints", "100"))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("minRvol", "1"))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CupHandleEngine.validateParams(params("maxPrevRangeRatio", "0.5"))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CupHandleEngine.validateParams(params("maxPrevRangeRatio", "6"))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CupHandleEngine.validateParams(params("prevRangeDays", "2"))).isInstanceOf(IllegalArgumentException.class);
+        NiftyOpeningBreakoutEngine.validateParams(params("maxPrevRangeRatio", "1.2", "prevRangeDays", "10"));
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "CPR", "maxPrevRangeRatio", "1.2"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cup and handle only");
     }
 }

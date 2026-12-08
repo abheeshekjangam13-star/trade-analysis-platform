@@ -129,6 +129,9 @@ public class NiftyOpeningBreakoutEngine {
         if (CprEngine.handles(params)) CprEngine.validateParams(params);
         if (EmaCrossEngine.handles(params)) EmaCrossEngine.validateParams(params);
         if (PullbackEngine.handles(params)) PullbackEngine.validateParams(params);
+        if ((params.doubleOr("maxPrevRangeRatio", 0) != 0 || !params.stringOr("prevRangeDays", "").isBlank())
+                && !CupHandleEngine.handles(params))
+            throw new IllegalArgumentException("maxPrevRangeRatio and prevRangeDays work with the cup and handle only");
         if (CupHandleEngine.handles(params)) CupHandleEngine.validateParams(params);
     }
 
@@ -143,7 +146,8 @@ public class NiftyOpeningBreakoutEngine {
         int n = Math.max(Math.max(Math.max(0, params.intOr("trendSma", 0)),
                 narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0),
                 Math.max(EntryGuard.rvolSessions(params),   // minRvol: the slot averages over rvolDays sessions
-                        EmaCrossEngine.sessionsNeeded(params)));   // SMA_CROSS: the slow average's candles
+                        Math.max(EmaCrossEngine.sessionsNeeded(params),   // SMA_CROSS: the slow average's candles
+                                CupHandleEngine.sessionsNeeded(params))));   // CUP_HANDLE maxPrevRangeRatio: prevRangeDays + 1
         if (n == 0) return 7;   // only the previous close is needed
         return Math.max(7, (int) Math.ceil(n * 7 / 5.0) + 10);   // N sessions ≈ 7N/5 calendar days, plus holidays
     }

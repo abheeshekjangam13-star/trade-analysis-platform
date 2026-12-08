@@ -114,6 +114,13 @@ public final class StrategyDescriber {
                 if ("true".equalsIgnoreCase(p.get("handleEma"))) out.add("Handle must hold the 20 EMA.");
                 if (p.containsKey("stopBufferPoints")) out.add("Stop " + p.get("stopBufferPoints") + " points beyond the handle.");
                 if (p.containsKey("cupTarget")) out.add("0".equals(p.get("cupTarget")) ? "No cup target." : "Target " + p.get("cupTarget") + "x the cup's depth.");
+                String wide = p.get("maxPrevRangeRatio"), wideDays = p.get("prevRangeDays");
+                if (wide != null && !"0".equals(wide))
+                    out.add("Skip the day after a wide day: yesterday's range over " + wide + "x its " + (wideDays != null ? wideDays + "-day " : "") + "average.");
+                else {
+                    if (wide != null) out.add("No wide-day skip.");
+                    if (wideDays != null) out.add("Wide-day average over " + wideDays + " days.");
+                }
             }
             case "PULLBACK" -> {
                 out.add(idx + " pullback continuation: after the first leg out of the opening range, enters when a measured pullback rolls over.");

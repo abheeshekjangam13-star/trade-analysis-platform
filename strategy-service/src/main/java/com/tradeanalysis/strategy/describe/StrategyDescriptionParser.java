@@ -225,6 +225,13 @@ public class StrategyDescriptionParser {
             s.match("\\btarget\\s+" + NUM + "\\s*(x|×|times)\\s+the\\s+cup'?s?\\s+depth\\b", m -> s.setNum("cupTarget", m.group(1), 0, 5, m));
             s.match("\\btarget\\s+the\\s+(full\\s+)?cup'?s?\\s+depth\\b|\\bmeasured[- ]move\\s+target\\b", m -> s.set("cupTarget", "1", m, "Target: the cup's depth"));
             s.match("\\bno\\s+cup\\s+target\\b", m -> s.set("cupTarget", "0", m, "No cup target"));
+            s.match("\\bskip\\s+(the\\s+day\\s+)?after\\s+(a\\s+)?wide\\s+days?\\s*:?\\s*yesterday'?s\\s+range\\s+(over|above|more\\s+than)\\s+" + NUM
+                    + "\\s*(x|×|times)\\s+(its|the)\\s+(" + NUM + "[- ](day|session)\\s+)?average(\\s+range)?\\b", m -> {
+                s.setNum("maxPrevRangeRatio", m.group(4), 1, 5, m);
+                if (m.group(8) != null) s.setNum("prevRangeDays", m.group(8), 3, 60, m);
+            });
+            s.match("\\bno\\s+wide[- ]day\\s+skip\\b", m -> s.set("maxPrevRangeRatio", "0", m, "No wide-day skip"));
+            s.match("\\bwide[- ]day\\s+average\\s+over\\s+" + NUM + "\\s+(days|sessions)\\b", m -> s.setNum("prevRangeDays", m.group(1), 3, 60, m));
             s.builtin(CUP_HANDLE + "(\\s*:\\s*breakout\\s+from\\s+the\\s+morning\\s+rim\\s+after\\s+a\\s+cup\\s+and\\s+a\\s+shallow\\s+handle)?", "Cup and handle");
         }
 

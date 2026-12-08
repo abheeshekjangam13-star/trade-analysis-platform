@@ -30,10 +30,14 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  * - Stop: stopBufferPoints (default 5) below P (PE: above the handle's highest high), never more than maxStopPoints
  *   from entry when that is set. Target: targetPoints in favour when set, else cupTarget × D (0 = none). Checked on
  *   1-min candles, stop first; square-off at 15:20. trailAfterPoints protects the stop as in {@link FixedStopTrade.Protect}.
+ * - Wide-day skip (maxPrevRangeRatio, 0 = off): no trade when the previous session's range (high − low) is more than
+ *   maxPrevRangeRatio times the average range of the prevRangeDays (default 10) sessions before it. Big days tend to be
+ *   followed by two-way sessions, where the breakout from the rim fails. Without that many earlier sessions in the
+ *   data the filter can't decide and the day trades.
  *
  * Selected by {@code referenceMode=CUP_HANDLE}; see {@link BacktestEngine}. Parameters: those of
  * {@link FixedStopTrade.Basics} (directions default BOTH), rimEnd, cupMinPoints, cupMaxPoints, rimTolerance,
- * handleMax, handleEma, stopBufferPoints, cupTarget.
+ * handleMax, handleEma, stopBufferPoints, cupTarget, maxPrevRangeRatio, prevRangeDays.
  */
 @Component
 public class CupHandleEngine {
@@ -49,6 +53,13 @@ public class CupHandleEngine {
 
     /** Throws IllegalArgumentException with a readable message when the parameters don't fit this engine. */
     public static void validateParams(Params params) { Settings.from(params); }
+
+    /** Sessions of 5-minute history needed before the first day: the wide-day skip's prevRangeDays plus the previous session. */
+    static int sessionsNeeded(Params params) {
+        if (!handles(params)) return 0;
+        Settings s = Settings.from(params);
+        return s.maxPrevRangeRatio() > 0 ? s.prevRangeDays() + 1 : 0;
+    }
 
     public NiftyOpeningBreakoutEngine.BreakoutResult run(PriceSeries series, PriceSeries minutes, Params params,
                                                          Long strategyId, Instant now, LocalDate tradeFrom) {
@@ -82,6 +93,14 @@ public class CupHandleEngine {
             dayRange.compute(d, (k, v) -> v == null ? new int[]{idx, idx} : new int[]{v[0], idx});
         }
 
+        List<LocalDate> sessions = new ArrayList<>(dayRange.keySet());
+        Map<LocalDate, Double> sessionRange = new HashMap<>();
+        dayRange.forEach((d, r) -> {
+            double hi = -Double.MAX_VALUE, lo = Double.MAX_VALUE;
+            for (int i = r[0]; i <= r[1]; i++) { hi = Math.max(hi, bars.get(i).high().doubleValue()); lo = Math.min(lo, bars.get(i).low().doubleValue()); }
+            sessionRange.put(d, hi - lo);
+        });
+
         List<Signal> signals = new ArrayList<>();
         List<NiftyTradeLog> logs = new ArrayList<>(), openTrades = new ArrayList<>();
         List<NiftyOpeningBreakoutEngine.DayReport> days = new ArrayList<>();
@@ -101,6 +120,12 @@ public class CupHandleEngine {
             }
             if (MonthEndExpiry.skips(params, date)) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", MonthEndExpiry.reason(params, date), 0));
+                continue;
+            }
+
+            String wide = wideDay(cfg, sessions, sessionRange, date);
+            if (wide != null) {
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", wide, 0));
                 continue;
             }
 
@@ -142,6 +167,23 @@ public class CupHandleEngine {
             days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "TRADED", null, 1));
         }
         return new NiftyOpeningBreakoutEngine.BreakoutResult(signals, logs, days, openTrades);
+    }
+
+    /**
+     * Why the wide-day skip keeps {@code date} out, or null: the previous session's range is more than maxPrevRangeRatio
+     * times the average of the prevRangeDays sessions before it. Null too when it's off or there's too little history.
+     */
+    static String wideDay(Settings cfg, List<LocalDate> sessions, Map<LocalDate, Double> range, LocalDate date) {
+        if (cfg.maxPrevRangeRatio() <= 0) return null;
+        int k = sessions.indexOf(date);
+        int n = cfg.prevRangeDays();
+        if (k < n + 1) return null;
+        double prev = range.get(sessions.get(k - 1)), sum = 0;
+        for (int j = k - 1 - n; j < k - 1; j++) sum += range.get(sessions.get(j));
+        double avg = sum / n;
+        if (avg <= 0 || prev <= cfg.maxPrevRangeRatio() * avg) return null;
+        return String.format("Wide day before: the previous session's range %.2f is %.2fx the %d-session average %.2f (max %sx)",
+                prev, prev / avg, n, avg, num(cfg.maxPrevRangeRatio()));
     }
 
     /**
@@ -209,7 +251,8 @@ public class CupHandleEngine {
     private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
     record Settings(Basics basics, LocalTime rimEnd, double cupMinPoints, double cupMaxPoints, double rimTolerance,
-                    double handleMax, boolean handleEma, double stopBufferPoints, double cupTarget) {
+                    double handleMax, boolean handleEma, double stopBufferPoints, double cupTarget,
+                    double maxPrevRangeRatio, int prevRangeDays) {
         static final LocalTime DEFAULT_RIM_END = LocalTime.of(11, 0);
 
         static Settings from(Params p) {
@@ -236,7 +279,12 @@ public class CupHandleEngine {
             if (target < 0 || target > 5) throw new IllegalArgumentException("cupTarget must be 0 (none) to 5 times the cup's depth: " + target);
             if (target > 0 && b.targetPoints() > 0)
                 throw new IllegalArgumentException("Set either targetPoints or cupTarget, not both");
-            return new Settings(b, rimEnd, min, max, tol, handle, Boolean.parseBoolean(emaRaw), buffer, target);
+            double wide = p.doubleOr("maxPrevRangeRatio", 0);
+            if (wide != 0 && (wide < 1 || wide > 5))
+                throw new IllegalArgumentException("maxPrevRangeRatio must be 0 (off) or 1-5 times the average range: " + wide);
+            int look = p.intOr("prevRangeDays", 10);
+            if (look < 3 || look > 60) throw new IllegalArgumentException("prevRangeDays must be 3-60 sessions: " + look);
+            return new Settings(b, rimEnd, min, max, tol, handle, Boolean.parseBoolean(emaRaw), buffer, target, wide, look);
         }
     }
 }
