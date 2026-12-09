@@ -77,6 +77,11 @@ public class PortfolioController {
         return svc.run(id, windows, capital, symbol, maxDayLoss, oneSide, onePerSide);
     }
 
+    @DeleteMapping("/{id}/reports/{reportId}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete one stored report of the portfolio (and the backtests only it used)")
+    public void deleteReport(@PathVariable Long id, @PathVariable Long reportId) { svc.deleteReport(id, reportId); }
+
     @GetMapping("/{id}/reports")
     @Operation(summary = "Stored reports of a portfolio, newest first")
     public List<PortfolioReport> reports(@PathVariable Long id) { return svc.reports(id); }

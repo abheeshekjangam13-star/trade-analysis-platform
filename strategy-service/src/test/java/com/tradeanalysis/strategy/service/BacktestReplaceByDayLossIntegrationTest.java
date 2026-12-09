@@ -131,4 +131,66 @@ class BacktestReplaceByDayLossIntegrationTest {
         assertThat(stored.findValues("maxDayLoss").stream().map(n -> n.isNull() ? null : n.asDouble()).toList())
                 .containsExactlyInAnyOrder(6000.0, 10000.0, null);
     }
+
+    private JsonNode callAs(String user, MockHttpServletRequestBuilder req, int expected) throws Exception {
+        String body = mvc.perform(req.header("X-User", user).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        return body.isEmpty() ? null : json.readTree(body);
+    }
+
+    @Test
+    void aRunMadeBeforeTheStrategyChangedIsKept() throws Exception {
+        cannedBacktest();
+        long s = call(post("/api/strategies").content("""
+                {"name":"MDL edit","type":"NIFTY_OPENING_BREAKOUT","description":"d","parameters":{"directions":"CE"}}"""), 201)
+                .get("id").asLong();
+        JsonNode before = backtest(s, "100000", "6000");
+        // The trader edits the strategy after that run (StrategyService stamps parameters_changed_at).
+        jdbc.update("UPDATE strategy SET parameters_changed_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().plusSeconds(1)), s);
+        Thread.sleep(1100);
+        JsonNode after = backtest(s, "100000", "6000");    // same combination, new settings: the "before" run stays
+        assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE id = ?", before.get("id").asLong())).isEqualTo(1);
+        JsonNode again = backtest(s, "100000", "6000");    // re-run under the same new settings: replaces "after" only
+        assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE id = ?", after.get("id").asLong())).isZero();
+        assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE strategy_id = ?", s)).isEqualTo(2);
+        assertThat(again.get("id").asLong()).isNotEqualTo(before.get("id").asLong());
+    }
+
+    @Test
+    void reportBacktestsAreFlaggedAndStoredRunsCanBeDeleted() throws Exception {
+        cannedBacktest();
+        long s = call(post("/api/strategies").content("""
+                {"name":"MDL del","type":"NIFTY_OPENING_BREAKOUT","description":"d","parameters":{"directions":"CE"}}"""), 201)
+                .get("id").asLong();
+        long p = call(post("/api/portfolios").content("{\"name\":\"MDL del portfolio\",\"strategyIds\":[" + s + "]}"), 201)
+                .get("id").asLong();
+        JsonNode own = backtest(s, "100000", "6000");
+        JsonNode report = call(post("/api/portfolios/" + p + "/reports").param("windows", "30").param("capital", "100000")
+                .param("maxDayLoss", "6000"), 201).get(0);
+        long reportBacktest = report.get("items").get(0).get("backtestResultId").asLong();
+
+        // The strategy's list and the trade rows say which backtests a portfolio report ran.
+        JsonNode list = call(get("/api/backtests/" + s), 200);
+        for (JsonNode b : list) {
+            boolean fromReport = b.get("id").asLong() == reportBacktest;
+            assertThat(b.get("fromReport").asBoolean()).as("backtest %s", b.get("id")).isEqualTo(fromReport);
+        }
+        assertThat(call(get("/api/nifty-trades/backtest/" + reportBacktest), 200).get(0).get("backtestFromReport").asBoolean()).isTrue();
+        assertThat(call(get("/api/nifty-trades/backtest/" + own.get("id").asText()), 200).get(0).get("backtestFromReport").asBoolean()).isFalse();
+
+        // Someone else can't delete them; a report's backtest goes only with its report.
+        callAs("mdl-other", delete("/api/backtests/" + own.get("id").asText()), 404);
+        callAs("mdl-other", delete("/api/portfolios/" + p + "/reports/" + report.get("id").asText()), 404);
+        call(delete("/api/backtests/" + reportBacktest), 409);
+
+        call(delete("/api/backtests/" + own.get("id").asText()), 204);
+        assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE id = ?", own.get("id").asLong())).isZero();
+        assertThat(count("SELECT COUNT(*) FROM nifty_trade_log WHERE backtest_result_id = ?", own.get("id").asLong())).isZero();
+
+        call(delete("/api/portfolios/" + p + "/reports/" + report.get("id").asText()), 204);
+        assertThat(call(get("/api/portfolios/" + p + "/reports"), 200)).isEmpty();
+        assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE id = ?", reportBacktest)).isZero();
+        call(delete("/api/portfolios/" + p + "/reports/" + report.get("id").asText()), 404);
+    }
 }

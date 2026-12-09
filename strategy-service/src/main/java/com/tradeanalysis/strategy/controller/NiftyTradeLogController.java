@@ -38,9 +38,11 @@ public class NiftyTradeLogController {
             capital.put(b.getId(), b.getInitialCapital());
             if (b.getMaxDayLoss() != null) dayLoss.put(b.getId(), b.getMaxDayLoss());
         });
+        java.util.Set<Long> fromReports = svc.fromReports(ids);
         for (NiftyTradeLog t : trades) if (t.getBacktestResultId() != null) {
             t.setBacktestCapital(capital.get(t.getBacktestResultId()));
             t.setBacktestMaxDayLoss(dayLoss.get(t.getBacktestResultId()));
+            t.setBacktestFromReport(fromReports.contains(t.getBacktestResultId()));
         }
         estimates.estimate(trades, capital);
         return trades;
