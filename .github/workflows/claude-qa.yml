@@ -1,0 +1,49 @@
+name: Senior QA review
+
+# Claude reviews each push with the senior-qa checklist (.claude/agents/senior-qa.md) and posts the result as a
+# commit comment. Tests run in ci.yml; this job only reviews. Skipped until the ANTHROPIC_API_KEY secret is set.
+on:
+  push:
+    branches: [main, staging]
+  workflow_dispatch:
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # commit comments
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - name: No API key yet
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Add the ANTHROPIC_API_KEY repository secret to enable the senior QA review."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          fetch-depth: 0
+      - name: Commit range
+        if: env.HAS_KEY == 'true'
+        id: range
+        run: |
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then before="${{ github.sha }}~1"; fi
+          echo "range=$before..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the senior-qa reviewer. Read .claude/agents/senior-qa.md and follow its checklist and report format
+            for this push to ${{ github.repository }} (${{ github.ref_name }}), commit range ${{ steps.range.outputs.range }}.
+            Only this repository is checked out: list backend/UI contract items to verify in the other repo under Missing.
+            Do NOT run Maven or npm (the CI workflow runs the tests); write "Checks run: see CI workflow".
+            Do NOT edit, commit or push anything, and do not run qa-mark.sh.
+            Post the report as ONE commit comment:
+            gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments -f body="<report>"
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(git ls-tree:*),Bash(gh api:*)"
