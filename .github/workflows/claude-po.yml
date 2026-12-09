@@ -1,0 +1,62 @@
+name: Product owner review
+
+# On demand only: Claude reviews a commit range (or a named screen/feature) as the senior product owner
+# (.claude/agents/senior-po.md) and posts its numbered suggestions as a commit comment, for the user to pick from.
+on:
+  workflow_dispatch:
+    inputs:
+      range:
+        description: "Commit range to review (default: the last commit), e.g. abc123..def456"
+        required: false
+      focus:
+        description: "Or a screen / feature to review instead, e.g. 'Trades page on mobile'"
+        required: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # the commit comment
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: No API key yet
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::error::Add the ANTHROPIC_API_KEY repository secret to run the product owner review."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What to review
+        id: what
+        env:
+          RANGE: ${{ inputs.range }}
+          FOCUS: ${{ inputs.focus }}
+        run: |
+          if [ -n "$FOCUS" ]; then echo "what=the $FOCUS (current code on ${GITHUB_REF_NAME})" >> "$GITHUB_OUTPUT"
+          else echo "what=commit range ${RANGE:-$GITHUB_SHA~1..$GITHUB_SHA}" >> "$GITHUB_OUTPUT"; fi
+      - uses: anthropics/claude-code-action@v1
+        id: claude
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            You are the senior product owner. Read .claude/agents/senior-po.md and follow it exactly for
+            ${{ steps.what.outputs.what }} in ${{ github.repository }}.
+            Only this repository is checked out. If docs/product-decisions.md is not here, say so under "Skipped" and
+            mark anything that needs the other repo (backend or UI) clearly.
+            Do not edit anything. Return the full report in the `report` field.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Bash(git log:*),Bash(git show:*),Bash(git diff:*)"
+            --json-schema '{"type":"object","properties":{"report":{"type":"string"}},"required":["report"]}'
+      - name: Post the suggestions as a commit comment
+        if: steps.claude.outputs.structured_output != ''
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          printf '%s' "$OUT" | jq -r '"### Product owner review\n\nReply in Claude Code with the IDs you want, e.g. \"take PO-2, PO-5\".\n\n````\n\(.report)\n````"' > comment.md
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.md >/dev/null
