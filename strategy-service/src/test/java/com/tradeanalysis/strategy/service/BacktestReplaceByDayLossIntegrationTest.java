@@ -175,6 +175,9 @@ class BacktestReplaceByDayLossIntegrationTest {
         for (JsonNode b : list) {
             boolean fromReport = b.get("id").asLong() == reportBacktest;
             assertThat(b.get("fromReport").asBoolean()).as("backtest %s", b.get("id")).isEqualTo(fromReport);
+            // A report's backtest carries the max day loss the report applied; the user's own run has none here.
+            if (fromReport) assertThat(b.get("reportMaxDayLoss").asDouble()).isEqualTo(6000.0);
+            else assertThat(b.get("reportMaxDayLoss").isNull()).isTrue();
         }
         assertThat(call(get("/api/nifty-trades/backtest/" + reportBacktest), 200).get(0).get("backtestFromReport").asBoolean()).isTrue();
         assertThat(call(get("/api/nifty-trades/backtest/" + own.get("id").asText()), 200).get(0).get("backtestFromReport").asBoolean()).isFalse();

@@ -310,16 +310,18 @@ public class TradingController {
 
     @GetMapping("/positions/history")
     @Operation(summary = "Strategy positions (paper and live) between two days, oldest first: for the dashboard's history "
-            + "(default the last 90 days, at most " + MAX_HISTORY_DAYS + " days). Non-admins see their own, without deleted strategies' paper trades")
+            + "(default the last 90 days, at most " + MAX_HISTORY_DAYS + " days). Non-admins see their own, without deleted strategies' paper trades; "
+            + "admins everyone's, or with mine=true only their own (the dashboard)")
     public List<LivePosition> positionHistory(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "false") boolean mine) {
         LocalDate end = to == null ? orders.today() : to;
         LocalDate start = from == null ? end.minusDays(89) : from;
         if (start.isAfter(end)) throw new TradingException("'from' must not be after 'to'");
         if (start.plusDays(MAX_HISTORY_DAYS).isBefore(end))
             throw new TradingException("Pick at most " + MAX_HISTORY_DAYS + " days");
-        return trading.isAdmin() ? positionRepo.findByTradeDateBetweenOrderByTradeDateAscOpenedAtAsc(start, end)
+        return trading.isAdmin() && !mine ? positionRepo.findByTradeDateBetweenOrderByTradeDateAscOpenedAtAsc(start, end)
                 : trading.withoutDeletedStrategies(positionRepo.findByTradeDateBetweenAndUserIdOrderByTradeDateAscOpenedAtAsc(
                         start, end, CurrentUser.id().orElseThrow()), LivePosition::getStrategyId, LivePosition::getMode);
     }

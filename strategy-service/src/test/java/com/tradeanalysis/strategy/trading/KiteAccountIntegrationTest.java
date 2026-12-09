@@ -244,6 +244,14 @@ class KiteAccountIntegrationTest {
         assertThat(mine.get(1).get("tradeDate").asText()).isEqualTo("2026-10-15");
         assertThat(call(get("/api/trading/positions/history?from=2026-10-01&to=2026-11-30"), "hist_b", 200)).hasSize(1);
 
+        // admins see everyone's, and with mine=true only their own (the dashboard): none here
+        call(get("/api/trading/kite-account"), "hist_admin", 200);
+        jdbc.update("INSERT INTO app_user_role (user_id, role_id) SELECT u.id, r.id FROM app_user u, app_role r "
+                + "WHERE u.username = 'hist_admin' AND r.name = 'ADMIN'");
+        assertThat(call(get("/api/trading/positions/history?from=2026-10-01&to=2026-11-30"), "hist_admin", 200).size()).isGreaterThanOrEqualTo(3);
+        assertThat(call(get("/api/trading/positions/history?from=2026-10-01&to=2026-11-30&mine=true"), "hist_admin", 200)).isEmpty();
+        assertThat(call(get("/api/trading/positions/history?from=2026-10-01&to=2026-10-31&mine=true"), "hist_a", 200)).hasSize(2);   // no change for users
+
         call(get("/api/trading/positions/history?from=2025-01-01&to=2026-11-30"), "hist_a", 400);   // more than 400 days
         call(get("/api/trading/positions/history?from=2026-11-30&to=2026-10-01"), "hist_a", 400);   // from after to
     }

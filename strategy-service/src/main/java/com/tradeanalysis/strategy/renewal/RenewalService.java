@@ -130,8 +130,8 @@ public class RenewalService {
         for (AppUser u : all) {
             if (!u.isLiveAccess() || withKiteCard.contains(u.getId())) continue;
             out.add(new Upkeep("kite-user-" + u.getId(), null, "KITE_APP", "Kite Connect app: " + u.getUsername(),
-                    "Zerodha developer app (yearly subscription) used for " + u.getUsername() + "'s live orders",
-                    u.getId(), null, null, "MANUAL", "Add date", false, true, null, "YEAR", "YEARLY"));
+                    "Zerodha developer app (monthly subscription) used for " + u.getUsername() + "'s live orders",
+                    u.getId(), null, null, "MANUAL", "Add date", false, true, null, "MONTH", "MONTHLY"));
         }
         for (String domain : lookups.domains()) {
             RenewalLookups.Lookup l = lookups.domain(domain);

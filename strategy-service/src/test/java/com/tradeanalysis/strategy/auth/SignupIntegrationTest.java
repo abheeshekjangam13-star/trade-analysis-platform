@@ -68,6 +68,9 @@ class SignupIntegrationTest {
         call(post("/api/auth/signup").content(signup("ravi", "ravi@example.com", null, "GOLD")), null, 400);
         call(post("/api/auth/signup").content(signup("ravi", "not-an-email", "9876543210", "GOLD")), null, 400);
         call(post("/api/auth/signup").content(signup("ravi", "ravi@example.com", "12345", "GOLD")), null, 400);
+        // A username can't be an email address (it would show as the username everywhere)
+        JsonNode emailName = call(post("/api/auth/signup").content(signup("ravi@example.com", "ravi@example.com", "9876543210", "GOLD")), null, 400);
+        assertThat(emailName.toString()).contains("isn't your email address");
         // the Terms and Conditions must be accepted: left out or false is refused, and no account is made
         JsonNode noTerms = call(post("/api/auth/signup").content(signup("ravi", "ravi@example.com", "9876543210", "GOLD")
                 .replace("\"acceptTerms\":true,", "")), null, 400);

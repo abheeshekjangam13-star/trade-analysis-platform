@@ -467,7 +467,7 @@ final class UserEmails {
         if (to.editStrategies() && !from.editStrategies()) g.add("• Edit your strategies");
         if (to.maxDeletes() == Plan.UNLIMITED && from.maxDeletes() != Plan.UNLIMITED) g.add("• Delete without a limit (now " + from.maxDeletes() + ")");
         if (to.paperTrading() && !from.paperTrading()) g.add("• Portfolios, reports and paper trading");
-        if (to.liveTrading() && !from.liveTrading()) g.add("• Live trading on your own Kite account");
+        if (to.liveTrading() && !from.liveTrading()) g.add("• Live trading on your own Kite or Angel One account");
         return g;
     }
 

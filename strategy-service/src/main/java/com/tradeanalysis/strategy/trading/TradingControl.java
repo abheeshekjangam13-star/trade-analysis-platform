@@ -47,7 +47,7 @@ public class TradingControl {
     }
 
     public static final String DEFAULT_RESTRICTED_MESSAGE =
-            "We are facing an issue with live trading and will resolve it soon. Paper trading works as usual.";
+            "Live trading is open to selected accounts for now. Your strategies keep paper trading as usual; we'll let you know when live trading opens for you.";
 
     public boolean isLiveRestricted()   { return liveRestricted; }
     /** The message users without live access see while live trading is restricted. */
