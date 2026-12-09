@@ -43,7 +43,31 @@ check 2 "$A" 'git status && git -c k=v push origin HEAD:main && echo done; cd '"
 # Override only as a leading assignment
 check 0 "$B" 'QA_SKIP=1 git push'
 check 2 "$B" 'git push # QA_SKIP=1'
+# Round 2: newlines, subshells, substitutions, keywords, wrappers, shell flag clusters
+check 2 "$B" $'git status\ngit push'
+check 2 "$B" '(git push)'
+check 2 "$B" '{ git push; }'
+check 2 "$B" 'echo $(git push)'
+check 2 "$B" 'echo `git push`'
+check 2 "$B" 'if true; then git push; fi'
+check 2 "$B" 'time git push'
+check 2 "$B" 'env GIT_TRACE=1 git push'
+check 2 "$B" 'nohup git push &'
+check 2 "$B" 'sudo -u someone git push'
+check 2 "$B" 'bash -lc "git push"'
+check 2 "$B" 'git push>/dev/null'
+check 0 "$A" $'git status\ngit push'
+# Round 2: redirections and option values are not refspecs; deletes ship nothing
+check 0 "$A" 'git push origin main 2>&1'
+check 0 "$A" 'git push origin main 2>&1 | tail -3'
+check 0 "$A" 'git push origin main > /tmp/log'
+check 0 "$A" 'git push -o ci.skip origin main'
+check 0 "$B" 'git push origin --delete old-branch'
+check 0 "$B" "$(printf 'git commit -m "$(cat <<%sEOF%s\nfix: push button wording\nEOF\n)"' "'" "'")"
 # Deploys (the sibling repos don't exist here, so a deploy is blocked)
+check 2 "$A" 'ssh trade-app bash /opt/x/deploy/gcp/03-deploy.sh'
+check 2 "$A" 'sudo bash /opt/x/deploy/gcp/03-deploy.sh'
+
 check 2 "$A" 'bash /opt/trade/trade-analysis-platform/deploy/gcp/03-deploy.sh'
 check 2 "$A" "gcloud compute ssh trade-app --zone z --command 'bash /opt/x/deploy/gcp/03-deploy.sh'"
 # A squash/rebase with the same tree as a passed commit passes; different content does not
