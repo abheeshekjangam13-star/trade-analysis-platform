@@ -159,6 +159,14 @@ def resolve(base, d):
     return os.path.normpath(d if os.path.isabs(d) else os.path.join(base, d))
 
 
+def git_subcommand(argv):
+    """The subcommand of a git command line, skipping global options and their values (-C dir, -c k=v, …)."""
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in GIT_GLOBAL_WITH_ARG else 1
+    return argv[i] if i < len(argv) else None
+
+
 def check_push(argv, cwd):
     """argv starts at 'git'. Returns True if it was a push (checked), False otherwise."""
     i, d = 1, cwd
@@ -177,8 +185,8 @@ def check_push(argv, cwd):
     rest = []
     while k < len(args):
         a = args[k]
-        if a in ("--delete", "-d"):
-            return True                          # deleting a remote branch ships nothing
+        if a in ("--delete", "-d", "--help", "-h", "--dry-run", "-n"):
+            return True                          # deletes, help and dry runs ship nothing
         if a in PUSH_OPTS_WITH_ARG:
             k += 2; continue
         if not a.startswith("-"):
@@ -256,7 +264,7 @@ def walk(cmd, cwd, project, depth=0):
                 walk(argv[flag + 1], d, project, depth + 1)
             continue
         if prog == "git":
-            sub = next((a for a in argv[1:] if not a.startswith("-") and a not in GIT_GLOBAL_WITH_ARG), None)
+            sub = git_subcommand(argv)
             if sub == "push" and moved:
                 block(f"this command runs `git {moved}` and then pushes the new commit, which QA hasn't seen; "
                       "push in a separate command after the senior-qa agent passes it.")
