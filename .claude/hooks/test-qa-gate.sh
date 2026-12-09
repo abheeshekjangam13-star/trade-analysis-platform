@@ -64,6 +64,21 @@ check 0 "$A" 'git push origin main > /tmp/log'
 check 0 "$A" 'git push -o ci.skip origin main'
 check 0 "$B" 'git push origin --delete old-branch'
 check 0 "$B" "$(printf 'git commit -m "$(cat <<%sEOF%s\nfix: push button wording\nEOF\n)"' "'" "'")"
+# Round 3: commit-and-push in one command; heredoc / quoted text is not a command
+check 2 "$A" 'git commit --allow-empty -m "x" && git push'
+check 2 "$A" 'git pull && git push origin main'
+check 0 "$B" "$(printf 'git commit -m "$(cat <<%sEOF%s\nblocks `git push` until QA\nrun `03-deploy.sh` as the normal user\ndon%st let git push skip QA\nEOF\n)"' "'" "'" "'")"
+check 0 "$B" "$(printf 'git commit -F - <<%sEOF%s\ngit push now needs QA\nEOF' "'" "'")"
+check 0 "$B" "$(printf 'gh pr create --title t --body "$(cat <<%sEOF%s\n`git push` and `03-deploy.sh`\nEOF\n)"' "'" "'")"
+check 0 "$B" "git commit -m 'blocks \`git push\` now'"
+# Round 3: more wrappers
+check 2 "$B" 'timeout 60 git push'
+check 2 "$B" 'nice -n 10 git push'
+check 2 "$A" "pushd $B && git push"
+check 2 "$B" 'eval "git push"'
+check 2 "$B" 'for r in . ; do git -C $r push; done'
+check 2 "$A" 'timeout 600 bash deploy/gcp/03-deploy.sh'
+check 2 "$A" 'gcloud compute ssh trade-app --command "bash -lc /opt/x/03-deploy.sh"'
 # Deploys (the sibling repos don't exist here, so a deploy is blocked)
 check 2 "$A" 'ssh trade-app bash /opt/x/deploy/gcp/03-deploy.sh'
 check 2 "$A" 'sudo bash /opt/x/deploy/gcp/03-deploy.sh'

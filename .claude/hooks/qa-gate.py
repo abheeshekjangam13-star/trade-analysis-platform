@@ -13,7 +13,13 @@ PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec
 SHELLS = {"sh", "bash", "zsh"}
 # Words that run the command after them: skipped (with their options) to find the real program.
 PREFIXES = {"!", "{", "}", "then", "do", "else", "elif", "if", "while", "until", "time", "command", "exec", "nohup",
-            "builtin", "env", "sudo", "xargs", "nice", "caffeinate"}
+            "builtin", "env", "sudo", "xargs", "nice", "caffeinate", "timeout", "gtimeout"}
+# Options of those words that take a value as a separate token.
+PREFIX_OPTS_WITH_ARG = {"sudo": {"-u", "-g", "-h", "-p", "-C"}, "nice": {"-n"}, "xargs": {"-n", "-I", "-P", "-L", "-s", "-d", "-E"},
+                        "timeout": {"-s", "-k", "--signal", "--kill-after"}, "gtimeout": {"-s", "-k"}}
+# git subcommands that move HEAD or a ref: a push after one of them in the same command ships an unchecked commit.
+MOVES_HEAD = {"commit", "merge", "rebase", "cherry-pick", "revert", "pull", "am", "reset", "checkout", "switch",
+              "update-ref"}
 SEPARATORS = set(";&|\n()")
 
 
@@ -54,12 +60,53 @@ def passed(d, rev):
     return False, sha[:7]
 
 
+def strip_heredocs(cmd):
+    """Removes heredoc bodies (their text is data, not commands): from the line after <<DELIM to the DELIM line."""
+    out, lines, i = [], cmd.split("\n"), 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        delims = [m.group(3) for m in re.finditer(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", line)]
+        i += 1
+        for d in delims:
+            while i < len(lines) and lines[i].strip() != d:
+                i += 1
+            if i < len(lines):
+                out.append(lines[i].replace(d, "", 1))   # keep what follows the delimiter, e.g. `EOF\n)"`
+                i += 1
+    return "\n".join(out)
+
+
+def substitutions(cmd):
+    """Contents of $(...) and `...` that the shell would run: not inside single quotes."""
+    found, i, n, single = [], 0, len(cmd), False
+    while i < n:
+        c = cmd[i]
+        if c == "\\" and not single:
+            i += 2; continue
+        if c == "'":
+            single = not single
+        elif not single and cmd.startswith("$(", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                depth += {"(": 1, ")": -1}.get(cmd[j], 0)
+                j += 1
+            found.append(cmd[i + 2:j - 1]); i = j; continue
+        elif not single and c == "`":
+            j = cmd.find("`", i + 1)
+            if j < 0:
+                break
+            found.append(cmd[i + 1:j]); i = j + 1; continue
+        i += 1
+    return found
+
+
 def segments(cmd):
     """
     Splits a shell command into simple commands (token lists) on && || ; | & newlines and ( ), dropping redirections
     (2>&1, > file); None if unparseable. $(...) and backtick contents are returned as extra commands to check.
     """
-    inner = re.findall(r"\$\(([^()]*)\)", cmd) + re.findall(r"`([^`]*)`", cmd)
+    inner = substitutions(cmd)
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>\n")
         lex.whitespace = " \t\r"
@@ -95,11 +142,15 @@ def strip_env(tokens):
     while i < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[i]):
         i += 1
     env, rest = tokens[:i], tokens[i:]
-    while rest and os.path.basename(rest[0]) in PREFIXES:
-        word, rest = os.path.basename(rest[0]), rest[1:]
+    while rest and os.path.basename(rest[0]).lstrip("\\") in PREFIXES:
+        word, rest = os.path.basename(rest[0]).lstrip("\\"), rest[1:]
         while rest and (rest[0].startswith("-") or (word == "env" and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0]))):
-            takes_arg = word == "sudo" and rest[0] in ("-u", "-g", "-h", "-p")
+            takes_arg = rest[0] in PREFIX_OPTS_WITH_ARG.get(word, ())
             rest = rest[2:] if takes_arg else rest[1:]
+        if word in ("timeout", "gtimeout") and rest:
+            rest = rest[1:]                      # the duration
+    if rest:
+        rest = [rest[0].lstrip("\\")] + rest[1:]   # \git
     return env, rest
 
 
@@ -120,8 +171,8 @@ def check_push(argv, cwd):
             i += 1
     if i >= len(argv) or argv[i] != "push":
         return False
-    if not git(d, "rev-parse", "--git-dir"):
-        return True
+    if "$" in d or not git(d, "rev-parse", "--git-dir"):
+        block(f"can't tell which repository this push ships ({d}); push with a plain path after QA.")
     args, k = argv[i + 1:], 0
     rest = []
     while k < len(args):
@@ -151,7 +202,7 @@ def deploy_branches(tokens):
     text = " ".join(tokens)
     prog = os.path.basename(tokens[0]) if tokens else ""
     runs_script = (prog in SHELLS and any(t.endswith("03-deploy.sh") for t in tokens[1:])) or prog == "03-deploy.sh"
-    remote = (prog == "ssh" or (prog == "gcloud" and "ssh" in tokens)) and re.search(r"(bash|sh|\./)\S*\s*\S*03-deploy\.sh", text)
+    remote = (prog == "ssh" or (prog == "gcloud" and "ssh" in tokens)) and "03-deploy.sh" in text
     if not (runs_script or remote):
         return None
     if "trade-staging" in tokens:
@@ -178,6 +229,7 @@ def check_deploy(branches, project):
 
 
 def walk(cmd, cwd, project, depth=0):
+    cmd = strip_heredocs(cmd)
     segs, inner = segments(cmd)
     if depth < 3:
         for sub in inner:
@@ -186,7 +238,7 @@ def walk(cmd, cwd, project, depth=0):
         if re.search(r"\bgit\b.*\bpush\b|03-deploy\.sh", cmd):
             block("couldn't parse this command to check it; simplify it (one git push / deploy per command).")
         return
-    d = cwd
+    d, moved = cwd, None
     for seg in segs:
         env, argv = strip_env(seg)
         if "QA_SKIP=1" in env:
@@ -194,14 +246,22 @@ def walk(cmd, cwd, project, depth=0):
         if not argv:
             continue
         prog = os.path.basename(argv[0])
-        if prog == "cd" and len(argv) > 1:
+        if prog in ("cd", "pushd") and len(argv) > 1:
             d = resolve(d, argv[1]); continue
+        if prog == "eval" and depth < 3:
+            walk(" ".join(argv[1:]), d, project, depth + 1); continue
         flag = next((k for k, a in enumerate(argv[1:], 1) if re.match(r"^-[a-z]*c[a-z]*$", a)), None)
         if prog in SHELLS and flag is not None and depth < 3:
             if flag + 1 < len(argv):
                 walk(argv[flag + 1], d, project, depth + 1)
             continue
         if prog == "git":
+            sub = next((a for a in argv[1:] if not a.startswith("-") and a not in GIT_GLOBAL_WITH_ARG), None)
+            if sub == "push" and moved:
+                block(f"this command runs `git {moved}` and then pushes the new commit, which QA hasn't seen; "
+                      "push in a separate command after the senior-qa agent passes it.")
+            if sub in MOVES_HEAD:
+                moved = sub
             check_push(argv, d); continue
         branches = deploy_branches(argv)
         if branches:
