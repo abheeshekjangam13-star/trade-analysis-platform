@@ -12,12 +12,15 @@ Every change is validated by the `senior-qa` agent (`.claude/agents/senior-qa.md
    SysGrow checklist and replies PASS or NEEDS WORK with findings and what is missing.
 3. NEEDS WORK: fix, commit, run it again. Tell the user what it found.
 4. PASS: it records the commit (`.claude/hooks/qa-mark.sh`); only then push and deploy.
+5. Merging into `main` or `staging`: a fast-forward or squash of passed work passes as is (same tree). A real merge
+   commit (e.g. main into staging) gets its own senior-qa run before it is pushed or deployed.
 
-The `qa-gate.sh` hook blocks `git push` and `03-deploy.sh` for commits that have not passed. `QA_SKIP=1` in the
-command overrides it; use that only when the user asks for it.
+The `qa-gate.py` hook blocks `git push` and `03-deploy.sh` for commits that have not passed (a deploy checks both
+repos' `origin/main` for `trade-app`, `origin/staging` for `trade-staging`). A leading `QA_SKIP=1 ` on the command
+overrides it; use that only when the user asks for it. Test the gate with `bash .claude/hooks/test-qa-gate.sh`.
 
-GitHub Actions also run on every push to `main`/`staging`: `ci.yml` runs all tests, and `claude-qa.yml` posts the same
-senior-QA review as a commit comment (needs the `ANTHROPIC_API_KEY` repo secret).
+GitHub Actions: `ci.yml` runs all tests on every push and PR; after CI on `main`/`staging`, `claude-qa.yml` posts the
+same senior-QA review as a commit comment (needs the `ANTHROPIC_API_KEY` repo secret).
 
 ## Deploy
 

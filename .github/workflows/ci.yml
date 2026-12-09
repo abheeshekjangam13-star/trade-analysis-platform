@@ -2,13 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, staging]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # never cancel a main/staging run
 
 jobs:
   test:

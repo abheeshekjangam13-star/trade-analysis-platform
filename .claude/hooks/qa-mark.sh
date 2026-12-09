@@ -10,5 +10,5 @@ fi
 sha=$(git -C "$dir" rev-parse HEAD)
 store="$(cd "$dir" && cd "$(git rev-parse --git-common-dir)" && pwd)/qa-pass"
 mkdir -p "$store"
-date -u +%FT%TZ > "$store/$sha"
+printf 'tree %s\nmarked %s\n' "$(git -C "$dir" rev-parse "HEAD^{tree}")" "$(date -u +%FT%TZ)" > "$store/$sha"
 echo "qa-mark: $(basename "$(git -C "$dir" rev-parse --show-toplevel)") $sha passed QA"
