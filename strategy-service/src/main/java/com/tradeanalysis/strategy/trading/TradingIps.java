@@ -31,9 +31,10 @@ public class TradingIps {
     public record Overview(List<GroupView> groups, Map<Long, String> userGroups, List<String> unknownGroups) {}
 
     /**
-     * What a user registers on their own broker app. publicIp is set only for a dedicated IP: the user's own group,
-     * set up on this server with a known IP. pending = no dedicated IP yet (new users are in the "default" group, which
-     * is this server's own IP and belongs to nobody), so the user is told it is being set up instead.
+     * What a user registers on their own broker app. publicIp is set only for an IP that is really theirs: their own
+     * group, set up on this server; or the "default" group (this server's own IP) for users on the live-access
+     * allowlist, whose family that IP is registered to (sysgrow.in). pending = no IP of their own yet (new users are in
+     * the default group): the user is told it is being set up instead of being shown a shared IP.
      */
     public record MyIp(String group, String publicIp, boolean configured, boolean pending) {}
 
@@ -100,11 +101,13 @@ public class TradingIps {
     /** The caller's group and the IP to register on their own Kite / Angel One app. */
     public MyIp mine() {
         Long me = CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
-        String name = EgressGroups.nameOf(users.findById(me).map(AppUser::getEgressGroup).orElse(null));
+        AppUser u = users.findById(me).orElse(null);
+        String name = EgressGroups.nameOf(u == null ? null : u.getEgressGroup());
         Optional<EgressGroups.Group> g = egress.find(name);
-        // The default group is this server's own IP, not a dedicated one: never show it as the user's (as the
-        // live-trading email, LiveTradingAnnouncement.tradingIp, already does).
-        String ip = EgressGroups.DEFAULT.equals(name) ? null : g.map(EgressGroups.Group::publicIp).orElse(null);
+        // The default group is this server's own IP: only the allowlisted live family it belongs to may see it as
+        // theirs. Everyone else (every new user) has no IP of their own yet.
+        boolean own = !EgressGroups.DEFAULT.equals(name) || (u != null && u.isLiveAccess());
+        String ip = own ? g.map(EgressGroups.Group::publicIp).orElse(null) : null;
         return new MyIp(name, ip, g.isPresent(), ip == null);
     }
 }

@@ -147,7 +147,16 @@ class LiveTradingAnnouncementIntegrationTest {
             assertThat(r.get("publicIp").isNull()).isTrue();
             assertThat(r.get("pending").asBoolean()).isTrue();
         }
+        // On the live-access allowlist in the default group (Usha on sysgrow.in): the server's IP is their family's.
         set("prem", Plan.PREMIUM, null);
+        AppUser p = users.findByUsernameIgnoreCase("prem").orElseThrow();
+        p.setLiveAccess(true);
+        users.save(p);
+        JsonNode allowed = call(get("/api/trading/my-ip"), "prem", 200);
+        assertThat(allowed.get("publicIp").asText()).isEqualTo("34.93.182.13");
+        assertThat(allowed.get("pending").asBoolean()).isFalse();
+        p.setLiveAccess(false);
+        users.save(p);
     }
 
     @Test @Order(4)

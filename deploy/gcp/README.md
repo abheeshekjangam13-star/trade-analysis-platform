@@ -302,7 +302,7 @@ never overwritten.
 Zerodha (and Angel One) accept API orders only from the static IP registered on the user's app, and one static IP may
 be shared only within a family. Each family trading live is a **trading IP group**:
 
-- `default` is the trading VM's own static IP (production: `34.14.193.35`, Usha's family).
+- `default` is the trading VM's own static IP (production: `34.14.193.35`, Usha's family). Users see it as their trading IP only when they are on the live-access allowlist; everyone else in `default` (every new user) is told their IP is being set up until the admin moves them to their own group.
 - Every other group has its own small proxy VM with its own static IP. The app sends that group's users' broker calls
   through it (HTTPS CONNECT: the proxy never sees keys or tokens). There is **never a fallback** to another group's IP.
 
