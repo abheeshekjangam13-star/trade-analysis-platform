@@ -25,7 +25,7 @@ public class NiftyTradeLogController {
     }
 
     /**
-     * Adds each trade's backtest capital, estimated option premium and capital used (vs that capital); see
+     * Adds each trade's backtest capital and max day loss, estimated option premium and capital used (vs that capital); see
      * OptionEstimates. The same trade is stored once per backtest, and backtests run with different capitals size it
      * with different lots, so callers need the capital to tell those copies apart.
      */
@@ -33,8 +33,17 @@ public class NiftyTradeLogController {
         java.util.Set<Long> ids = new java.util.HashSet<>();
         for (NiftyTradeLog t : trades) if (t.getBacktestResultId() != null) ids.add(t.getBacktestResultId());
         java.util.Map<Long, Double> capital = new java.util.HashMap<>();
-        backtests.findAllById(ids).forEach(b -> capital.put(b.getId(), b.getInitialCapital()));
-        for (NiftyTradeLog t : trades) if (t.getBacktestResultId() != null) t.setBacktestCapital(capital.get(t.getBacktestResultId()));
+        java.util.Map<Long, Double> dayLoss = new java.util.HashMap<>();
+        backtests.findAllById(ids).forEach(b -> {
+            capital.put(b.getId(), b.getInitialCapital());
+            if (b.getMaxDayLoss() != null) dayLoss.put(b.getId(), b.getMaxDayLoss());
+        });
+        java.util.Set<Long> fromReports = svc.fromReports(ids);
+        for (NiftyTradeLog t : trades) if (t.getBacktestResultId() != null) {
+            t.setBacktestCapital(capital.get(t.getBacktestResultId()));
+            t.setBacktestMaxDayLoss(dayLoss.get(t.getBacktestResultId()));
+            t.setBacktestFromReport(fromReports.contains(t.getBacktestResultId()));
+        }
         estimates.estimate(trades, capital);
         return trades;
     }

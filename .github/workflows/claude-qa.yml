@@ -1,0 +1,75 @@
+name: Senior QA review
+
+# After CI finishes on main/staging, Claude reviews the pushed commits with the senior-qa checklist
+# (.claude/agents/senior-qa.md) and the result is posted as a commit comment. Claude only reads the code: the
+# comment is posted by a separate step from its structured output. Skipped until the ANTHROPIC_API_KEY secret is set.
+# (claude-code-action does not accept `push` events, hence workflow_run.)
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, staging]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to review (default: the branch head)"
+        required: false
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # the commit comment
+      actions: read     # find the previous CI run
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+      CI_RESULT: ${{ github.event.workflow_run.conclusion || 'not run' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: No API key yet
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Add the ANTHROPIC_API_KEY repository secret to enable the senior QA review."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - name: Commit range (since the previous CI run on this branch)
+        if: env.HAS_KEY == 'true'
+        id: range
+        run: |
+          prev=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --branch "$BRANCH" --event push --json headSha \
+                   --jq "[.[] | select(.headSha != \"$SHA\")][0].headSha" 2>/dev/null || true)
+          if [ -n "$prev" ] && git merge-base --is-ancestor "$prev" "$SHA" 2>/dev/null; then base=$prev
+          elif git rev-parse -q --verify "$SHA^" >/dev/null; then base="$SHA^"
+          else base=""; fi   # the repository's first commit: review it alone
+          echo "range=${base:+$base..}$SHA" >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_KEY == 'true'
+        id: claude
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            You are the senior-qa reviewer. Read .claude/agents/senior-qa.md and follow its checklist and report format
+            for the push to ${{ github.repository }} (${{ env.BRANCH }}), commit range ${{ steps.range.outputs.range }}.
+            The CI test workflow concluded: ${{ env.CI_RESULT }}. Do NOT run Maven or npm; under "Checks run" write
+            "CI: ${{ env.CI_RESULT }}" (a failed CI means NEEDS WORK).
+            Only this repository is checked out: list backend/UI contract items to verify in the other repo under Missing.
+            Do not edit anything and do not run qa-mark.sh. Return the full report in the `report` field.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(git ls-tree:*)"
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["PASS","NEEDS WORK"]},"report":{"type":"string"}},"required":["verdict","report"]}'
+      - name: Post the report as a commit comment
+        if: env.HAS_KEY == 'true' && steps.claude.outputs.structured_output != ''
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          printf '%s' "$OUT" | jq -r '"### Senior QA: \(.verdict)\n\n````\n\(.report)\n````"' > comment.md
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/comments" -F body=@comment.md >/dev/null
+          echo "Posted: $(printf '%s' "$OUT" | jq -r .verdict)"

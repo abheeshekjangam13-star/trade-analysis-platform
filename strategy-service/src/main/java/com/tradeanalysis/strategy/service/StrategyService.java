@@ -400,7 +400,32 @@ public class StrategyService {
      */
     @Transactional
     public BacktestResult backtest(Long strategyId, String symbol, int lookbackDays, double capital, Double maxDayLoss) {
-        return runBacktest(strategyId, symbol, lookbackDays, capital, maxDayLossFor(maxDayLoss));
+        BacktestResult saved = runBacktest(strategyId, symbol, lookbackDays, capital, maxDayLossFor(maxDayLoss));
+        replaceOlderBacktests(saved);
+        return saved;
+    }
+
+    /**
+     * A re-run replaces the caller's earlier backtests of this strategy with the same window, index, capital and max
+     * day loss: one stored backtest per combination, so a run at another capital or max day loss is kept beside it.
+     * Kept as well: a backtest a portfolio report still uses, and runs made before the strategy's settings last changed
+     * (the "before" run a trader compares an edit against). Called after the new one is saved, so a failed run leaves
+     * the old one in place.
+     */
+    private void replaceOlderBacktests(BacktestResult b) {
+        if (b.getRunByUserId() == null || b.getStrategy() == null) return;
+        List<Long> older = jdbc.queryForList("SELECT b.id FROM backtest_result b WHERE b.strategy_id = ? AND b.run_by_user_id = ? "
+                + "AND b.lookback_days = ? AND b.symbol = ? AND b.initial_capital = ? AND COALESCE(b.max_day_loss, 0) = ? AND b.id <> ? "
+                + "AND NOT EXISTS (SELECT 1 FROM portfolio_report_item i WHERE i.backtest_result_id = b.id) "
+                + "AND NOT EXISTS (SELECT 1 FROM strategy s WHERE s.id = b.strategy_id AND s.parameters_changed_at IS NOT NULL "
+                + "AND b.created_at < s.parameters_changed_at)", Long.class,
+                b.getStrategy().getId(), b.getRunByUserId(), b.getLookbackDays(), b.getSymbol(), b.getInitialCapital(),
+                b.getMaxDayLoss() == null ? 0.0 : b.getMaxDayLoss(), b.getId());
+        for (Long id : older) {
+            jdbc.update("DELETE FROM nifty_trade_log WHERE backtest_result_id = ?", id);
+            jdbc.update("DELETE FROM backtest_result WHERE id = ?", id);   // daily/monthly reports cascade
+        }
+        if (!older.isEmpty()) log.info("BACKTEST_REPLACED new={} strategy={} older={}", b.getId(), b.getStrategy().getId(), older);
     }
 
     /** The highest max day loss a backtest may try (rupees). */
@@ -503,8 +528,34 @@ public class StrategyService {
     @Transactional(readOnly = true)
     public List<BacktestResult> getBacktests(Long strategyId) {
         get(strategyId);
-        return CurrentUser.unrestricted() ? btRepo.findByStrategyId(strategyId)
+        List<BacktestResult> list = CurrentUser.unrestricted() ? btRepo.findByStrategyId(strategyId)
                 : btRepo.findByStrategyIdAndRunByUserId(strategyId, CurrentUser.id().orElseThrow());
+        java.util.Set<Long> fromReports = fromReports(list.stream().map(BacktestResult::getId).toList());
+        list.forEach(b -> b.setFromReport(fromReports.contains(b.getId())));
+        return list;
+    }
+
+    /** Which of these backtests a portfolio report ran (the report applied the max day loss, not the backtest). */
+    public java.util.Set<Long> fromReports(java.util.Collection<Long> backtestIds) {
+        if (backtestIds.isEmpty()) return java.util.Set.of();
+        String in = String.join(",", java.util.Collections.nCopies(backtestIds.size(), "?"));
+        return new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT backtest_result_id FROM portfolio_report_item "
+                + "WHERE backtest_result_id IN (" + in + ")", Long.class, backtestIds.toArray()));
+    }
+
+    /**
+     * Deletes one of the caller's backtests with its trades and daily/monthly reports. A backtest a portfolio report
+     * uses is refused: delete that report instead.
+     */
+    @Transactional
+    public void deleteBacktest(Long backtestId) {
+        BacktestResult b = getBacktest(backtestId);
+        if (!fromReports(List.of(b.getId())).isEmpty())
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "This backtest belongs to a portfolio report: delete that report on the portfolio's page instead");
+        jdbc.update("DELETE FROM nifty_trade_log WHERE backtest_result_id = ?", b.getId());
+        jdbc.update("DELETE FROM backtest_result WHERE id = ?", b.getId());   // daily/monthly reports cascade
+        log.info("BACKTEST_DELETED id={} strategy={}", b.getId(), b.getStrategy() == null ? null : b.getStrategy().getId());
     }
 
     public static final List<Integer> PERFORMANCE_WINDOWS = List.of(30, 90, 180, 360);

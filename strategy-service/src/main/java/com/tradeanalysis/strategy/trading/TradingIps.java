@@ -30,8 +30,13 @@ public class TradingIps {
     /** groups: configured here; unknownGroups: groups users are in that this server doesn't have (they can't trade live). */
     public record Overview(List<GroupView> groups, Map<Long, String> userGroups, List<String> unknownGroups) {}
 
-    /** What a user registers on their own broker app (publicIp null = not known here: ask the admin). */
-    public record MyIp(String group, String publicIp, boolean configured) {}
+    /**
+     * What a user registers on their own broker app. publicIp is set only for an IP that is really theirs: their own
+     * group, set up on this server; or the "default" group (this server's own IP) for users on the live-access
+     * allowlist, whose family that IP is registered to (sysgrow.in). pending = no IP of their own yet (new users are in
+     * the default group): the user is told it is being set up instead of being shown a shared IP.
+     */
+    public record MyIp(String group, String publicIp, boolean configured, boolean pending) {}
 
     private final EgressGroups egress;
     private final EgressHealth health;
@@ -96,8 +101,13 @@ public class TradingIps {
     /** The caller's group and the IP to register on their own Kite / Angel One app. */
     public MyIp mine() {
         Long me = CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
-        String name = EgressGroups.nameOf(users.findById(me).map(AppUser::getEgressGroup).orElse(null));
+        AppUser u = users.findById(me).orElse(null);
+        String name = EgressGroups.nameOf(u == null ? null : u.getEgressGroup());
         Optional<EgressGroups.Group> g = egress.find(name);
-        return new MyIp(name, g.map(EgressGroups.Group::publicIp).orElse(null), g.isPresent());
+        // The default group is this server's own IP: only the allowlisted live family it belongs to may see it as
+        // theirs. Everyone else (every new user) has no IP of their own yet.
+        boolean own = !EgressGroups.DEFAULT.equals(name) || (u != null && u.isLiveAccess());
+        String ip = own ? g.map(EgressGroups.Group::publicIp).orElse(null) : null;
+        return new MyIp(name, ip, g.isPresent(), ip == null);
     }
 }
