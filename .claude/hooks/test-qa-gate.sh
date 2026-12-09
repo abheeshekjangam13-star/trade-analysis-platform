@@ -71,6 +71,9 @@ check 0 "$B" "$(printf 'git commit -m "$(cat <<%sEOF%s\nblocks `git push` until 
 check 0 "$B" "$(printf 'git commit -F - <<%sEOF%s\ngit push now needs QA\nEOF' "'" "'")"
 check 0 "$B" "$(printf 'gh pr create --title t --body "$(cat <<%sEOF%s\n`git push` and `03-deploy.sh`\nEOF\n)"' "'" "'")"
 check 0 "$B" "git commit -m 'blocks \`git push\` now'"
+check 2 "$A" 'git -C . commit --allow-empty -m x && git push'
+check 2 "$A" 'git -c user.name=x commit --allow-empty -m x && git push'
+check 0 "$B" 'git push --dry-run origin main'
 # Round 3: more wrappers
 check 2 "$B" 'timeout 60 git push'
 check 2 "$B" 'nice -n 10 git push'
