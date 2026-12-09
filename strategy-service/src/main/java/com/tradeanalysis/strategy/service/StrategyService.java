@@ -530,9 +530,27 @@ public class StrategyService {
         get(strategyId);
         List<BacktestResult> list = CurrentUser.unrestricted() ? btRepo.findByStrategyId(strategyId)
                 : btRepo.findByStrategyIdAndRunByUserId(strategyId, CurrentUser.id().orElseThrow());
-        java.util.Set<Long> fromReports = fromReports(list.stream().map(BacktestResult::getId).toList());
-        list.forEach(b -> b.setFromReport(fromReports.contains(b.getId())));
+        java.util.Map<Long, Double> reportLimits = reportDayLosses(list.stream().map(BacktestResult::getId).toList());
+        list.forEach(b -> {
+            b.setFromReport(reportLimits.containsKey(b.getId()));
+            b.setReportMaxDayLoss(reportLimits.get(b.getId()));
+        });
         return list;
+    }
+
+    /**
+     * For the backtests a portfolio report ran: the max day loss that report applied (newest report first; 0 = none).
+     * A backtest not in any report is not in the map.
+     */
+    public java.util.Map<Long, Double> reportDayLosses(java.util.Collection<Long> backtestIds) {
+        java.util.Map<Long, Double> out = new java.util.HashMap<>();
+        if (backtestIds.isEmpty()) return out;
+        String in = String.join(",", java.util.Collections.nCopies(backtestIds.size(), "?"));
+        jdbc.query("SELECT i.backtest_result_id, COALESCE(r.max_day_loss, 0) AS limit_ FROM portfolio_report_item i "
+                + "JOIN portfolio_report r ON r.id = i.portfolio_report_id WHERE i.backtest_result_id IN (" + in + ") "
+                + "ORDER BY r.created_at DESC, r.id DESC",
+                rs -> { out.putIfAbsent(rs.getLong(1), rs.getDouble(2)); }, backtestIds.toArray());
+        return out;
     }
 
     /** Which of these backtests a portfolio report ran (the report applied the max day loss, not the backtest). */

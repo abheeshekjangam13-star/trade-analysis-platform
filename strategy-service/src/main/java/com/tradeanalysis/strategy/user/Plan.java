@@ -23,7 +23,7 @@ public enum Plan {
             "Everything in Gold",
             "Create up to 12 strategies",
             "Backtest up to the last 2 years",
-            "Paper and live trading on your own Kite account",
+            "Paper and live trading on your own Kite or Angel One account",
             "Up to 8 strategies trading live, up to 2 lots per order",
             "30 live orders included each month; add credits for more (₹10 per order)")),
     PREMIUM_PLUS(4499, 8998, 50, "PREMIUM", 20, 730, true, true, true, -1, 12, 4, List.of(

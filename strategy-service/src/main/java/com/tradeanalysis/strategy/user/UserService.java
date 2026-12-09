@@ -114,13 +114,22 @@ public class UserService {
 
     public record SignupResult(Long id, String username, AppUser.Status status, Plan requestedPlan, String message) {}
 
+    /** Self sign-up: a username can't be an email address (it shows as the username on every screen and log). */
+    static String validSignupUsername(String username) {
+        String name = validUsername(username);
+        if (name.contains("@"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Pick a username that isn't your email address, e.g. usha_n: your email goes in the Email field");
+        return name;
+    }
+
     /** Self sign-up: email and phone required; the account stays PENDING (no access) until an admin approves it. */
     @Transactional
     public SignupResult signup(String username, String email, String phone, String fullName, Plan requested, String passwordHash,
                                boolean acceptTerms) {
         if (!acceptTerms)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please accept the Terms and Conditions to sign up");
-        String name = validUsername(username);
+        String name = validSignupUsername(username);
         String mail = validEmail(email);
         String tel = phone == null || phone.isBlank() ? null : validPhone(phone);
         if (users.findByUsernameIgnoreCase(name).isPresent())

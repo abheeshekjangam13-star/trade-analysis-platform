@@ -73,6 +73,9 @@ public class BacktestResult {
     @Transient private Boolean fromReport;   // a portfolio report ran it (see StrategyService.getBacktests); not stored
     public Boolean getFromReport() { return fromReport; }
     public void setFromReport(Boolean fromReport) { this.fromReport = fromReport; }
+    @Transient private Double reportMaxDayLoss;   // the max day loss the newest report using it applied (0 = none); not stored
+    public Double getReportMaxDayLoss() { return reportMaxDayLoss; }
+    public void setReportMaxDayLoss(Double v) { this.reportMaxDayLoss = v; }
     public void setDayLoss(Double maxDayLoss, int stops) { this.maxDayLoss = maxDayLoss; this.dayLossStops = stops; }
     public Long getRunByUserId() { return runByUserId; }
     public Instant getCreatedAt() { return createdAt; }
