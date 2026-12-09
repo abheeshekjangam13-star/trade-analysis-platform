@@ -98,3 +98,8 @@ PASS only when every check ran green and there are no blocker or major findings.
 After a PASS, for every repo you reviewed whose work is committed and clean, run
 `bash .claude/hooks/qa-mark.sh <repo folder>` (from either repo; the script is in both). It records that HEAD passed
 QA, which unblocks `git push` and the deploy for that commit. Never run it on NEEDS WORK or with uncommitted changes.
+
+The gate (`.claude/hooks/qa-gate.py`) also accepts a commit whose tree equals a passed commit's tree (a fast-forward,
+rebase or squash of passed work). A merge that brings new content together (e.g. "Merge main into staging") has a new
+tree: review the merge commit itself (range `<other parent>..<merge>`, focusing on conflict resolutions and how the two
+sides interact) before it is pushed or deployed.
