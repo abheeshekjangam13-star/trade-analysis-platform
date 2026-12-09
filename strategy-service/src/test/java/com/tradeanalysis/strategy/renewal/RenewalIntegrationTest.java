@@ -99,6 +99,8 @@ class RenewalIntegrationTest {
         JsonNode kite = find(upkeep, "key", "kite-user-" + usha.getId());
         assertThat(kite.get("needsDate").asBoolean()).isTrue();
         assertThat(kite.get("id").isNull()).isTrue();
+        assertThat(kite.get("costPeriod").asText()).isEqualTo("MONTH");      // Kite Connect is billed monthly
+        assertThat(kite.get("repeat").asText()).isEqualTo("MONTHLY");
         assertThat(find(upkeep, "key", "trading-ips").get("status").asText()).isEqualTo("All up");
     }
 
