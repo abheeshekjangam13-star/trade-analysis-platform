@@ -46,8 +46,8 @@ jobs:
                    --jq "[.[] | select(.headSha != \"$SHA\")][0].headSha" 2>/dev/null || true)
           if [ -n "$prev" ] && git merge-base --is-ancestor "$prev" "$SHA" 2>/dev/null; then base=$prev
           elif git rev-parse -q --verify "$SHA^" >/dev/null; then base="$SHA^"
-          else base=$(git hash-object -t tree /dev/null); fi
-          echo "range=$base..$SHA" >> "$GITHUB_OUTPUT"
+          else base=""; fi   # the repository's first commit: review it alone
+          echo "range=${base:+$base..}$SHA" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@v1
         if: env.HAS_KEY == 'true'
         id: claude
@@ -70,6 +70,6 @@ jobs:
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
         run: |
-          printf '%s' "$OUT" | jq -r '"### Senior QA: \(.verdict)\n\n```\n\(.report)\n```"' > comment.md
+          printf '%s' "$OUT" | jq -r '"### Senior QA: \(.verdict)\n\n````\n\(.report)\n````"' > comment.md
           gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/comments" -F body=@comment.md >/dev/null
           echo "Posted: $(printf '%s' "$OUT" | jq -r .verdict)"

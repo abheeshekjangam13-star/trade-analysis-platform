@@ -9,7 +9,12 @@ Override on purpose with a leading `QA_SKIP=1 ` on the command. Exit 2 = blocked
 import json, os, re, shlex, subprocess, sys
 
 GIT_GLOBAL_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 SHELLS = {"sh", "bash", "zsh"}
+# Words that run the command after them: skipped (with their options) to find the real program.
+PREFIXES = {"!", "{", "}", "then", "do", "else", "elif", "if", "while", "until", "time", "command", "exec", "nohup",
+            "builtin", "env", "sudo", "xargs", "nice", "caffeinate"}
+SEPARATORS = set(";&|\n()")
 
 
 def block(msg):
@@ -50,17 +55,30 @@ def passed(d, rev):
 
 
 def segments(cmd):
-    """Splits a shell command into simple commands (token lists) on && || ; | and newlines; None if unparseable."""
+    """
+    Splits a shell command into simple commands (token lists) on && || ; | & newlines and ( ), dropping redirections
+    (2>&1, > file); None if unparseable. $(...) and backtick contents are returned as extra commands to check.
+    """
+    inner = re.findall(r"\$\(([^()]*)\)", cmd) + re.findall(r"`([^`]*)`", cmd)
     try:
-        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|")
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>\n")
+        lex.whitespace = " \t\r"
         lex.whitespace_split = True
         lex.commenters = ""
         toks = list(lex)
     except ValueError:
-        return None
-    out, cur = [], []
+        return None, inner
+    out, cur, skip_next = [], [], False
     for t in toks:
-        if t and set(t) <= set(";&|"):
+        if skip_next:
+            skip_next = False
+            continue
+        if t and ("<" in t or ">" in t) and set(t) <= set("<>&|"):
+            if cur and cur[-1].isdigit():
+                cur.pop()                       # the fd in 2>&1
+            skip_next = True                    # its target: > file, >&1
+            continue
+        if t and set(t) <= SEPARATORS:
             if cur:
                 out.append(cur)
             cur = []
@@ -68,14 +86,21 @@ def segments(cmd):
             cur.append(t)
     if cur:
         out.append(cur)
-    return out
+    return out, inner
 
 
 def strip_env(tokens):
+    """Leading VAR=value assignments, and the command with wrapper words (sudo, env, time, then, …) removed."""
     i = 0
     while i < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[i]):
         i += 1
-    return tokens[:i], tokens[i:]
+    env, rest = tokens[:i], tokens[i:]
+    while rest and os.path.basename(rest[0]) in PREFIXES:
+        word, rest = os.path.basename(rest[0]), rest[1:]
+        while rest and (rest[0].startswith("-") or (word == "env" and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", rest[0]))):
+            takes_arg = word == "sudo" and rest[0] in ("-u", "-g", "-h", "-p")
+            rest = rest[2:] if takes_arg else rest[1:]
+    return env, rest
 
 
 def resolve(base, d):
@@ -97,7 +122,17 @@ def check_push(argv, cwd):
         return False
     if not git(d, "rev-parse", "--git-dir"):
         return True
-    rest = [a for a in argv[i + 1:] if not a.startswith("-")]
+    args, k = argv[i + 1:], 0
+    rest = []
+    while k < len(args):
+        a = args[k]
+        if a in ("--delete", "-d"):
+            return True                          # deleting a remote branch ships nothing
+        if a in PUSH_OPTS_WITH_ARG:
+            k += 2; continue
+        if not a.startswith("-"):
+            rest.append(a)
+        k += 1
     revs = []
     for spec in rest[1:]:   # after the remote
         src = spec.lstrip("+").split(":", 1)[0]
@@ -116,7 +151,7 @@ def deploy_branches(tokens):
     text = " ".join(tokens)
     prog = os.path.basename(tokens[0]) if tokens else ""
     runs_script = (prog in SHELLS and any(t.endswith("03-deploy.sh") for t in tokens[1:])) or prog == "03-deploy.sh"
-    remote = prog == "gcloud" and "ssh" in tokens and re.search(r"(bash|sh|\./)\S*\s*\S*03-deploy\.sh", text)
+    remote = (prog == "ssh" or (prog == "gcloud" and "ssh" in tokens)) and re.search(r"(bash|sh|\./)\S*\s*\S*03-deploy\.sh", text)
     if not (runs_script or remote):
         return None
     if "trade-staging" in tokens:
@@ -143,7 +178,10 @@ def check_deploy(branches, project):
 
 
 def walk(cmd, cwd, project, depth=0):
-    segs = segments(cmd)
+    segs, inner = segments(cmd)
+    if depth < 3:
+        for sub in inner:
+            walk(sub, cwd, project, depth + 1)
     if segs is None:
         if re.search(r"\bgit\b.*\bpush\b|03-deploy\.sh", cmd):
             block("couldn't parse this command to check it; simplify it (one git push / deploy per command).")
@@ -158,10 +196,10 @@ def walk(cmd, cwd, project, depth=0):
         prog = os.path.basename(argv[0])
         if prog == "cd" and len(argv) > 1:
             d = resolve(d, argv[1]); continue
-        if prog in SHELLS and "-c" in argv and depth < 3:
-            k = argv.index("-c")
-            if k + 1 < len(argv):
-                walk(argv[k + 1], d, project, depth + 1)
+        flag = next((k for k, a in enumerate(argv[1:], 1) if re.match(r"^-[a-z]*c[a-z]*$", a)), None)
+        if prog in SHELLS and flag is not None and depth < 3:
+            if flag + 1 < len(argv):
+                walk(argv[flag + 1], d, project, depth + 1)
             continue
         if prog == "git":
             check_push(argv, d); continue
@@ -175,6 +213,8 @@ def main():
         data = json.load(sys.stdin)
     except ValueError:
         block("hook got unreadable input; refusing to guess.")
+    if not isinstance(data, dict):
+        block("hook got unexpected input; refusing to guess.")
     cmd = (data.get("tool_input") or {}).get("command") or ""
     if not cmd.strip():
         return
@@ -184,4 +224,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:   # never fail open: an exit other than 0/2 would let the command run
+        block(f"internal error ({type(e).__name__}: {e}); fix the hook or start the command with QA_SKIP=1.")
