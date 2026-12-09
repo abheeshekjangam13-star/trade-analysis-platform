@@ -400,7 +400,29 @@ public class StrategyService {
      */
     @Transactional
     public BacktestResult backtest(Long strategyId, String symbol, int lookbackDays, double capital, Double maxDayLoss) {
-        return runBacktest(strategyId, symbol, lookbackDays, capital, maxDayLossFor(maxDayLoss));
+        BacktestResult saved = runBacktest(strategyId, symbol, lookbackDays, capital, maxDayLossFor(maxDayLoss));
+        replaceOlderBacktests(saved);
+        return saved;
+    }
+
+    /**
+     * A re-run replaces the caller's earlier backtests of this strategy with the same window, index, capital and max
+     * day loss: one stored backtest per combination, so a run at another capital or max day loss is kept beside it.
+     * A backtest a portfolio report still uses is kept. Called after the new one is saved, so a failed run leaves the
+     * old one in place.
+     */
+    private void replaceOlderBacktests(BacktestResult b) {
+        if (b.getRunByUserId() == null || b.getStrategy() == null) return;
+        List<Long> older = jdbc.queryForList("SELECT b.id FROM backtest_result b WHERE b.strategy_id = ? AND b.run_by_user_id = ? "
+                + "AND b.lookback_days = ? AND b.symbol = ? AND b.initial_capital = ? AND COALESCE(b.max_day_loss, 0) = ? AND b.id <> ? "
+                + "AND NOT EXISTS (SELECT 1 FROM portfolio_report_item i WHERE i.backtest_result_id = b.id)", Long.class,
+                b.getStrategy().getId(), b.getRunByUserId(), b.getLookbackDays(), b.getSymbol(), b.getInitialCapital(),
+                b.getMaxDayLoss() == null ? 0.0 : b.getMaxDayLoss(), b.getId());
+        for (Long id : older) {
+            jdbc.update("DELETE FROM nifty_trade_log WHERE backtest_result_id = ?", id);
+            jdbc.update("DELETE FROM backtest_result WHERE id = ?", id);   // daily/monthly reports cascade
+        }
+        if (!older.isEmpty()) log.info("BACKTEST_REPLACED new={} strategy={} older={}", b.getId(), b.getStrategy().getId(), older);
     }
 
     /** The highest max day loss a backtest may try (rupees). */

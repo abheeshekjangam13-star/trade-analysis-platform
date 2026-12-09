@@ -56,7 +56,7 @@ public class BacktestDayCache {
      * option prices or slippage allowance (OptionPrices adds them on every run, after the cache).
      */
     @JsonIgnoreProperties(value = {"id", "backtestResultId", "createdAt", "skipReason", "estEntryPremium", "capitalUsed",
-            "capitalUsedPct", "estIv", "ivAssumed", "backtestCapital", "optionSymbol", "entryPremium", "exitPremium",
+            "capitalUsedPct", "estIv", "ivAssumed", "backtestCapital", "backtestMaxDayLoss", "optionSymbol", "entryPremium", "exitPremium",
             "premiumCloses", "slippage"}, ignoreUnknown = true)
     private abstract static class TradeFields {}
 

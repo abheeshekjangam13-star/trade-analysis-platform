@@ -278,14 +278,16 @@ public class PortfolioService {
     }
 
     /**
-     * A re-run replaces the portfolio's earlier reports for the same window, capital and index: they are deleted with
+     * A re-run replaces the portfolio's earlier reports for the same window, capital, max day loss and index (a report
+     * at another capital or max day loss is kept beside it, to compare): they are deleted with
      * the backtests they ran (and those backtests' trade logs and daily/monthly reports), unless another report still
      * uses a backtest. Called after the new report is saved, so a failed run leaves the old one in place.
      */
     private void replaceOlderReports(PortfolioReport report) {
         List<Long> older = jdbc.queryForList("SELECT id FROM portfolio_report WHERE portfolio_id = ? AND window_days = ? "
-                + "AND capital = ? AND symbol = ? AND id <> ?", Long.class, report.getPortfolioId(), report.getWindowDays(),
-                report.getCapital(), report.getSymbol(), report.getId());
+                + "AND capital = ? AND symbol = ? AND COALESCE(max_day_loss, 0) = ? AND id <> ?", Long.class, report.getPortfolioId(),
+                report.getWindowDays(), report.getCapital(), report.getSymbol(),
+                report.getMaxDayLoss() == null ? 0.0 : report.getMaxDayLoss(), report.getId());
         for (Long id : older) {
             List<Long> backtests = jdbc.queryForList(
                     "SELECT DISTINCT backtest_result_id FROM portfolio_report_item WHERE portfolio_report_id = ?", Long.class, id);

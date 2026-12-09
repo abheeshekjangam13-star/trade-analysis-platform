@@ -257,6 +257,7 @@ public class NiftyTradeLog {
     @Transient private Double estIv;             // volatility used (India VIX / 100)
     @Transient private Boolean ivAssumed;        // true when India VIX wasn't available
     @Transient private Double backtestCapital;   // capital the trade's backtest ran with (lots were sized to it)
+    @Transient private Double backtestMaxDayLoss;   // max day loss the trade's backtest applied (null = none)
 
     public void estimated(double premium, Double capital, double iv, boolean assumed) {
         this.estEntryPremium = Math.round(premium * 100) / 100.0;
@@ -273,10 +274,12 @@ public class NiftyTradeLog {
     public Double getEstIv()              { return estIv; }
     public Boolean getIvAssumed()         { return ivAssumed; }
     public Double getBacktestCapital()    { return backtestCapital; }
+    public Double getBacktestMaxDayLoss() { return backtestMaxDayLoss; }
     public String getSkipReason()         { return skipReason; }
     /** Marks the trade as left out (e.g. CAPITAL: not even one lot was free at its entry); its P&L is what it would have made. */
     public void markSkipped(String reason) { this.skipReason = reason; }
     public void setBacktestCapital(Double capital) { this.backtestCapital = capital; }
+    public void setBacktestMaxDayLoss(Double limit) { this.backtestMaxDayLoss = limit; }
 
     /**
      * This trade as a portfolio report counted it (see PortfolioTrades): the lots the shared capital bought, the P&L at
