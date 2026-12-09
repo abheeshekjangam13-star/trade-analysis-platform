@@ -30,8 +30,12 @@ public class TradingIps {
     /** groups: configured here; unknownGroups: groups users are in that this server doesn't have (they can't trade live). */
     public record Overview(List<GroupView> groups, Map<Long, String> userGroups, List<String> unknownGroups) {}
 
-    /** What a user registers on their own broker app (publicIp null = not known here: ask the admin). */
-    public record MyIp(String group, String publicIp, boolean configured) {}
+    /**
+     * What a user registers on their own broker app. publicIp is set only for a dedicated IP: the user's own group,
+     * set up on this server with a known IP. pending = no dedicated IP yet (new users are in the "default" group, which
+     * is this server's own IP and belongs to nobody), so the user is told it is being set up instead.
+     */
+    public record MyIp(String group, String publicIp, boolean configured, boolean pending) {}
 
     private final EgressGroups egress;
     private final EgressHealth health;
@@ -98,6 +102,9 @@ public class TradingIps {
         Long me = CurrentUser.id().orElseThrow(() -> new TradingException(HttpStatus.UNAUTHORIZED, "Log in first"));
         String name = EgressGroups.nameOf(users.findById(me).map(AppUser::getEgressGroup).orElse(null));
         Optional<EgressGroups.Group> g = egress.find(name);
-        return new MyIp(name, g.map(EgressGroups.Group::publicIp).orElse(null), g.isPresent());
+        // The default group is this server's own IP, not a dedicated one: never show it as the user's (as the
+        // live-trading email, LiveTradingAnnouncement.tradingIp, already does).
+        String ip = EgressGroups.DEFAULT.equals(name) ? null : g.map(EgressGroups.Group::publicIp).orElse(null);
+        return new MyIp(name, ip, g.isPresent(), ip == null);
     }
 }

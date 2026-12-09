@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,6 +124,30 @@ class LiveTradingAnnouncementIntegrationTest {
                 "Please upgrade only at sysgrow.in", "New sign-ups stay on hold", "Email us at support@sysgrowapp.com",
                 "Upgrade now: https://sysgrow.in/account");
         assertThat(e.getBody()).doesNotContain("https://sysgrowapp.com");
+    }
+
+    @Test @Order(5)
+    void myTradingIpShowsOnlyADedicatedIp() throws Exception {
+        // nagu has a group of their own: their IP, nothing pending.
+        JsonNode nagu = call(get("/api/trading/my-ip"), "nagu", 200);
+        assertThat(nagu.get("publicIp").asText()).isEqualTo("34.180.21.47");
+        assertThat(nagu.get("pending").asBoolean()).isFalse();
+
+        // prem is new (no group = the default group, this server's IP): no IP shown, pending.
+        JsonNode prem = call(get("/api/trading/my-ip"), "prem", 200);
+        assertThat(prem.get("group").asText()).isEqualTo("default");
+        assertThat(prem.get("publicIp").isNull()).isTrue();
+        assertThat(prem.get("pending").asBoolean()).isTrue();
+        assertThat(prem.toString()).doesNotContain("34.93.182.13");
+
+        // Put in "default" by name, or in a group this server doesn't have: still pending, no IP.
+        for (String group : new String[]{"default", "ghost"}) {
+            set("prem", Plan.PREMIUM, group);
+            JsonNode r = call(get("/api/trading/my-ip"), "prem", 200);
+            assertThat(r.get("publicIp").isNull()).isTrue();
+            assertThat(r.get("pending").asBoolean()).isTrue();
+        }
+        set("prem", Plan.PREMIUM, null);
     }
 
     @Test @Order(4)
