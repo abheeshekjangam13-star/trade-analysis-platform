@@ -135,6 +135,18 @@ public class PortfolioService {
         return portfolios.findAll().stream().filter(p -> !p.isDeleted() && CurrentUser.owns(p.getCreatedByUserId())).toList();
     }
 
+    /** Deletes one stored report of the caller's portfolio, with the backtests it ran unless another report uses them. */
+    @Transactional
+    public void deleteReport(Long portfolioId, Long reportId) {
+        get(portfolioId);
+        PortfolioReport r = reports.findById(reportId).filter(x -> portfolioId.equals(x.getPortfolioId()))
+                .orElseThrow(() -> new NotFoundException("Report not found: " + reportId));
+        List<Long> backtests = jdbc.queryForList(
+                "SELECT DISTINCT backtest_result_id FROM portfolio_report_item WHERE portfolio_report_id = ?", Long.class, r.getId());
+        jdbc.update("DELETE FROM portfolio_report WHERE id = ?", r.getId());   // its items cascade
+        deleteUnusedBacktests(backtests);
+    }
+
     @Transactional(readOnly = true)
     public List<PortfolioReport> reports(Long portfolioId) {
         get(portfolioId);

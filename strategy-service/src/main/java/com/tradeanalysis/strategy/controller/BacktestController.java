@@ -40,6 +40,13 @@ public class BacktestController {
         return svc.getBacktests(strategyId);
     }
 
+    @DeleteMapping("/{backtestId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete one of your backtests (not one a portfolio report uses: delete that report instead)")
+    public void delete(@PathVariable Long backtestId) {
+        svc.deleteBacktest(backtestId);
+    }
+
     @GetMapping("/{backtestId}/daily")
     @Operation(summary = "Stored day-by-day report of a backtest (traded or not, why not, P&L)")
     public List<BacktestDailyReport> daily(@PathVariable Long backtestId) {
