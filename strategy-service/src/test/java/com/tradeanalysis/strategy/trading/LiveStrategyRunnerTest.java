@@ -92,6 +92,8 @@ class LiveStrategyRunnerTest {
 
     private long user(String name) {
         jdbc.update("INSERT INTO app_user (username, status, created_at) SELECT ?, 'ACTIVE', CURRENT_TIMESTAMP WHERE NOT EXISTS (SELECT 1 FROM app_user WHERE username = ?)", name, name);
+        // Gold: paper trading is part of the plan (a Free user's paper entries are skipped, see the test below)
+        jdbc.update("UPDATE app_user SET plan = 'GOLD', plan_expires_at = NULL WHERE username = ?", name);
         return jdbc.queryForObject("SELECT id FROM app_user WHERE username = ?", Long.class, name);
     }
 
@@ -99,6 +101,21 @@ class LiveStrategyRunnerTest {
         StrategyLiveConfig c = new StrategyLiveConfig(strategyId, userId);
         c.set(TradingMode.PAPER, "MIS");
         configs.save(c);
+    }
+
+    @Test
+    void aPaperStrategyWhoseOwnersPlanEndedTakesNoNewEntriesUntilItIsRenewed() {
+        long a = user("runner-a");
+        jdbc.update("UPDATE app_user SET plan_expires_at = TIMESTAMP '2000-01-01 00:00:00' WHERE id = ?", a);   // Gold ended: counts as Free
+        when(kite.ltp(anyList())).thenReturn(Map.of("NFO:NIFTY26N0324150CE", 120.0));
+        CLOCK.set(at(TUE, 9, 26));
+        assertThat(runner.runAll()).anyMatch(l -> l.contains("entry blocked: plan has no paper trading"));
+        assertThat(positions.findByTradeDateOrderByOpenedAtDesc(TUE)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM trade_order WHERE user_id = ?", Integer.class, a)).isZero();   // skipped, not a refused order
+        assertThat(configs.findByUserId(a)).allMatch(c -> c.getMode() == TradingMode.PAPER);   // still switched on
+
+        jdbc.update("UPDATE app_user SET plan_expires_at = NULL WHERE id = ?", a);   // renewed
+        assertThat(runner.runAll()).anyMatch(l -> l.contains("BUY 130 NIFTY26N0324150CE"));
     }
 
     @Test

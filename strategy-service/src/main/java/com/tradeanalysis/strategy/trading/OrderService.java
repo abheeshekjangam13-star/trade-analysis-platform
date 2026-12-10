@@ -94,6 +94,8 @@ public class OrderService {
         order = orders.save(order);
         String refusal = reducing ? null : refusal(r, mode, userId);
         if (refusal == null && !reducing && mode == TradingMode.LIVE) refusal = planRefusal(r, userId, strategyId);
+        // A plan without paper trading (Free, e.g. after a paid plan ended) takes no new paper entries; exits still go out
+        if (refusal == null && !reducing && mode == TradingMode.PAPER) refusal = paperPlanRefusal(userId);
         // Live trading needs credit first: included orders or credits for the next order (exits are never charged).
         if (refusal == null && !reducing && mode == TradingMode.LIVE) refusal = billing.refusal(userId);
         // Off stops new live risk only: orders that close a position (exits, kill switch) still go out.
@@ -318,6 +320,20 @@ public class OrderService {
                         + live.size() + " set to LIVE: switch some off or upgrade";
         }
         return null;
+    }
+
+    /**
+     * Why this user's new paper entries are refused, or null: their plan as it is now (an ended paid plan counts as Free)
+     * has no paper trading. Admins and orders without a user are never refused. The strategies stay switched on, so
+     * they pick up again when the plan is renewed.
+     */
+    public String paperPlanRefusal(Long userId) {
+        if (userId == null) return null;
+        com.tradeanalysis.strategy.user.AppUser u = users.findById(userId).orElse(null);
+        if (u == null || u.isAdmin()) return null;
+        com.tradeanalysis.strategy.user.Plan plan = u.effectivePlan(clock.instant());
+        return plan.paperTrading() ? null
+                : "Your plan is " + plan.label() + ", which has no paper trading: renew or upgrade to paper trade again";
     }
 
     /** Contracts per lot of an NFO option symbol (NIFTY…, BANKNIFTY…), or 0 when unknown. */
