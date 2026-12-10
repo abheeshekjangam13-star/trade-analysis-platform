@@ -36,6 +36,11 @@ public class OptionPrices {
         this.options = options; this.kite = kite; this.store = store; this.clock = clock;
     }
 
+    private OptionEstimates estimates;   // India VIX for the estimate's volatility; absent in unit tests (14% then)
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEstimates(OptionEstimates estimates) { this.estimates = estimates; }
+
     record Key(Underlying underlying, String optionType, int strike, LocalDate day) {}
 
     /** Strategy parameter: slippage allowance in option points per side (else {@link #defaultSlippage}). */
@@ -64,7 +69,11 @@ public class OptionPrices {
         Map<Key, Optional<OptionCandleStore.Day>> days = new HashMap<>();
         boolean[] kiteDown = {false};
         int priced = 0;
+        Map<LocalDate, Double> vix = vixFor(trades);
         for (NiftyTradeLog t : trades) {
+            // The estimate prices the option at the trade's own strike (ATM or in the money), at that day's India VIX.
+            Double iv = t.getTradeDate() == null ? null : OptionEstimates.ivOn(vix, t.getTradeDate());
+            t.useOptionModel(iv == null ? null : iv * OptionEstimates.volatilityFactor(Underlying.of(t.getSymbol())));
             t.useSlippage(slippagePoints != null ? slippagePoints
                     : t.getSlippage() != null ? t.getSlippage() : defaultSlippage(Underlying.of(t.getSymbol())));
             if (t.getOptionType() == null || t.getTradeDate() == null || t.getEntryTimestamp() == null) continue;
@@ -76,6 +85,16 @@ public class OptionPrices {
         }
         log.info("OPTION_PRICES trades={} realPrices={} contractDays={}", trades.size(), priced,
                 days.values().stream().filter(Optional::isPresent).count());
+    }
+
+    /** India VIX (a fraction) by day for the trades' dates; empty without the estimates service or when VIX is down. */
+    private Map<LocalDate, Double> vixFor(List<NiftyTradeLog> trades) {
+        if (estimates == null) return new TreeMap<>();
+        Optional<LocalDate> first = trades.stream().map(NiftyTradeLog::getTradeDate).filter(Objects::nonNull).min(Comparator.naturalOrder());
+        Optional<LocalDate> last = trades.stream().map(NiftyTradeLog::getTradeDate).filter(Objects::nonNull).max(Comparator.naturalOrder());
+        if (first.isEmpty()) return new TreeMap<>();
+        try { return estimates.vix(first.get(), last.get()); }
+        catch (RuntimeException e) { log.warn("OPTION_PRICES no India VIX ({}): estimates at 14%", e.getMessage()); return new TreeMap<>(); }
     }
 
     /**

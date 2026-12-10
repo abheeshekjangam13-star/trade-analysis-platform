@@ -252,7 +252,7 @@ public class PreviousRangeEngine {
                     continue;
                 }
             }
-            int strike = cfg.underlying().strike(call, entrySpot);
+            int strike = cfg.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH", pHigh, pLow,
                     ref.timestamp(), entryCandle.timestamp(), entrySpot, side, strike, cfg.lots(), cfg.lotSize(), stop);
             trade.setContext(gap, cfg.costPerTrade());

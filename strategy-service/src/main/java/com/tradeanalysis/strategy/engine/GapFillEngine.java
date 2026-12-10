@@ -130,7 +130,7 @@ public class GapFillEngine {
             double stop = call ? ref.low().doubleValue() : ref.high().doubleValue();
             if (cfg.maxStopPoints() > 0) stop = call ? Math.max(stop, entrySpot - cfg.maxStopPoints()) : Math.min(stop, entrySpot + cfg.maxStopPoints());
             String side = call ? "CE" : "PE";
-            int strike = cfg.underlying().strike(call, entrySpot);
+            int strike = cfg.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH",
                     ref.high().doubleValue(), ref.low().doubleValue(), ref.timestamp(), entry.timestamp(), entrySpot, side, strike,
                     cfg.lots(), cfg.lotSize(), stop);

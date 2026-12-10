@@ -201,6 +201,7 @@ public final class StrategyDescriber {
         }
         if (p.containsKey("maxTradesPerDay")) out.add(p.get("maxTradesPerDay") + " trade" + ("1".equals(p.get("maxTradesPerDay")) ? "" : "s") + " per day.");
 
+        if ("ATM".equalsIgnoreCase(String.valueOf(p.get("strike")).trim())) out.add("Buy the ATM strike.");
         if (p.containsKey("entryFrom")) out.add("No entries before " + p.get("entryFrom") + ".");
         if (p.containsKey("entryUntil")) out.add("No new entries after " + p.get("entryUntil") + ".");
         if (p.containsKey("skipDays")) {

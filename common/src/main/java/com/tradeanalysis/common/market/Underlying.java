@@ -47,8 +47,14 @@ public enum Underlying {
         return (int) (Math.round(spot / strikeStep) * strikeStep);
     }
 
-    /** The strike a breakout buys: CE one step below ATM, PE one step above. */
+    /** The strike a breakout buys by default: CE one step below ATM, PE one step above (one step in the money). */
     public int strike(boolean call, double spot) {
-        return call ? atm(spot) - strikeStep : atm(spot) + strikeStep;
+        return strike(call, spot, 1);
+    }
+
+    /** The strike {@code stepsInTheMoney} strike steps in the money from ATM (0 = ATM itself): CE below ATM, PE above. */
+    public int strike(boolean call, double spot, int stepsInTheMoney) {
+        int off = stepsInTheMoney * strikeStep;
+        return call ? atm(spot) - off : atm(spot) + off;
     }
 }

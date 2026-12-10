@@ -580,8 +580,16 @@ public class StrategyService {
     /** A 365-day run (the Run backtest dialog's "1 year") counts as the 360-day window, newest of the two wins. */
     private static final List<Integer> SUMMARY_LOOKBACKS = List.of(30, 90, 180, 360, 365);
 
+    /**
+     * One window's latest backtest. grossWin / grossLoss: the sums of the winning and losing trades' P&L (loss negative),
+     * lots: lots traded over its trades, for average win/loss, ₹ per trade and ₹ per lot (null when not known).
+     */
     public record WindowStat(Long backtestId, double returnPct, double netPnl, double capital, int trades, int wins,
-                             double maxDrawdown, Instant runAt) {}
+                             double maxDrawdown, Instant runAt, Double grossWin, Double grossLoss, Integer lots) {
+        WindowStat withTotals(Double win, Double loss, Integer lotsTraded) {
+            return new WindowStat(backtestId, returnPct, netPnl, capital, trades, wins, maxDrawdown, runAt, win, loss, lotsTraded);
+        }
+    }
 
     public record Performance(Long strategyId, Map<Integer, WindowStat> windows) {}
 
@@ -602,9 +610,32 @@ public class StrategyService {
             if (w.containsKey(window)) continue;   // rows are newest first: keep the latest per window
             double capital = ((Number) r[4]).doubleValue(), end = ((Number) r[5]).doubleValue();
             w.put(window, new WindowStat((Long) r[2], ((Number) r[3]).doubleValue(), end - capital, capital,
-                    ((Number) r[6]).intValue(), ((Number) r[7]).intValue(), ((Number) r[8]).doubleValue(), (Instant) r[9]));
+                    ((Number) r[6]).intValue(), ((Number) r[7]).intValue(), ((Number) r[8]).doubleValue(), (Instant) r[9], null, null, null));
         }
+        withTradeTotals(out);
         return out.entrySet().stream().map(e -> new Performance(e.getKey(), e.getValue())).toList();
+    }
+
+    /** Fills each window's gross win, gross loss and lots from its backtest's taken trades (one query). */
+    private void withTradeTotals(Map<Long, Map<Integer, WindowStat>> out) {
+        Map<Long, List<Map.Entry<Map<Integer, WindowStat>, Integer>>> byBacktest = new java.util.HashMap<>();
+        for (Map<Integer, WindowStat> w : out.values())
+            for (Map.Entry<Integer, WindowStat> e : w.entrySet())
+                if (e.getValue().backtestId() != null)
+                    byBacktest.computeIfAbsent(e.getValue().backtestId(), k -> new java.util.ArrayList<>()).add(Map.entry(w, e.getKey()));
+        if (byBacktest.isEmpty()) return;
+        String in = String.join(",", java.util.Collections.nCopies(byBacktest.size(), "?"));
+        jdbc.query("SELECT backtest_result_id, COALESCE(SUM(estimated_pnl) FILTER (WHERE estimated_pnl > 0), 0), "
+                        + "COALESCE(SUM(estimated_pnl) FILTER (WHERE estimated_pnl < 0), 0), COALESCE(SUM(lots), 0) "
+                        + "FROM nifty_trade_log WHERE skip_reason IS NULL AND backtest_result_id IN (" + in + ") GROUP BY 1",
+                rs -> {
+                    for (Map.Entry<Map<Integer, WindowStat>, Integer> e : byBacktest.getOrDefault(rs.getLong(1), List.of()))
+                        e.getKey().computeIfPresent(e.getValue(), (k, v) -> {
+                            try { return v.withTotals(rs.getDouble(2), rs.getDouble(3), rs.getInt(4)); }
+                            catch (java.sql.SQLException ex) { throw new IllegalStateException(ex); }
+                        });
+                },
+                byBacktest.keySet().toArray());
     }
 
     /** A backtest the caller ran (admins: any), else 404. A deleted strategy's backtests are for admins only. */

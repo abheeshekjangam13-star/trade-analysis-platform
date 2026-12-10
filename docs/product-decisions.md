@@ -7,6 +7,30 @@ Format: `YYYY-MM-DD · PO-n · taken | declined | later · <title> — <reason o
 
 ## Decisions
 
+From the PO view on ranking strategies (owner idea, 2026-12-10):
+
+- 2026-12-10 · PO-R7 · later · Server-side rank preference — localStorage for now
+- 2026-12-10 · PO-R1..R6 · taken · No age cut on ranking (old estimate only; "as of" date, amber Re-run after 30 days); win-rate card shows ₹/trade; "loses overall" on any net loss; "(your lots)" labels on real results; visible help line on the dashboard card; consistency in step — feat/strike-choice
+- 2026-12-10 · — · taken · Factual marks: "#n by <metric>" chip on ranked #1–#3 (positive, ≥3 ranked, own strategies only) + "Made money in N of N periods" badge; no medals, crowns or "best" — SEBI/advice risk
+- 2026-12-10 · — · taken · Rank-by selector: Profit per trade (default), Total profit, Win rate; per lot; tie-breaks per trade → trades → name — owner asked for a profit vs win-rate choice
+- 2026-12-10 · PO-7 · taken · Backtest vs real win rate per strategy, "differs" from 20 real trades and 15+ points — feat/strike-choice
+- 2026-12-10 · PO-6 · taken · Real paper/live By-strategy table ranked separately, at actual lots — feat/strike-choice
+- 2026-12-10 · PO-5 · taken · Dashboard "Compare your strategies" card (top 5, period + rank choice) — feat/strike-choice
+- 2026-12-10 · PO-4 · taken · Ranking wording: own strategies only, "Rank by"/"Compare", disclaimer, no Best/Top/Recommended — feat/strike-choice
+- 2026-12-10 · PO-3 · taken · Old-estimate runs not ranked, tagged with Re-run — feat/strike-choice
+- 2026-12-10 · PO-2 · taken · Avg win / avg loss and ₹ per trade per window (grossWin/grossLoss/lots on strategy-performance) — feat/strike-choice
+- 2026-12-10 · PO-1 · taken · Rank your strategies by period on the Strategies page (within live/paper/off), 20+ trades to rank — feat/strike-choice
+- 2026-12-10 · — · declined · Win-rate-only ranking and a cross-user/platform strategy leaderboard — misleading for option buying; reads as advice; invites chasing last month's winner
+- 2026-12-10 · — · noted · Per-lot figures spread charges across lots (slightly flattering with 2+ lots); zero-P&L trades count as losses — minor, accepted
+
+From the product review of the ATM strike choice + option-model estimate (owner idea, 2026-12-10):
+
+- 2026-12-10 · PO-11..14 · taken · Estimate cut-off at the real deploy time; old-estimate badges and notice; footing warnings in Compare portfolios — feat/strike-choice
+- 2026-12-10 · PO-10 · taken · Compare two portfolios' reports side by side (window, capital and day loss matched; strategies paired by name) — feat/strike-choice
+- 2026-12-10 · PO-9 · later · ATM paper clones of Usha's strategies in their own portfolio — after deploy, on staging; 4 weeks / 20+ paper trades before any live switch
+- 2026-12-10 · PO-1..8 · taken · Strike setting ITM (default) / ATM on every engine; option-model estimate at each trade's strike (India VIX); wording in tables, PDFs and notes; ATM chip; confirm on strike change — feat/strike-choice
+- 2026-12-10 · — · noted · Accepted approximations: day-loss stop crossing tolerance; in-minute closes still use 0.5; holiday expiries not moved back; candle stamp as entry time; signal text shows the old figure; parser ignores negation ("don't buy ATM")
+
 From the product review of the capital + max day loss change (dc58fa1 / 186cab4):
 
 - 2026-12-09 · PO-10 · taken · Compare max day losses side by side on the portfolio page — feat/po-day-loss-followups

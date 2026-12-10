@@ -962,4 +962,18 @@ class NiftyOpeningBreakoutEngineTest {
                 "maxSwingPoints", "150", "swingMinutes", "20"));
         NiftyOpeningBreakoutEngine.validateParams(params("referenceMode", "CPR", "maxSwingPoints", "150"));
     }
+
+    @Test
+    void atmStrikeBuysTheStrikeNearestTheIndex() {
+        List<Candle> fiveMin = List.of(REF,
+                bar(9, 20, 24060, 24090, 24040, 24080),
+                bar(9, 25, 24080, 24130, 24070, 24120),   // CE entry at spot 24120: ATM 24100
+                bar(9, 30, 24120, 24145, 24110, 24125));
+        List<Candle> oneMin = List.of(bar(9, 30, 24120, 24135, 24110, 24130));
+        NiftyTradeLog t = engine.run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, oneMin), params("strike", "ATM"), 1L, closeOf(9, 30)).tradeLogs().get(0);
+        assertThat(t.getOptionType()).isEqualTo("CE");
+        assertThat(t.getStrikePrice()).isEqualTo(24100);   // not 24050
+        assertThat(t.getInitialStopLoss()).isEqualTo(24050.0);   // the rules are unchanged
+    }
 }

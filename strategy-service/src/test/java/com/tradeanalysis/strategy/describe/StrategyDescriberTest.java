@@ -186,4 +186,15 @@ class StrategyDescriberTest {
                         + "CE on a 5-minute close above R1, PE below S1, once a day. CPR width at most 0.2%. Stop at the pivot. "
                         + "Target 100 points. Square-off at 15:20. 4 lots.");
     }
+
+    @Test
+    void atmStrike() {
+        roundTrip(B, m("directions", "CE", "strike", "ATM", "targetPoints", "60"));
+        roundTrip(B, m("referenceMode", "PREVIOUS_DAY", "directions", "PE", "strike", "ATM", "targetPoints", "60", "lots", "2"));
+        assertThat(parser.parse("Nifty 15m ORB, buy ATM strike itself, target 60 points").parameters()).containsEntry("strike", "ATM");
+        assertThat(parser.parse("Nifty 15m ORB, use ITM strike, target 60 points").parameters()).containsEntry("strike", "ITM");
+        // Prose that only mentions the ATM strike doesn't choose it.
+        assertThat(parser.parse("Nifty 15m ORB, CE one step below the ATM strike, target 60 points").parameters()).doesNotContainKey("strike");
+        assertThat(parser.parse("Nifty 15m ORB, strike one step ITM of the ATM strike, target 60 points").parameters()).doesNotContainKey("strike");
+    }
 }
