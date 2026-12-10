@@ -156,7 +156,7 @@ public class CprEngine {
             double entrySpot = entry.close().doubleValue();
             double stop = b.capStop(call, entrySpot, pivot);
             String side = call ? "CE" : "PE";
-            int strike = b.underlying().strike(call, entrySpot);
+            int strike = b.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH", r1, s1,
                     ref.timestamp(), entry.timestamp(), entrySpot, side, strike, b.lots(), b.lotSize(), stop);
             trade.setContext(gap, b.costPerTrade());

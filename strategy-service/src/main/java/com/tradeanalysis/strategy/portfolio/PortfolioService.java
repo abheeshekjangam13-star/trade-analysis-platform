@@ -150,7 +150,22 @@ public class PortfolioService {
     @Transactional(readOnly = true)
     public List<PortfolioReport> reports(Long portfolioId) {
         get(portfolioId);
-        return reports.findByPortfolioIdOrderByCreatedAtDescWindowDaysAsc(portfolioId);
+        List<PortfolioReport> list = reports.findByPortfolioIdOrderByCreatedAtDescWindowDaysAsc(portfolioId);
+        withRealPriced(list);
+        return list;
+    }
+
+    /** Fills each report's count of counted trades priced with real option premiums (the rest are estimates). */
+    void withRealPriced(List<PortfolioReport> list) {
+        if (list.isEmpty()) return;
+        Map<Long, PortfolioReport> byId = new HashMap<>();
+        for (PortfolioReport r : list) if (r.getId() != null) byId.put(r.getId(), r);
+        if (byId.isEmpty()) return;
+        String in = String.join(",", java.util.Collections.nCopies(byId.size(), "?"));
+        jdbc.query("SELECT portfolio_report_id, COUNT(*) FILTER (WHERE skip_reason IS NULL AND entry_premium IS NOT NULL "
+                        + "AND exit_premium IS NOT NULL) FROM portfolio_trade WHERE portfolio_report_id IN (" + in + ") GROUP BY 1",
+                rs -> { PortfolioReport r = byId.get(rs.getLong(1)); if (r != null) r.setRealPricedTrades(rs.getInt(2)); },
+                byId.keySet().toArray());
     }
 
     /**
@@ -245,6 +260,7 @@ public class PortfolioService {
             replaceOlderReports(report);
             saved.add(report);
         }
+        withRealPriced(saved);
         return saved;
     }
 

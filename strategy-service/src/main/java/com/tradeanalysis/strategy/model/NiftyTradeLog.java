@@ -43,7 +43,7 @@ public class NiftyTradeLog {
     private String skipReason;      // null = taken; CAPITAL = a portfolio report left it out (no capital free at entry)
 
     // P&L minus charges and the slippage allowance: (exitPremium − entryPremium) × lotSize × lots when the trade has
-    // real option prices (see OptionPrices), else the estimate spot move × lotSize × lots × 0.5 (ATM delta ≈ 0.5)
+    // real option prices (see OptionPrices), else the estimated premium move at the trade's strike (see estimatedMove) × lotSize × lots
     private double estimatedPnl;
 
     // Real option prices (null = estimated): the contract live trading would have bought, its premium when the entry
@@ -181,10 +181,12 @@ public class NiftyTradeLog {
         }
     }
 
-    /** What the trade would make if it closed at this index price now: the same estimate as its P&L (charges included). */
+    /**
+     * What the trade would make if the index were at this price with no time passed since the entry: the estimate's
+     * option price for that index move (charges included). Used for the index-move part of a P&L inside a minute.
+     */
     public double pnlAt(double spot) {
-        double spotDelta = optionType.equals("CE") ? spot - entrySpotPrice : entrySpotPrice - spot;
-        return spotDelta * lotSize * lots * 0.5 - (charges == null ? 0 : charges) - slippageCost(lots);
+        return estimatedMove(spot, entryInstant()) * lotSize * lots - (charges == null ? 0 : charges) - slippageCost(lots);
     }
 
     /**
@@ -193,20 +195,66 @@ public class NiftyTradeLog {
      */
     public double pnlAt(Instant at, double spot) {
         Double premium = entryPremium == null ? null : premiumAt(at);
-        if (premium == null) return pnlAt(spot);
+        if (premium == null) return estimatedMove(spot, at) * lotSize * lots - (charges == null ? 0 : charges) - slippageCost(lots);
         return (premium - entryPremium) * lotSize * lots - (charges == null ? 0 : charges) - slippageCost(lots);
     }
 
     /**
      * P&L for a number of lots, minus charges: the real premium move × lot size × lots when the trade has real prices,
-     * else the estimate spot move × lot size × lots × 0.5 (ATM delta).
+     * else the estimated premium move (see {@link #estimatedMove}) × lot size × lots.
      */
     private double pnlFor(int n) {
         if (hasRealPrices()) return (exitPremium - entryPremium) * lotSize * n - (charges == null ? 0 : charges) - slippageCost(n);
-        double spotDelta = optionType.equals("CE")
-                ? exitSpotPrice - entrySpotPrice
-                : entrySpotPrice - exitSpotPrice;
-        return spotDelta * lotSize * n * 0.5 - (charges == null ? 0 : charges) - slippageCost(n);
+        return estimatedMove(exitSpotPrice, exitTimestamp) * lotSize * n - (charges == null ? 0 : charges) - slippageCost(n);
+    }
+
+    // Price the estimate with the option model at the trade's strike (see estimatedMove); off = half the index move.
+    // Backtests and portfolio reports turn it on for every trade (OptionPrices.apply); not stored.
+    @Transient private boolean optionModel;
+    @Transient private Double modelVolatility;   // the day's India VIX (× the index factor); null = 14%
+
+    /** {@link #useOptionModel(Double)} at the usual 14% volatility. */
+    public void useOptionModel() { useOptionModel(null); }
+
+    /**
+     * Prices this trade's estimate with the option model at its strike from now on, at {@code volatility} (the day's
+     * India VIX as a fraction, already × the index factor; null = 14%), restating a closed trade's P&L.
+     */
+    public void useOptionModel(Double volatility) {
+        this.optionModel = true;
+        this.modelVolatility = volatility != null && volatility > 0 ? volatility : null;
+        if (exitTimestamp != null) this.estimatedPnl = pnlFor(lots);
+    }
+
+    /** Volatility when the day's India VIX isn't known: its usual level, 14%, about 1.25 times that for Bank Nifty. */
+    static double estimateVolatility(com.tradeanalysis.common.market.Underlying u) {
+        return com.tradeanalysis.strategy.estimate.OptionEstimates.DEFAULT_IV
+                * com.tradeanalysis.strategy.estimate.OptionEstimates.volatilityFactor(u);
+    }
+
+    /** When the trade was entered (older rows without an entry time: 09:20 on its day). */
+    private Instant entryInstant() {
+        return entryTimestamp != null ? entryTimestamp : tradeDate.atTime(9, 20).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant();
+    }
+
+    /**
+     * The option's estimated premium change per unit from the entry to the index at {@code spot} at {@code at}:
+     * Black-Scholes at the trade's own strike and expiry, before and after, so the strike counts (an option in the
+     * money moves more with the index than an ATM one, and loses less to time) and so does the time held. Until
+     * {@link #useOptionModel} (and for rows without a strike): the old estimate, half the index move.
+     */
+    double estimatedMove(double spot, Instant at) {
+        boolean call = "CE".equals(optionType);
+        if (!optionModel || tradeDate == null || strikePrice <= 0 || entrySpotPrice <= 0 || spot <= 0) return (call ? spot - entrySpotPrice : entrySpotPrice - spot) * 0.5;
+        com.tradeanalysis.common.market.Underlying u = com.tradeanalysis.common.market.Underlying.of(symbol);
+        LocalDate expiry = com.tradeanalysis.strategy.estimate.OptionEstimates.expiryFor(u, tradeDate);
+        double vol = modelVolatility != null ? modelVolatility : estimateVolatility(u);
+        Instant start = entryInstant(), end = at == null || at.isBefore(start) ? start : at;
+        double in = com.tradeanalysis.strategy.estimate.OptionEstimates.price(call, entrySpotPrice, strikePrice,
+                com.tradeanalysis.strategy.estimate.OptionEstimates.yearsToExpiry(start, expiry), vol);
+        double out = com.tradeanalysis.strategy.estimate.OptionEstimates.price(call, spot, strikePrice,
+                com.tradeanalysis.strategy.estimate.OptionEstimates.yearsToExpiry(end, expiry), vol);
+        return out - in;
     }
 
     /** Live use: record the stop currently in force on a still-open trade. */

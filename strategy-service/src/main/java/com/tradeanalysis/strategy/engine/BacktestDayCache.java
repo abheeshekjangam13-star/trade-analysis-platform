@@ -57,7 +57,7 @@ public class BacktestDayCache {
      */
     @JsonIgnoreProperties(value = {"id", "backtestResultId", "createdAt", "skipReason", "estEntryPremium", "capitalUsed",
             "capitalUsedPct", "estIv", "ivAssumed", "backtestCapital", "backtestMaxDayLoss", "backtestFromReport", "optionSymbol", "entryPremium", "exitPremium",
-            "premiumCloses", "slippage"}, ignoreUnknown = true)
+            "premiumCloses", "slippage", "optionModel"}, ignoreUnknown = true)
     private abstract static class TradeFields {}
 
     private final BacktestDayCacheRepository repo;

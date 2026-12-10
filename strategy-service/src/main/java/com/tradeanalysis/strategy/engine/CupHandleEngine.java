@@ -144,7 +144,7 @@ public class CupHandleEngine {
             double stop = b.capStop(call, entrySpot, s.stop());
             double targetPts = b.targetPoints() > 0 ? b.targetPoints() : cfg.cupTarget() * s.depth();
             String side = call ? "CE" : "PE";
-            int strike = b.underlying().strike(call, entrySpot);
+            int strike = b.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             double refHigh = call ? s.rim() : s.cupEnd(), refLow = call ? s.cupEnd() : s.rim();
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH",
                     refHigh, refLow, bars.get(first).timestamp(), entry.timestamp(), entrySpot, side, strike,

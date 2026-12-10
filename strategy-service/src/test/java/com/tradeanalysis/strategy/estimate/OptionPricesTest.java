@@ -251,7 +251,13 @@ class OptionPricesTest {
         prices.apply(List.of(nifty, bank));
         assertThat(nifty.getSlippage()).isEqualTo(1.0);
         assertThat(bank.getSlippage()).isEqualTo(5.0);
-        assertThat(bank.getEstimatedPnl()).isCloseTo(80 * 30 * 0.5 - 2 * 5.0 * 30, within(0.01));
+        // Estimated with the option model at its own strike: 61,400 CE is three steps in the money, so it gains more than half the move.
+        LocalDate bankExpiry = OptionEstimates.expiryFor(Underlying.BANKNIFTY, DAY);
+        double vol = OptionEstimates.DEFAULT_IV * OptionEstimates.volatilityFactor(Underlying.BANKNIFTY);
+        double move = OptionEstimates.price(true, 61_780, 61_400, OptionEstimates.yearsToExpiry(at(9, 51), bankExpiry), vol)
+                - OptionEstimates.price(true, 61_700, 61_400, OptionEstimates.yearsToExpiry(at(9, 45), bankExpiry), vol);
+        assertThat(bank.getEstimatedPnl()).isCloseTo(move * 30 - 2 * 5.0 * 30, within(0.01));
+        assertThat(move).isGreaterThan(80 * 0.5);
 
         prices.apply(List.of(nifty), 0.0);     // the strategy's own setting wins: 0 = none
         assertThat(nifty.getSlippage()).isZero();
@@ -275,5 +281,79 @@ class OptionPricesTest {
         DayLossStop.Result r = DayLossStop.apply(List.of(cpr2, ce2), 10_600.0, Map.of("NIFTY 50", nifty19Nov()));
         assertThat(r.stops()).hasSize(1);
         assertThat(ce2.getExitReason()).isEqualTo(DayLossStop.REASON);
+    }
+
+    @Test
+    void theOptionModelPricesTheEstimateAtTheTradesOwnStrike() {
+        // The same CE move (25,300 → 25,360 in 30 minutes) bought one step in the money and at the money.
+        NiftyTradeLog itm = trade("CE", 25250, at(10, 0), 25300), atm = trade("CE", 25300, at(10, 0), 25300);
+        itm.close(at(10, 30), 25360, "TARGET_HIT", 25300);
+        atm.close(at(10, 30), 25360, "TARGET_HIT", 25300);
+        // Before the model is on (unit fixtures, live estimates): half the index move, whatever the strike.
+        assertThat(itm.getEstimatedPnl()).isCloseTo(60 * 260 * 0.5, within(0.01));
+        assertThat(atm.getEstimatedPnl()).isEqualTo(itm.getEstimatedPnl());
+
+        itm.useOptionModel();
+        atm.useOptionModel();
+        assertThat(itm.getEstimatedPnl()).isGreaterThan(atm.getEstimatedPnl());   // in the money moves more with the index
+        assertThat(atm.getEstimatedPnl()).isGreaterThan(0);
+
+        // Flat index over three hours: both lose time value, the ATM option more.
+        NiftyTradeLog itmFlat = trade("CE", 25250, at(10, 0), 25300), atmFlat = trade("CE", 25300, at(10, 0), 25300);
+        itmFlat.close(at(13, 0), 25300, "EOD", 25200);
+        atmFlat.close(at(13, 0), 25300, "EOD", 25200);
+        itmFlat.useOptionModel();
+        atmFlat.useOptionModel();
+        assertThat(atmFlat.getEstimatedPnl()).isLessThan(itmFlat.getEstimatedPnl()).isLessThan(0);
+    }
+
+    @Test
+    void theOptionModelPricesPutsTheRightWayRound() {
+        // PE bought at 25,300: the index falls 60 points in 30 minutes.
+        NiftyTradeLog itm = trade("PE", 25350, at(10, 0), 25300), atm = trade("PE", 25300, at(10, 0), 25300);
+        itm.close(at(10, 30), 25240, "TARGET_HIT", 25300);
+        atm.close(at(10, 30), 25240, "TARGET_HIT", 25300);
+        itm.useOptionModel();
+        atm.useOptionModel();
+        assertThat(atm.getEstimatedPnl()).isPositive();
+        assertThat(itm.getEstimatedPnl()).isGreaterThan(atm.getEstimatedPnl());
+        // A rise loses, never more than the premium paid.
+        NiftyTradeLog loser = trade("PE", 25300, at(10, 0), 25300);
+        loser.close(at(10, 30), 26300, "SL_HIT", 25350);
+        loser.useOptionModel();
+        double premium = OptionEstimates.price(false, 25300, 25300,
+                OptionEstimates.yearsToExpiry(at(10, 0), OptionEstimates.expiryFor(Underlying.NIFTY, DAY)), OptionEstimates.DEFAULT_IV);
+        assertThat(loser.getEstimatedPnl()).isNegative().isGreaterThanOrEqualTo(-premium * 260 - 0.01);
+    }
+
+    @Test
+    void theEstimateUsesTheDaysIndiaVix() {
+        OptionCandleStore store = mock(OptionCandleStore.class);
+        when(store.find(any(), any(), anyInt(), any())).thenReturn(Optional.empty());
+        OptionPrices prices = new OptionPrices(mock(NiftyOptions.class), mock(KiteApi.class), store, Clock.fixed(at(18, 0), IST));
+        NiftyTradeLog calm = trade("CE", 25300, at(10, 0), 25300), wild = trade("CE", 25300, at(10, 0), 25300);
+        calm.close(at(13, 0), 25300, "EOD", 25200);
+        wild.close(at(13, 0), 25300, "EOD", 25200);
+        prices.apply(List.of(calm), 0.0);   // no VIX service: 14%
+
+        OptionEstimates estimates = mock(OptionEstimates.class);
+        when(estimates.vix(any(), any())).thenReturn(new TreeMap<>(Map.of(DAY, 0.28)));
+        prices.setEstimates(estimates);
+        prices.apply(List.of(wild), 0.0);
+        // Same flat three hours: at India VIX 28 the ATM option loses about twice the time value.
+        assertThat(wild.getEstimatedPnl()).isLessThan(calm.getEstimatedPnl() * 1.8).isNegative();
+    }
+
+    @Test
+    void pricingABacktestTurnsTheOptionModelOn() {
+        OptionCandleStore store = mock(OptionCandleStore.class);
+        when(store.find(any(), any(), anyInt(), any())).thenReturn(Optional.empty());
+        OptionPrices prices = new OptionPrices(mock(NiftyOptions.class), mock(KiteApi.class), store, Clock.fixed(at(18, 0), IST));
+        NiftyTradeLog t = cprTrade();
+        double halfMove = t.getEstimatedPnl();
+        prices.apply(List.of(t), 0.0);
+        assertThat(t.hasRealPrices()).isFalse();
+        // The option model, not half the move: the 25,150 PE starts in the money and its delta shrinks as the index rises.
+        assertThat(t.getEstimatedPnl()).isNotCloseTo(halfMove, within(1.0)).isNegative();
     }
 }

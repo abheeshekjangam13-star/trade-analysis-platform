@@ -609,6 +609,11 @@ public class StrategyDescriptionParser {
 
         // No trailing on candles (trailMinutes 0): the stop only moves by the breakeven step.
         s.match("\\bno\\s+candle\\s+trail(ing)?\\b", m -> s.set("trailMinutes", "0", m, "No candle trail"));
+        // strike: the ATM strike instead of one step in the money (ATM−50 / ATM+50 stays the built-in default).
+        s.match("\\b(buy|buys|buying|trade|trades|use|pick)\\s+(the\\s+)?(atm|at[- ]the[- ]money)\\s+(strikes?|options?)(\\s+itself)?\\b|\\bstrike\\s*(=|:)\\s*atm\\b",
+                m -> s.set("strike", "ATM", m, "Strike: ATM (CE and PE at the money)"));
+        s.match("\\b(buy|buys|buying|trade|trades|use|pick)\\s+(the\\s+)?(one\\s+step\\s+)?(itm|in[- ]the[- ]money)\\s+(strikes?|options?)\\b|\\bstrike\\s*(=|:)\\s*itm\\b",
+                m -> s.set("strike", "ITM", m, "Strike: one step in the money (CE at ATM−50, PE at ATM+50)"));
         // The month-end (monthly) expiry day.
         s.match("\\b(skip|avoid|no\\s+trades?\\s+on)\\s+(the\\s+)?month[- ]end\\s+expir(y|ies)(\\s+days?)?\\b",
                 m -> s.set("skipMonthEndExpiry", "true", m, "No trades on the month-end expiry day"));

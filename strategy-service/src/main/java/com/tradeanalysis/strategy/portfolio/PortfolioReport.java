@@ -86,6 +86,12 @@ public class PortfolioReport {
     public Double getMaxCapitalUsed()       { return maxCapitalUsed; }
     public LocalDate getPeakCapitalOn()     { return peakCapitalOn; }
     public Boolean getIvAssumed()           { return ivAssumed; }
+
+    // Trades the report counted (not left out) that were priced with the option's real premiums; the rest are
+    // estimates. Filled when reports are listed (from portfolio_trade); null on reports without stored trades.
+    @jakarta.persistence.Transient private Integer realPricedTrades;
+    public Integer getRealPricedTrades()    { return realPricedTrades; }
+    public void setRealPricedTrades(Integer n) { this.realPricedTrades = n; }
     public Double getCapitalToFitAll()      { return capitalToFitAll; }
     void setCapitalToFitAll(Double amount)  { this.capitalToFitAll = amount; }
     public Double getMaxDayLoss()           { return maxDayLoss; }

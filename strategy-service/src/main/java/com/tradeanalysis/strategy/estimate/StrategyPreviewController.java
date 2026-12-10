@@ -57,6 +57,9 @@ public class StrategyPreviewController {
         double target = numOr(p, "targetPoints", 0), targetR = numOr(p, "targetR", 0), cost = numOr(p, "costPerTrade", com.tradeanalysis.strategy.engine.Charges.DEFAULT_PER_TRADE);
         String index = u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? "Bank Nifty" : "NIFTY";
         int refMinutes = intOr(p, "referenceMinutes", 5);
+        int itm;   // strike: 0 steps (ATM) or 1 step in the money (default)
+        try { itm = com.tradeanalysis.strategy.engine.StrikeChoice.steps(new com.tradeanalysis.common.indicator.Params(new java.util.HashMap<>(p))); }
+        catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
         // A Max SL to try before saving it to the strategy (0 = none), else the strategy's own
         if (maxStopPoints != null && (maxStopPoints < 0 || maxStopPoints > 500))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Max SL must be between 0 and 500 points");
@@ -85,7 +88,7 @@ public class StrategyPreviewController {
             if (maxLossAmount <= cost)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Max loss must be more than the charges of ₹" + trim(cost));
             for (String type : types) {
-                Double pts = pointsForLoss(u, type.equals("CE"), spot, years, iv, qty, cost, maxLossAmount);
+                Double pts = pointsForLoss(u, type.equals("CE"), spot, years, iv, qty, cost, maxLossAmount, itm);
                 if (pts != null) pointsForAmount = pointsForAmount == null ? pts : Math.min(pointsForAmount, pts);
             }
             if (pointsForAmount != null) {
@@ -113,7 +116,7 @@ public class StrategyPreviewController {
         List<Leg> legs = new ArrayList<>();
         for (String type : types) {
             boolean call = type.equals("CE");
-            int k = u.strike(call, spot);
+            int k = u.strike(call, spot, itm);
             double premium = price(call, spot, k, years, iv), used = premium * qty;
             Double profit = target > 0 ? round((price(call, spot + (call ? target : -target), k, years, iv) - premium) * qty - cost) : null;
             Double loss = stop == null ? null
@@ -154,7 +157,12 @@ public class StrategyPreviewController {
      * point so the loss stays within it; null when even losing the whole premium costs less than the amount.
      */
     static Double pointsForLoss(com.tradeanalysis.common.market.Underlying u, boolean call, double spot, double years, double iv, int qty, double cost, double amount) {
-        int k = u.strike(call, spot);
+        return pointsForLoss(u, call, spot, years, iv, qty, cost, amount, 1);
+    }
+
+    /** {@link #pointsForLoss} for the strike {@code itm} steps in the money (0 = ATM). */
+    static Double pointsForLoss(com.tradeanalysis.common.market.Underlying u, boolean call, double spot, double years, double iv, int qty, double cost, double amount, int itm) {
+        int k = u.strike(call, spot, itm);
         double premium = price(call, spot, k, years, iv);
         if (premium * qty + cost <= amount) return null;
         double lo = 0, hi = spot;   // the loss grows with the distance, up to the whole premium

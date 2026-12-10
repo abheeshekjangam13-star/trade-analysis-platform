@@ -100,6 +100,7 @@ public class NiftyOpeningBreakoutEngine {
     /** Throws IllegalArgumentException with a readable message if the parameters are not valid for this engine. */
     public static void validateParams(Params params) {
         Settings.from(params);
+        StrikeChoice.steps(params);         // strike: ITM (default) or ATM, every reference mode
         MonthEndExpiry.validate(params);   // skipMonthEndExpiry / onlyMonthEndExpiry: true or false, not both (every reference mode)
         VixFilter.validate(params);        // vixMin / vixMax: India VIX levels, min below max (every reference mode)
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
@@ -360,6 +361,7 @@ public class NiftyOpeningBreakoutEngine {
         double maxRange = maxRangePoints(params);
         EntryGuard guard = EntryGuard.from(params).withVolumes(series);   // minRvol reads the futures volume on the 5-min candles
         int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
+        int strikeSteps = StrikeChoice.steps(params);     // strike: 1 step in the money (ITM, default) or 0 (ATM)
 
         // Group and sort candles by IST trading date
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
@@ -573,7 +575,7 @@ public class NiftyOpeningBreakoutEngine {
                         TrailingStopLoss.Direction dir = freshBullish
                                 ? TrailingStopLoss.Direction.BULLISH : TrailingStopLoss.Direction.BEARISH;
                         String optType = freshBullish ? "CE" : "PE";
-                        int strike = cfg.underlying().strike(freshBullish, spot);
+                        int strike = cfg.underlying().strike(freshBullish, spot, strikeSteps);
                         stop = switch (cfg.stopBasis()) {
                             case OPPOSITE -> TrailingStopLoss.openAt(dir, freshBullish ? refLow : refHigh, at.timestamp(), TrailingStopLoss.blockMinutes(cfg.trailMinutes()));
                             case BREAKOUT_CANDLE -> TrailingStopLoss.openAt(dir,

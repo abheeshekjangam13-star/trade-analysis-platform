@@ -140,7 +140,7 @@ public class EmaCrossEngine {
                 swing = call ? Math.min(swing, bars.get(k).low().doubleValue()) : Math.max(swing, bars.get(k).high().doubleValue());
             double stop = b.capStop(call, entrySpot, swing);
             String side = call ? "CE" : "PE";
-            int strike = b.underlying().strike(call, entrySpot);
+            int strike = b.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH",
                     fast[entryIdx], slow[entryIdx], bars.get(first).timestamp(), entry.timestamp(), entrySpot, side, strike,
                     b.lots(), b.lotSize(), stop);

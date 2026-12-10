@@ -87,6 +87,23 @@ class StrategyPerformanceIntegrationTest {
         assertThat(s56.get("windows").get("30").get("returnPct").asDouble()).isEqualTo(4.6);
         assertThat(s56.get("windows").get("30").get("netPnl").asDouble()).isEqualTo(23_000.0);
         assertThat(s56.get("windows").get("360").get("trades").asInt()).isEqualTo(10);
+        assertThat(s56.get("windows").get("360").get("grossWin").isNull()).isTrue();   // no stored trades: not known
+
+        // The 360-day run's taken trades give gross win / loss and lots (a left-out trade doesn't count).
+        long bt360 = jdbc.queryForObject("SELECT id FROM backtest_result WHERE strategy_id = ? AND lookback_days = 360", Long.class, ce);
+        String ins = "INSERT INTO nifty_trade_log (backtest_result_id, strategy_id, symbol, trade_date, trade_number, reference_high, reference_low, "
+                + "entry_spot_price, option_type, strike_price, lots, lot_size, exit_spot_price, estimated_pnl, skip_reason) "
+                + "VALUES (?, ?, 'NIFTY 50', DATE '2026-11-03', ?, 1, 1, 1, 'CE', 24000, ?, 65, 1, ?, ?)";
+        jdbc.update(ins, bt360, ce, 1, 2, 3000.0, null);
+        jdbc.update(ins, bt360, ce, 2, 2, 1000.0, null);
+        jdbc.update(ins, bt360, ce, 3, 2, -1500.0, null);
+        jdbc.update(ins, bt360, ce, 4, 0, 9000.0, "CAPITAL");
+        r = call(get("/api/strategies/performance"), "ravi", 200);
+        for (JsonNode n : r) if (n.get("strategyId").asLong() == ce) s56 = n;
+        JsonNode y = s56.get("windows").get("360");
+        assertThat(y.get("grossWin").asDouble()).isEqualTo(4000.0);
+        assertThat(y.get("grossLoss").asDouble()).isEqualTo(-1500.0);
+        assertThat(y.get("lots").asInt()).isEqualTo(6);
 
         JsonNode sita = call(get("/api/strategies/performance"), "sita", 200);
         assertThat(sita).hasSize(1);
