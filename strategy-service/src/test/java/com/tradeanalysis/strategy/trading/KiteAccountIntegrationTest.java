@@ -226,6 +226,30 @@ class KiteAccountIntegrationTest {
     }
 
     @Test
+    void anEndedPlanTakesNoNewPaperEntriesButExitsStillGoOut() throws Exception {
+        plan("papergone", "GOLD");
+        long id = jdbc.queryForObject("SELECT id FROM app_user WHERE username = 'papergone'", Long.class);
+        OrderRequest buy = new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 65, "MIS", "MARKET", null, null);
+        OrderRequest sell = new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 65, "MIS", "MARKET", null, null);
+        // A current Gold plan paper-trades
+        assertThat(orders.paperPlanRefusal(id)).isNull();
+        assertThat(orders.place(buy, TradingMode.PAPER, "STRATEGY", null, id, false).getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);
+
+        // The plan ended (counts as Free): new paper entries are refused, a closing order still goes out
+        jdbc.update("UPDATE app_user SET plan = 'GOLD', plan_expires_at = TIMESTAMP '2000-01-01 00:00:00' WHERE username = 'papergone'");
+        TradeOrder refused = orders.place(buy, TradingMode.PAPER, "STRATEGY", null, id, false);
+        assertThat(refused.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);
+        assertThat(refused.getMessage()).contains("no paper trading");
+        assertThat(orders.place(sell, TradingMode.PAPER, "STRATEGY", null, id, true).getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);
+
+        // Renewed: paper entries go out again (the strategies were never switched off)
+        jdbc.update("UPDATE app_user SET plan_expires_at = NULL WHERE username = 'papergone'");
+        assertThat(orders.paperPlanRefusal(id)).isNull();
+        // Admins are never refused, nor orders without a user
+        assertThat(orders.paperPlanRefusal(null)).isNull();
+    }
+
+    @Test
     void positionHistoryCoversADateRangeAndShowsUsersOnlyTheirOwn() throws Exception {
         plan("hist_a", "GOLD"); plan("hist_b", "GOLD");
         long a = jdbc.queryForObject("SELECT id FROM app_user WHERE username = 'hist_a'", Long.class);

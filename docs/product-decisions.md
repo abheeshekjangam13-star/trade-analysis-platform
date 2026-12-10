@@ -7,6 +7,16 @@ Format: `YYYY-MM-DD · PO-n · taken | declined | later · <title> — <reason o
 
 ## Decisions
 
+From the PO dashboard review (phone + desktop, 2026-12-10; owner took all ten):
+
+- 2026-12-10 · PO-D1 · taken · Paper trading really stops when a plan ends: new paper entries skipped by the runner and refused by the order service; exits still go out; strategies stay switched on and resume on renewal — fix/paper-after-plan-end
+- 2026-12-10 · PO-1..2 · taken · Positions: Live and Paper boxes (P&L, "n trades · n won") whenever both are in use or a row's mode differs; Live/Paper tag on rows; max day loss is live's; phone rows become small cards — feat/dashboard-layout
+- 2026-12-10 · PO-3 · taken · Readable option names "NIFTY 25850 PE · 15 Dec" (monthly "Dec monthly") on dashboard, Trading, Today and trades; exchange symbol on hover; PDF has no symbols — feat/dashboard-layout
+- 2026-12-10 · PO-4, PO-10 · taken · Compare card: two-line rows with full name + ITM/ATM tag; "N on the old estimate · Re-run <period>", one backtest at a time, stops on a refusal, Retry for failures — feat/dashboard-layout
+- 2026-12-10 · PO-5 · taken · Plan-ending banner on one line: what stops after the end date (live orders, paper trading, portfolios) with live/paper counts; details behind "What changes?" — feat/dashboard-layout
+- 2026-12-10 · PO-6..9 · taken · Untraded strategies folded ("N haven't traded yet", heading "x of N traded"); Recent days Live/Paper columns; text status chips with live/paper counts; one day-loss bar (amber 50%, red 80%), limits as a line in the positions card — feat/dashboard-layout
+- 2026-12-10 · — · taken · Layout: desktop left Positions → Strategies, right Compare → Recent days; phone Positions → Compare → Recent days → Strategies — feat/dashboard-layout
+
 From the PO view on ranking strategies (owner idea, 2026-12-10):
 
 - 2026-12-10 · PO-R7 · later · Server-side rank preference — localStorage for now
