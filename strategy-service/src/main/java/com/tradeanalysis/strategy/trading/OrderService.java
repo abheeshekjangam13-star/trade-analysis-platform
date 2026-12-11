@@ -61,6 +61,19 @@ public class OrderService {
      * Why this user may not trade live while an admin restricts live trading to picked users, or null. Applies to
      * admins too (an admin without live access is refused); exits are never blocked by it.
      */
+    /**
+     * Why this user's plan can't trade LIVE right now, or null. The runner checks it before a LIVE entry, so an
+     * ended plan skips the entry quietly (no refused order, no phone alert). Admins: no limit.
+     */
+    public String livePlanRefusal(Long userId) {
+        if (userId == null) return null;
+        com.tradeanalysis.strategy.user.AppUser u = users.findById(userId).orElse(null);
+        if (u == null || u.isAdmin()) return null;
+        com.tradeanalysis.strategy.user.Plan plan = u.effectivePlan(clock.instant());
+        return plan.atLeast(com.tradeanalysis.strategy.user.Plan.PREMIUM) ? null
+                : "Live trading needs the PREMIUM plan (your plan is " + plan + ")";
+    }
+
     public String accessRefusal(Long userId) {
         TradingControl c = controls.get();
         if (!c.isLiveRestricted()) return null;

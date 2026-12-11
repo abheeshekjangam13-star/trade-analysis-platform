@@ -605,6 +605,9 @@ public class StrategyDescriptionParser {
         s.match("\\block(ing)?\\s+(in\\s+)?\\+?" + NUM + "\\s*(points?|pts?)", m -> s.setNum("breakevenLockPoints", m.group(3), 0, 1000, m));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?(\\s+(of|at|after))?\\s*" + NUM + "\\s*(points?|pts?)?", m -> s.setNum("failedBreakoutPoints", m.group(5), 1, 1000, m));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?\\b", m -> s.note(m, "Failed-breakout exit: give the points, e.g. \"failed breakout exit 10 points\""));
+        // "early exit 20 points against entry" / "early exit window 3 candles": the early exit on adverse candles.
+        s.match("\\bearly\\s+exit\\s+(of\\s+)?" + NUM + "\\s*(points?|pts?)(\\s+(against|adverse))?", m -> s.setNum("earlyExitPoints", m.group(2), 1, 1000, m));
+        s.match("\\bearly\\s+exit\\s+window\\s+(of\\s+)?" + NUM + "\\s*(candles?|bars?)?", m -> s.setNum("earlyExitCandles", m.group(2), 1, 12, m));
         s.match("\\b" + NUM + "\\s*(points?|pts?)\\s+(sl|stop)\\s+cap\\b|\\b(max(imum)?\\s+(sl|stop)(\\s+distance)?|(sl|stop)\\s+cap)\\s*(of)?\\s*" + NUM + "\\s*(points?|pts?)?", m -> s.setNum("maxStopPoints", m.group(1) != null ? m.group(1) : m.group(10), 5, 3000, m));
 
         // No trailing on candles (trailMinutes 0): the stop only moves by the breakeven step.

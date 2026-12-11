@@ -52,6 +52,9 @@ import java.util.stream.Collectors;
  *   failedBreakoutPoints (0 = off; needs trailAfterPoints): before the stop starts trailing, exit at the close of a 5-min candle
  *   that closes back inside the reference range by more than this many points (CE: close < refHigh − x,
  *   PE: close > refLow + x),
+ *   earlyExitPoints (0 = off): exit at the close of a 5-min candle, within the first earlyExitCandles candles after entry,
+ *   that is at least this many points against the entry price (CE: entry − close, PE: close − entry),
+ *   earlyExitCandles (3): how many 5-min candles after entry the early-exit check runs for,
  *   maxStopPoints (0 = off): initial stop is the closer of the reference midpoint and entry ∓ this many points,
  *   referenceTime (09:15): start of the 5-min reference candle (e.g. 10:45); breakouts are looked for after it,
  *   initialStop (MIDPOINT): MIDPOINT of the reference candle, or OPPOSITE side (CE → reference low, PE → reference high),
@@ -188,7 +191,7 @@ public class NiftyOpeningBreakoutEngine {
                             Set<DayOfWeek> skipDays, LocalTime referenceTime, StopBasis stopBasis, LocalDate onlyOn,
                             com.tradeanalysis.common.market.Underlying underlying, int referenceMinutes,
                             boolean withGap, double targetR, double trailAfterR, double breakoutStrength, int trendSma,
-                            NarrowRange narrowRange) {
+                            NarrowRange narrowRange, double earlyExitPoints, int earlyExitCandles) {
         static Settings from(Params p) {
             com.tradeanalysis.common.market.Underlying u = com.tradeanalysis.common.market.Underlying.of(p.stringOr("underlying", ""));
             String dirs = p.stringOr("directions", "BOTH").toUpperCase();
@@ -210,6 +213,12 @@ public class NiftyOpeningBreakoutEngine {
             int trendSma = p.intOr("trendSma", 0);
             if (trendSma < 0 || trendSma > 200)
                 throw new IllegalArgumentException("trendSma must be from 0 to 200 sessions: " + trendSma);
+            double earlyExitPoints = p.doubleOr("earlyExitPoints", 0);
+            int earlyExitCandles = p.intOr("earlyExitCandles", 3);
+            if (earlyExitPoints < 0)
+                throw new IllegalArgumentException("earlyExitPoints can't be negative: " + earlyExitPoints);
+            if (earlyExitCandles < 1 || earlyExitCandles > 12)
+                throw new IllegalArgumentException("earlyExitCandles must be from 1 to 12: " + earlyExitCandles);
             int trailMinutes = p.intOr("trailMinutes", 1);
             if (trailMinutes < 0 || trailMinutes > 60)
                 throw new IllegalArgumentException("trailMinutes must be 0 (no candle trail) to 60: " + trailMinutes);
@@ -232,7 +241,8 @@ public class NiftyOpeningBreakoutEngine {
                     Optional.ofNullable(parseTime("referenceTime", p.stringOr("referenceTime", ""))).orElse(REF_CANDLE_TIME),
                     parseStop(p.stringOr("initialStop", "MIDPOINT")),
                     parseDate("onlyOn", p.stringOr("onlyOn", "")), u, refMinutes,
-                    dirs.equals("WITH_GAP"), targetR, trailAfterR, strength, trendSma, NarrowRange.from(p));
+                    dirs.equals("WITH_GAP"), targetR, trailAfterR, strength, trendSma, NarrowRange.from(p),
+                    earlyExitPoints, earlyExitCandles);
         }
 
         private static StopBasis parseStop(String v) {
@@ -553,6 +563,13 @@ public class NiftyOpeningBreakoutEngine {
                         signals.add(exitSignal(candle, open, String.format("Failed breakout: close %.2f back inside reference range", px)));
                         open = null;
                         stop = null;
+                    } else if (earlyExit(cfg, open, candle)) {
+                        double px = candle.close().doubleValue();
+                        open.close(candle.timestamp(), px, "EARLY_EXIT", stop.currentStop());
+                        logs.add(open);
+                        signals.add(exitSignal(candle, open, String.format("Early exit: close %.2f against entry %.2f", px, open.getEntrySpotPrice())));
+                        open = null;
+                        stop = null;
                     }
                 }
 
@@ -675,6 +692,21 @@ public class NiftyOpeningBreakoutEngine {
                 stop.onCandle(bar, now);
             }
         }
+    }
+
+    /**
+     * Early exit: within the first {@code earlyExitCandles} completed 5-min candles after entry, a candle closing at least
+     * {@code earlyExitPoints} against the entry price ends the trade at that close.
+     */
+    private static boolean earlyExit(Settings cfg, NiftyTradeLog trade, Candle candle) {
+        if (cfg.earlyExitPoints() <= 0) return false;
+        long bars = Duration.between(trade.getEntryTimestamp(), candle.timestamp()).toMinutes() / 5;
+        if (bars < 1 || bars > cfg.earlyExitCandles()) return false;
+        double close = candle.close().doubleValue();
+        double against = trade.getOptionType().equals("CE")
+                ? trade.getEntrySpotPrice() - close
+                : close - trade.getEntrySpotPrice();
+        return against >= cfg.earlyExitPoints();
     }
 
     /** Completed 5-min candle closed back inside the reference range before the stop started trailing. */

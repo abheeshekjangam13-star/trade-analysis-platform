@@ -217,6 +217,7 @@ public final class StrategyDescriber {
         else if (vixMax != null) out.add("Only when India VIX is at most " + vixMax + ".");
 
         if (p.containsKey("maxStopPoints")) out.add("Stop never more than " + p.get("maxStopPoints") + " points from entry.");
+        if (p.containsKey("earlyExitPoints")) out.add("Early exit when a candle closes " + p.get("earlyExitPoints") + " points against entry within " + p.getOrDefault("earlyExitCandles", "3") + " candles.");
         if (p.containsKey("trailAfterPoints")) out.add("Trail after " + p.get("trailAfterPoints") + " points.");
         if (p.containsKey("trailAfterR")) out.add("Trail after " + p.get("trailAfterR") + "R.");
         if ("true".equalsIgnoreCase(p.get("breakevenOnTrail"))) out.add("Breakeven on trail.");

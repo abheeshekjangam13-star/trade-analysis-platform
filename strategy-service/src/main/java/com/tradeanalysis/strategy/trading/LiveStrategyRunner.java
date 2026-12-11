@@ -348,6 +348,7 @@ public class LiveStrategyRunner {
                 if (cfg.getMode() == TradingMode.LIVE && orderService.accessRefusal(cfg.getUserId()) != null) { did.add("entry blocked: no live access"); continue; }
                 // An ended plan: skip quietly rather than record (and alert) a refused paper order every day
                 if (cfg.getMode() == TradingMode.PAPER && orderService.paperPlanRefusal(cfg.getUserId()) != null) { did.add("entry blocked: plan has no paper trading"); continue; }
+                if (cfg.getMode() == TradingMode.LIVE && orderService.livePlanRefusal(cfg.getUserId()) != null) { did.add("entry skipped quietly: plan does not allow live"); continue; }
                 String dayLoss = orderService.dayLossRefusal(cfg.getMode(), cfg.getUserId());
                 if (dayLoss != null) { did.add("entry blocked: " + dayLoss); continue; }
                 String vix = vixRefusal(params, today, now);
