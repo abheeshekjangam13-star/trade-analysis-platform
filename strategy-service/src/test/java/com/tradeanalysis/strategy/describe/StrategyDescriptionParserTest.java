@@ -61,6 +61,13 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void earlyExitPointsAndWindowAreRead() {
+        var r = parse("Nifty midday range breakout. Both sides. Early exit 20 points against entry. Early exit window 3 candles.");
+        assertThat(r.parameters()).containsEntry("earlyExitPoints", "20").containsEntry("earlyExitCandles", "3");
+        assertThat(r.warnings()).isEmpty();
+    }
+
+    @Test
     void originalStrategy34DescriptionReadsBuiltInRules() {
         var r = parse("Nifty 50 first 5-min candle breakout. Ref candle 09:15-09:20 IST. Bullish close > refHigh: buy CE at ATM-50. "
                 + "Bearish close < refLow: buy PE at ATM+50. ATM rounded to nearest 50. EOD square-off 15:20 IST. "

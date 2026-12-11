@@ -494,6 +494,42 @@ class NiftyOpeningBreakoutEngineTest {
     }
 
     @Test
+    void earlyExitClosesWhenAnEarlyCandleIsFarAgainstTheEntry() {
+        // PE entry 23990. 09:25 closes 24020: 30 points against (≥ 20) inside the first 3 candles → exit at that close.
+        List<Candle> fiveMin = List.of(REF, PE_BREAKOUT,
+                bar(9, 25, 23990, 24025, 23985, 24020));
+        NiftyTradeLog t = run(params("directions", "PE", "earlyExitPoints", "20"),
+                fiveMin, List.of(), closeOf(9, 25), null).tradeLogs().get(0);
+        assertThat(t.getExitReason()).isEqualTo("EARLY_EXIT");
+        assertThat(t.getExitSpotPrice()).isEqualTo(24020.0);
+        assertThat(t.getExitTimestamp()).isEqualTo(at(9, 25));
+    }
+
+    @Test
+    void earlyExitWaitsForTheMoveToReachTheThreshold() {
+        // 09:25 closes 24005 (15 against, under 20); 09:30 closes 24015 (25 against) → exit on 09:30.
+        List<Candle> fiveMin = List.of(REF, PE_BREAKOUT,
+                bar(9, 25, 23990, 24010, 23985, 24005),
+                bar(9, 30, 24005, 24020, 24000, 24015));
+        NiftyTradeLog t = run(params("directions", "PE", "earlyExitPoints", "20"),
+                fiveMin, List.of(), closeOf(9, 30), null).tradeLogs().get(0);
+        assertThat(t.getExitReason()).isEqualTo("EARLY_EXIT");
+        assertThat(t.getExitSpotPrice()).isEqualTo(24015.0);
+        assertThat(t.getExitTimestamp()).isEqualTo(at(9, 30));
+    }
+
+    @Test
+    void earlyExitDoesNotFireAfterTheCandleWindow() {
+        // earlyExitCandles = 1: the 09:30 close (40 against) is the 2nd candle after entry, so no early exit.
+        List<Candle> fiveMin = List.of(REF, PE_BREAKOUT,
+                bar(9, 25, 23990, 24010, 23985, 24005),
+                bar(9, 30, 24005, 24030, 24000, 24030));
+        NiftyTradeLog t = run(params("directions", "PE", "earlyExitPoints", "20", "earlyExitCandles", "1"),
+                fiveMin, List.of(), closeOf(9, 30), null).tradeLogs().get(0);
+        assertThat(t.getExitReason()).isNotEqualTo("EARLY_EXIT");
+    }
+
+    @Test
     void failedBreakoutNeedsTheCloseBeyondTheMargin() {
         List<Candle> fiveMin = List.of(REF, PE_BREAKOUT,
                 bar(9, 25, 23990, 24030, 23985, 24008),    // 24008 ≤ 24010: stays in
