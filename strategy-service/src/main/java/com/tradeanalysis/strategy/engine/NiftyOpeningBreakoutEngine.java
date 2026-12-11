@@ -85,6 +85,8 @@ import java.util.stream.Collectors;
  *   followThroughPoints / followThroughMinutes (off; both or neither, minutes a multiple of 5): close a trade whose index
  *   price has not moved that many points in favour within that many minutes of the entry, at that minute's close
  *   (NO_FOLLOW_THROUGH; see {@link FollowThrough}),
+ *   minRangePoints (0 = off, up to 2000): skip the day when the reference range (high − low) is narrower than this many points,
+ *   prevRangeMaxPoints (0 = off, up to 3000): skip the day when yesterday's session range (high − low) is wider than this many points,
  *   maxRangePoints (0 = off, up to 2000): skip the day when the reference range (high − low) is wider than this many
  *   points, so a wide opening range never sets a stop too big for the target,
  *   skipIfGapFilled (false) and maxSwingPoints / swingMinutes (off / 15): entry guards shared with the previous-day and
@@ -114,6 +116,10 @@ public class NiftyOpeningBreakoutEngine {
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
+        if ((minRangePoints(params) > 0 || prevRangeMaxPoints(params) > 0)   // the range and yesterday's range, opening range only
+                && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+            throw new IllegalArgumentException("minRangePoints and prevRangeMaxPoints work with the opening-range breakout only");
         if (maxRangePoints(params) > 0   // also checks the range
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
@@ -154,6 +160,20 @@ public class NiftyOpeningBreakoutEngine {
                                 CupHandleEngine.sessionsNeeded(params))));   // CUP_HANDLE maxPrevRangeRatio: prevRangeDays + 1
         if (n == 0) return 7;   // only the previous close is needed
         return Math.max(7, (int) Math.ceil(n * 7 / 5.0) + 10);   // N sessions ≈ 7N/5 calendar days, plus holidays
+    }
+
+    /** minRangePoints: the narrowest reference range a day may trade on; 0 = off. */
+    static double minRangePoints(Params params) {
+        double min = params.doubleOr("minRangePoints", 0);
+        if (min < 0 || min > 2000) throw new IllegalArgumentException("minRangePoints must be 0 (off) to 2000: " + min);
+        return min;
+    }
+
+    /** prevRangeMaxPoints: the widest previous session's range (high − low) a day may trade after; 0 = off. */
+    static double prevRangeMaxPoints(Params params) {
+        double max = params.doubleOr("prevRangeMaxPoints", 0);
+        if (max < 0 || max > 3000) throw new IllegalArgumentException("prevRangeMaxPoints must be 0 (off) to 3000: " + max);
+        return max;
     }
 
     /** maxRangePoints: the widest reference range (high − low, in points) a day may trade on; 0 = off. */
@@ -369,6 +389,8 @@ public class NiftyOpeningBreakoutEngine {
         Settings cfg = Settings.from(params);
         PrevSessionFilter prevFilter = PrevSessionFilter.from(params);
         double maxRange = maxRangePoints(params);
+        double minRange = minRangePoints(params);
+        double prevMaxRange = prevRangeMaxPoints(params);
         EntryGuard guard = EntryGuard.from(params).withVolumes(series);   // minRvol reads the futures volume on the 5-min candles
         int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
         int strikeSteps = StrikeChoice.steps(params);     // strike: 1 step in the money (ITM, default) or 0 (ATM)
@@ -478,6 +500,20 @@ public class NiftyOpeningBreakoutEngine {
                 days.add(new DayReport(date, gap, "NO_TRADE", String.format("Range %.2f points, wider than the max of %s",
                         refHigh - refLow, maxRange == Math.rint(maxRange) ? String.valueOf((long) maxRange) : String.valueOf(maxRange)), 0));
                 continue;
+            }
+            if (minRange > 0 && refHigh - refLow < minRange) {
+                days.add(new DayReport(date, gap, "NO_TRADE", String.format("Range %.2f points, narrower than the min of %s",
+                        refHigh - refLow, minRange == Math.rint(minRange) ? String.valueOf((long) minRange) : String.valueOf(minRange)), 0));
+                continue;
+            }
+            if (prevMaxRange > 0 && prevSession != null) {   // yesterday's own high-low range
+                double prevHigh = prevSession.stream().mapToDouble(c -> c.high().doubleValue()).max().orElse(0);
+                double prevLow = prevSession.stream().mapToDouble(c -> c.low().doubleValue()).min().orElse(0);
+                if (prevHigh - prevLow > prevMaxRange) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", String.format("Yesterday's range %.2f points, wider than the max of %s",
+                            prevHigh - prevLow, prevMaxRange == Math.rint(prevMaxRange) ? String.valueOf((long) prevMaxRange) : String.valueOf(prevMaxRange)), 0));
+                    continue;
+                }
             }
             // WITH_GAP: trade only in the direction of the open's gap.
             boolean ceToday = cfg.allowCe() && (!cfg.withGap() || (gapPoints != null && gapPoints > 0));

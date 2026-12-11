@@ -941,6 +941,37 @@ class NiftyOpeningBreakoutEngineTest {
     }
 
     @Test
+    void minRangePointsSkipsDaysWithANarrowReferenceRange() {   // REF range: 24000-24100 = 100 points
+        List<Candle> candles = List.of(REF,
+                bar(9, 20, 24060, 24130, 24060, 24120),
+                bar(9, 25, 24120, 24125, 24040, 24045));
+        var narrow = run(params("minRangePoints", "120"), candles, List.of(), closeOf(9, 25), null);
+        assertThat(narrow.tradeLogs()).isEmpty();
+        assertThat(narrow.days()).singleElement().satisfies(d -> {
+            assertThat(d.status()).isEqualTo("NO_TRADE");
+            assertThat(d.reason()).isEqualTo("Range 100.00 points, narrower than the min of 120");
+        });
+        assertThat(run(params("minRangePoints", "100"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);   // not narrower
+        assertThat(run(params("minRangePoints", "0"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);     // off
+    }
+
+    @Test
+    void prevRangeMaxPointsSkipsDaysAfterAWideSession() {   // yesterday: high 24300, low 23900 = 400 points
+        LocalDate prev = LocalDate.of(2026, 10, 26);
+        List<Candle> candles = List.of(barOn(prev, 15, 25, 24000, 24300, 23900, 24000), REF,
+                bar(9, 20, 24060, 24130, 24060, 24120),
+                bar(9, 25, 24120, 24125, 24040, 24045));
+        var wide = run(params("prevRangeMaxPoints", "300"), candles, List.of(), closeOf(9, 25), null);
+        assertThat(wide.tradeLogs()).isEmpty();
+        assertThat(wide.days()).filteredOn(d -> d.status().equals("NO_TRADE")).singleElement().satisfies(d -> {
+            assertThat(d.status()).isEqualTo("NO_TRADE");
+            assertThat(d.reason()).isEqualTo("Yesterday's range 400.00 points, wider than the max of 300");
+        });
+        assertThat(run(params("prevRangeMaxPoints", "400"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);
+        assertThat(run(params("prevRangeMaxPoints", "0"), candles, List.of(), closeOf(9, 25), null).tradeLogs()).hasSize(1);
+    }
+
+    @Test
     void maxRangePointsIsCheckedAndOnlyForTheOpeningRange() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("maxRangePoints", "2001")))
                 .hasMessageContaining("maxRangePoints must be 0 (off) to 2000");
