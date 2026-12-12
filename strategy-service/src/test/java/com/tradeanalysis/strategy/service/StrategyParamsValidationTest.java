@@ -29,4 +29,40 @@ class StrategyParamsValidationTest {
     void validWeekdaysAreKept() {
         assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", Map.of("skipDays", "MON,THU"))).containsEntry("skipDays", "MON,THU");
     }
+
+    private static final Map<String, String> EMA = Map.of("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "lots", "2");
+
+    @Test
+    void aNewRetiredGapSettingIsRefusedOnSave() {
+        var withMax = new HashMap<>(EMA); withMax.put("maxGapPct", "2");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", withMax))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("no maximum gap");
+        var withPts = new HashMap<>(EMA); withPts.put("gapPoints", "20");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", withPts))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("percentage");
+        var sma = Map.of("referenceMode", "SMA_CROSS", "fastSma", "9", "slowSma", "21", "gapFilter", "GAP_UP", "gapPct", "0.5");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", sma))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("no gap filter");
+    }
+
+    @Test
+    void aLeftoverRetiredGapSettingIsDroppedNotRefused() {
+        var stored = new HashMap<>(EMA); stored.put("maxGapPct", "2");
+        var edited = new HashMap<>(EMA); edited.put("maxGapPct", "2");   // the edit form sends what is stored
+        assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", edited, stored)).doesNotContainKey("maxGapPct");
+    }
+
+    @Test
+    void aChangedRetiredGapSettingIsStillRefused() {
+        var stored = new HashMap<>(EMA); stored.put("maxGapPct", "2");
+        var edited = new HashMap<>(EMA); edited.put("maxGapPct", "3");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", edited, stored))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("no maximum gap");
+    }
+
+    @Test
+    void aCleanEmaGapFilterIsSaved() {
+        var ok = new HashMap<>(EMA); ok.put("gapFilter", "GAP_UP"); ok.put("gapPct", "0.5");
+        assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", ok)).containsEntry("gapFilter", "GAP_UP").containsEntry("gapPct", "0.5");
+    }
 }

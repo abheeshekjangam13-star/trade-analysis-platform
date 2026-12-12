@@ -53,13 +53,12 @@ public class EmaCrossEngine {
         return MODE.equalsIgnoreCase(m) || SMA_MODE.equalsIgnoreCase(m);
     }
 
-    /** True for the simple-average version (referenceMode=SMA_CROSS). */
     /**
      * Refuses the gap settings a strategy may not be saved with. Called when a strategy is saved, never when it runs: a
      * stored strategy must keep running even if it carries a setting the engine has since retired.
      */
     public static void checkGapSettingsForSave(Params p) {
-        if (!handles(p) && !simple(p)) return;
+        if (!handles(p)) return;   // only the EMA and SMA crossovers have these settings; the opening-range gaps use them legitimately
         boolean sma = simple(p);
         for (String k : List.of("maxGapPct", "maxGapPoints")) {
             if (!p.stringOr(k, "").trim().isEmpty())
@@ -85,6 +84,7 @@ public class EmaCrossEngine {
         }
     }
 
+    /** True for the simple-average version (referenceMode=SMA_CROSS). */
     public static boolean simple(Params params) {
         return SMA_MODE.equalsIgnoreCase(params.stringOr("referenceMode", "").trim());
     }
@@ -157,7 +157,8 @@ public class EmaCrossEngine {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, null, "SKIPPED", "No previous close to measure the gap against", 0));
                 continue;
             }
-            if (!cfg.gapAllowed(Math.round(gap * 10000) / 10000.0)) {   // rounded, so an exact boundary is not lost to float error
+            // Rounded to four decimals on purpose: an exact boundary is not lost to float error (a 0.19996% gap counts as 0.2000%).
+            if (!cfg.gapAllowed(Math.round(gap * 10000) / 10000.0)) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", gapSkipReason(cfg, gap), 0));
                 continue;
             }
@@ -248,7 +249,8 @@ public class EmaCrossEngine {
             case "GAP_DOWN" -> "not a gap-down of " + t + " or more";
             case "NOT_GAP_DOWN" -> "a gap-down of " + t + " or more";
             case "FLAT" -> "outside a flat open within " + t;
-            default -> "not a gap of " + t + " or more either way";
+            case "ANY_GAP" -> "not a gap of " + t + " or more either way";
+            default -> "not recognised: the filter '" + cfg.gapFilter() + "' is not one the EMA crossover reads, so the day is skipped";
         };
     }
 

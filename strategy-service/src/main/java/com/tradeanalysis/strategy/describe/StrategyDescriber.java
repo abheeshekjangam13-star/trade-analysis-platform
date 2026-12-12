@@ -254,8 +254,8 @@ public final class StrategyDescriber {
         boolean filtered = !f.isEmpty() && !f.equals("NONE");   // a size with no filter does nothing, so it is not described
         String size = !filtered ? null : pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : "0.2%";
         switch (f) {
-            // The EMA crossover's gap is inclusive ("of X or more"); the other kinds keep their existing wording.
-            // "of X or more": the engine trades a gap of exactly the size, so the words must include it.
+            // "of X or more" for every kind: the engine trades a gap of exactly the size (>=), so the words must include it.
+            // Note: opening-range descriptions that said "above X" now say "of X or more" (a wording change, not a rule change).
             case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days of " + size + " or more.");
             case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days of " + size + " or more.");
             case "FLAT" -> out.add(size == null ? "Only on flat opens." : "Only on flat opens within " + size + " of the previous close.");

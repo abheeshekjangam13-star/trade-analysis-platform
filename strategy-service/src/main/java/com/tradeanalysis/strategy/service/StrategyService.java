@@ -69,7 +69,7 @@ public class StrategyService {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
                     "You already have a strategy named '" + name + "'");
         checkStrategyLimit(owner);
-        params = cleanParams(type, params);
+        params = cleanParams(type, params, null);
         // No description given: write one from the settings, which "create from description" reads back exactly.
         if (description == null || description.isBlank()) description = StrategyDescriber.describe(type, params);
         Strategy strategy = new Strategy(name, description, type, params);
@@ -113,10 +113,32 @@ public class StrategyService {
      * NIFTY_OPENING_BREAKOUT, refuses parameters the engine would reject, so a strategy that cannot run is never saved.
      */
     static Map<String, String> cleanParams(String type, Map<String, String> params) {
+        return cleanParams(type, params, null);
+    }
+
+    /** Settings a crossover strategy may have been saved with before they were retired: left alone when unchanged. */
+    private static final java.util.List<String> RETIRED_GAP_KEYS = java.util.List.of("maxGapPct", "maxGapPoints", "gapPoints");
+
+    /**
+     * @param stored the settings already saved for this strategy (null when creating one). A retired gap setting that is
+     *               unchanged from what was saved is a leftover, so it is dropped rather than refused; a new or changed one is refused.
+     */
+    static Map<String, String> cleanParams(String type, Map<String, String> params, Map<String, String> stored) {
         Map<String, String> clean = new java.util.LinkedHashMap<>();
         if (params != null) params.forEach((k, v) -> { if (k != null && v != null && !v.isBlank()) clean.put(k, v.trim()); });
         if ("NIFTY_OPENING_BREAKOUT".equals(type)) {
             clean.remove("lotSize");   // the index decides the lot size; a value saved earlier is dropped
+            String ref = clean.getOrDefault("referenceMode", "").trim().toUpperCase(java.util.Locale.ROOT);
+            if (stored != null && ("EMA_CROSS".equals(ref) || "SMA_CROSS".equals(ref))) {
+                // The SMA crossover ignores any gap setting, so its stored filter and size are leftovers too.
+                java.util.List<String> keys = "SMA_CROSS".equals(ref)
+                        ? java.util.stream.Stream.concat(RETIRED_GAP_KEYS.stream(), java.util.stream.Stream.of("gapFilter", "gapPct")).toList()
+                        : RETIRED_GAP_KEYS;
+                for (String k : keys) {
+                    String was = stored.get(k);
+                    if (was != null && was.trim().equals(clean.get(k))) clean.remove(k);
+                }
+            }
             try {
                 var p = new com.tradeanalysis.common.indicator.Params(new java.util.HashMap<>(clean));
                 com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.validateParams(p);
@@ -158,7 +180,7 @@ public class StrategyService {
                         "Lots must be between 1 and " + MAX_LOTS);
             p.put("lots", String.valueOf(lots));
         }
-        p = cleanParams(src.getType(), p);
+        p = cleanParams(src.getType(), p, src.getParameters());
         boolean lotsOnly = params == null && lots != null;
         String fallback = src.getName() + (lotsOnly ? " (" + lots + " lots)" : " (copy)");
         // No description given (or a blank one, or the source's own written-from-settings text the copy form fills in):
@@ -284,7 +306,7 @@ public class StrategyService {
         boolean describe = description != null && description.isBlank();
         if (description != null && !describe) s.setDescription(description);
         if (params != null) {
-            Map<String, String> clean = cleanParams(s.getType(), params);
+            Map<String, String> clean = cleanParams(s.getType(), params, s.getParameters());
             if (!clean.equals(s.getParameters())) {
                 if (onlySkipMonthEndChanged(s.getParameters(), clean)) requireNoOpenPosition(s, "change the parameters of");
                 else requireNotTrading(s, "change the parameters of");
