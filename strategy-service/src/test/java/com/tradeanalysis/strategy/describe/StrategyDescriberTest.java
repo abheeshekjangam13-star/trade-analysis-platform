@@ -24,6 +24,19 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void aSizeWithNoFilterIsNotDescribed() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "NONE", "gapPct", "0.5");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).doesNotContain("Gap size");
+    }
+
+    @Test
+    void aFilterWithNoSizeComesBackWithTheDefaultSize() {
+        // Normalisation, not a behaviour change: the text says 0.2%, and reading it back stores that size explicitly.
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP"));
+        assertThat(text).contains("of 0.2% or more");
+    }
+
+    @Test
     void anOpeningGapFilterWithNoSizeAlsoReadsAsTheDefaultPointTwoPercent() {
         Map<String, String> p = m("directions", "CE", "gapFilter", "GAP_UP");
         assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days above 0.2%.");

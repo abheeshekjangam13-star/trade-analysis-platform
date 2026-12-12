@@ -207,6 +207,13 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void anyGapAtZeroTradesEveryDay() {
+        var five = bars(LocalTime.of(9, 45));                  // opens 2% under yesterday's close
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        assertThat(run(five, one, params("gapFilter", "ANY_GAP", "gapPct", "0")).tradeLogs()).hasSize(1);
+    }
+
+    @Test
     void smaCrossoverRejectsAPointsGapWithItsOwnMessage() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
                 "fastSma", "9", "slowSma", "21", "gapPoints", "20"))))

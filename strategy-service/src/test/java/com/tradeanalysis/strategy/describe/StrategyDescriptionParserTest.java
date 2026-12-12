@@ -365,14 +365,14 @@ class StrategyDescriptionParserTest {
 
     @Test
     void emaPointsGapDropsTheWholeGapFilterRatherThanRunningAtZero() {
-        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days above 20 points.");
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days of 20 points or more.");
         assertThat(r.parameters()).doesNotContainKeys("gapFilter", "gapPct", "gapPoints");
         assertThat(r.warnings()).anySatisfy(w -> assertThat(w).contains("points gap was dropped"));
     }
 
     @Test
     void aPointsGapOnAnEmaStrategyWarnsOnce() {
-        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days above 20 points.");
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days of 20 points or more.");
         assertThat(r.warnings()).filteredOn(w -> w.contains("gap")).hasSize(1);
     }
 

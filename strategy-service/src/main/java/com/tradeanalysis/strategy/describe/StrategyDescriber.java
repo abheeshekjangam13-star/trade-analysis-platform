@@ -250,7 +250,8 @@ public final class StrategyDescriber {
         boolean pts = p.containsKey("gapPoints");
         String given = p.get("gapPct") == null ? "" : p.get("gapPct").trim();
         // A gap filter with no size reads as 0.2%, the default both the opening-range and the EMA engines use.
-        String size = pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : !f.isEmpty() && !f.equals("NONE") ? "0.2%" : null;
+        boolean filtered = !f.isEmpty() && !f.equals("NONE");   // a size with no filter does nothing, so it is not described
+        String size = !filtered ? null : pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : "0.2%";
         switch (f) {
             // The EMA crossover's gap is inclusive ("of X or more"); the other kinds keep their existing wording.
             case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days " + (ema ? "of " : "above ") + size + (ema ? " or more." : "."));
