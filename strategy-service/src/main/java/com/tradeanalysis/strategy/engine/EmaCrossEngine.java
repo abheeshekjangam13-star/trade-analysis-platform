@@ -122,6 +122,11 @@ public class EmaCrossEngine {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", MonthEndExpiry.reason(params, date), 0));
                 continue;
             }
+            if (!cfg.gapAllowed(gap)) {
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", "Gap " + String.format("%.2f", gap)
+                        + "% is outside gapFilter " + cfg.gapFilter() + " " + cfg.gapPct() + "%", 0));
+                continue;
+            }
 
             int entryIdx = -1;
             boolean call = false;
@@ -253,7 +258,23 @@ public class EmaCrossEngine {
     }
 
     private record Settings(Basics basics, boolean simple, int fast, int slow, LocalTime entryFrom, int swingBars,
-                            boolean retestBreakout, int retestWindow, boolean slowEmaStop, double targetR) {
+                            boolean retestBreakout, int retestWindow, boolean slowEmaStop, double targetR,
+                            String gapFilter, double gapPct) {
+        /**
+         * Whether the day's opening gap (percent of the previous close) passes gapFilter. NONE passes every day; GAP_UP
+         * needs a gap of at least gapPct, GAP_DOWN a gap of at least gapPct down, NOT_GAP_DOWN anything above -gapPct,
+         * and FLAT a gap within gapPct either way.
+         */
+        boolean gapAllowed(double gap) {
+            return switch (gapFilter) {
+                case "GAP_UP" -> gap >= gapPct;
+                case "GAP_DOWN" -> gap <= -gapPct;
+                case "NOT_GAP_DOWN" -> gap > -gapPct;
+                case "FLAT" -> Math.abs(gap) <= gapPct;
+                default -> true;
+            };
+        }
+
         static Settings from(Params p) {
             boolean simple = EmaCrossEngine.simple(p);
             String fk = simple ? "fastSma" : "fastEma", sk = simple ? "slowSma" : "slowEma";
@@ -271,11 +292,17 @@ public class EmaCrossEngine {
             if (retestWindow < 1 || retestWindow > 60) throw new IllegalArgumentException("retestWindow must be 1-60: " + retestWindow);
             double targetR = p.doubleOr("targetR", 0);
             if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("targetR must be 0-10: " + targetR);
+            String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
+            if (gapFilter.isEmpty()) gapFilter = "NONE";
+            if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT").contains(gapFilter))
+                throw new IllegalArgumentException("gapFilter must be NONE, GAP_UP, GAP_DOWN, NOT_GAP_DOWN or FLAT: " + gapFilter);
+            double gapPct = p.doubleOr("gapPct", 0);
+            if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("gapPct must be 0-5: " + gapPct);
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
             return new Settings(b, simple, f, s, from, swing, entryMode.equals("RETEST_BREAKOUT"), retestWindow,
-                    stopMode.equals("SLOW_EMA"), targetR);
+                    stopMode.equals("SLOW_EMA"), targetR, gapFilter, gapPct);
         }
     }
 }

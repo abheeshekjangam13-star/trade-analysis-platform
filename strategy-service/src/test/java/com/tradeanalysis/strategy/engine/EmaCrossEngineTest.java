@@ -140,6 +140,27 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void gapFilterSkipsDaysOutsideTheChosenGap() {
+        // The test day opens 2% under the previous close (98 against 100), so it is a gap-down day of 2%.
+        var five = bars(LocalTime.of(9, 45));
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        assertThat(run(five, one, params()).tradeLogs()).hasSize(1);                                   // no filter: trades
+        assertThat(run(five, one, params("gapFilter", "GAP_UP", "gapPct", "0.3")).tradeLogs()).isEmpty();   // not a gap-up
+        assertThat(run(five, one, params("gapFilter", "GAP_DOWN", "gapPct", "1")).tradeLogs()).hasSize(1);  // 2% down, at least 1%
+        assertThat(run(five, one, params("gapFilter", "NOT_GAP_DOWN", "gapPct", "1")).tradeLogs()).isEmpty();
+        assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "0.5")).tradeLogs()).isEmpty();
+        assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "2.5")).tradeLogs()).hasSize(1);
+        assertThat(run(five, one, params("gapFilter", "GAP_UP", "gapPct", "0.3")).days())
+                .anySatisfy(d -> assertThat(d.reason()).contains("outside gapFilter GAP_UP"));
+    }
+
+    @Test
+    void gapFilterRejectsUnknownValues() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "SIDEWAYS")))
+                .hasMessageContaining("gapFilter must be");
+    }
+
+    @Test
     void stopCapAndSwingLength() {
         var capped = run(bars(LocalTime.of(9, 45)), List.of(), params("maxStopPoints", "5"));
         assertThat(capped.tradeLogs().get(0).getInitialStopLoss()).isEqualTo(105.0);   // 97.5 is more than 5 below 110

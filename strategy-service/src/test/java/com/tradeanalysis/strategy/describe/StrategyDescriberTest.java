@@ -128,6 +128,8 @@ class StrategyDescriberTest {
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "entryMode", "RETEST_BREAKOUT", "retestWindow", "12", "stopMode", "SLOW_EMA", "targetR", "2", "lots", "2"));
+        roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
+                "gapFilter", "GAP_UP", "gapPct", "0.5", "lots", "2"));
         roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "BOTH", "fastSma", "20", "slowSma", "50", "swingBars", "5", "entryFrom", "09:45",
                 "entryUntil", "13:00", "trailAfterPoints", "60", "trailMinutes", "15", "lots", "2"));
         roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "PE", "maxStopPoints", "40", "targetPoints", "80"));
