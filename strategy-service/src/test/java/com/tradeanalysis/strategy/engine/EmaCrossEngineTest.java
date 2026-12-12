@@ -151,7 +151,7 @@ class EmaCrossEngineTest {
         assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "0.5")).tradeLogs()).isEmpty();
         assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "2.5")).tradeLogs()).hasSize(1);
         assertThat(run(five, one, params("gapFilter", "GAP_UP", "gapPct", "0.3")).days())
-                .anySatisfy(d -> assertThat(d.reason()).contains("outside gapFilter GAP_UP"));
+                .anySatisfy(d -> assertThat(d.reason()).contains("not a gap-up of 0.30% or more"));
     }
 
     @Test
@@ -173,13 +173,21 @@ class EmaCrossEngineTest {
     @Test
     void gapFilterRejectsPointsForTheEmaCross() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPoints", "20")))
-                .hasMessageContaining("takes a percentage");
+                .hasMessageContaining("percentage of yesterday's close");
+    }
+
+    @Test
+    void aGapFilterWithNoSizeUsesTheFormDefaultOfPointTwoPercent() {
+        var five = bars(LocalTime.of(9, 45));                  // opens 2% under yesterday's close
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        assertThat(run(five, one, params("gapFilter", "GAP_DOWN")).tradeLogs()).hasSize(1);   // -2% is at least 0.2% down
+        assertThat(run(five, one, params("gapFilter", "GAP_UP")).tradeLogs()).isEmpty();
     }
 
     @Test
     void gapFilterRejectsUnknownValues() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "SIDEWAYS")))
-                .hasMessageContaining("gapFilter must be");
+                .hasMessageContaining("is not available for the EMA crossover");
     }
 
     @Test

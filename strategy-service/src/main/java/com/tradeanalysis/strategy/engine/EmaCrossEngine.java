@@ -123,8 +123,7 @@ public class EmaCrossEngine {
                 continue;
             }
             if (!cfg.gapAllowed(gap)) {
-                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", "Gap " + String.format("%.2f", gap)
-                        + "% is outside gapFilter " + cfg.gapFilter() + " " + cfg.gapPct() + "%", 0));
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", gapSkipReason(cfg, gap), 0));
                 continue;
             }
 
@@ -202,6 +201,18 @@ public class EmaCrossEngine {
         if (b.allowCe()) best = pick(best, setupFor(bars, fast, slow, first, lastIdx, cfg, b, +1));
         if (b.allowPe()) best = pick(best, setupFor(bars, fast, slow, first, lastIdx, cfg, b, -1));
         return best;
+    }
+
+    /** The day report's reason for skipping a day on its opening gap, in trader words. */
+    static String gapSkipReason(Settings cfg, double gap) {
+        String g = String.format("%.2f", gap) + "%", t = String.format("%.2f", cfg.gapPct()) + "%";
+        return "Gap " + g + " is " + switch (cfg.gapFilter()) {
+            case "GAP_UP" -> "not a gap-up of " + t + " or more";
+            case "GAP_DOWN" -> "not a gap-down of " + t + " or more";
+            case "NOT_GAP_DOWN" -> "a gap-down of " + t + " or more";
+            case "FLAT" -> "outside a flat open within " + t;
+            default -> "not a gap of " + t + " or more either way";
+        };
     }
 
     private static int[] pick(int[] best, int[] cand) {
@@ -296,10 +307,12 @@ public class EmaCrossEngine {
             String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
             if (gapFilter.isEmpty()) gapFilter = "NONE";
             if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
-                throw new IllegalArgumentException("gapFilter must be NONE, GAP_UP, GAP_DOWN, NOT_GAP_DOWN, FLAT or ANY_GAP: " + gapFilter);
+                throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
+                        + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
             if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
-                throw new IllegalArgumentException("The EMA crossover gap filter takes a percentage (gapPct), not points (gapPoints)");
-            double gapPct = p.doubleOr("gapPct", 0);
+                throw new IllegalArgumentException("The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
+            // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
+            double gapPct = p.doubleOr("gapPct", gapFilter.equals("NONE") ? 0 : 0.2);
             if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("gapPct must be 0-5: " + gapPct);
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
