@@ -46,7 +46,7 @@ class StrategyDescriberTest {
     @Test
     void anOpeningGapFilterWithNoSizeAlsoReadsAsTheDefaultPointTwoPercent() {
         Map<String, String> p = m("directions", "CE", "gapFilter", "GAP_UP");
-        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days above 0.2%.");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days of 0.2% or more.");
     }
 
     @Test
