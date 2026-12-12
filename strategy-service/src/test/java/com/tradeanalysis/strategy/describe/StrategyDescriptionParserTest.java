@@ -371,6 +371,19 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void aPointsGapOnAnEmaStrategyWarnsOnce() {
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days above 20 points.");
+        assertThat(r.warnings()).filteredOn(w -> w.contains("gap")).hasSize(1);
+    }
+
+    @Test
+    void aGapFilterIsDroppedForTheSmaCrossoverWithAWarning() {
+        var r = parse("Nifty 50 SMA 20/50 crossover on 5-minute closes. CE only. Only on gap-up days above 0.5%.");
+        assertThat(r.parameters()).doesNotContainKeys("gapFilter", "gapPct");
+        assertThat(r.warnings()).anySatisfy(w -> assertThat(w).contains("\"gapFilter\" is not used by the SMA crossover"));
+    }
+
+    @Test
     void retestBreakoutSlowEmaStopAndTargetRAreRead() {
         // The exact sentences StrategyDescriber writes for these settings.
         var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Enter on a retest of the fast EMA, then a breakout "

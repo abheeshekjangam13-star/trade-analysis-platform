@@ -185,6 +185,22 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void aBlankGapSizeMeansTheDefault() {
+        var five = bars(LocalTime.of(9, 45));                       // opens 2% under yesterday's close
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        assertThat(run(five, one, params("gapFilter", "GAP_DOWN", "gapPct", "")).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void aGapExactlyAtTheSizeIsNotLostToFloatError() {
+        // Yesterday closed 100 and the day opens 100.3: the gap is 0.3%, which must pass a 0.3% gap-up filter.
+        var five = new ArrayList<>(List.of(c(PREV, 15, 10, 100, 100, 100, 100), c(PREV, 15, 15, 100, 100, 100, 100),
+                c(PREV, 15, 20, 100, 100, 100, 100), c(DAY, 9, 15, 100.3, 101, 100, 100.5)));
+        var r = run(five, List.of(), params("gapFilter", "GAP_UP", "gapPct", "0.3"));
+        assertThat(r.days()).noneSatisfy(d -> assertThat(d.status()).isEqualTo("SKIPPED"));
+    }
+
+    @Test
     void smaCrossoverRejectsAGapFilter() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
                 "fastSma", "9", "slowSma", "21", "gapFilter", "GAP_UP", "gapPct", "0.5"))))

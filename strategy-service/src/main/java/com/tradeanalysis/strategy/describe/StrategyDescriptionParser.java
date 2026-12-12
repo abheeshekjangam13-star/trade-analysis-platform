@@ -569,9 +569,12 @@ public class StrategyDescriptionParser {
                 s.params.remove("gapFilter");
                 s.params.remove("gapPct");
                 s.warnings.add("The EMA crossover gap is a percentage of yesterday's close: the points gap was dropped with its filter");
+                s.params.remove("gapPoints");   // warned once, here
             }
+            // Only the EMA crossover reads gapFilter and gapPct; the others drop them, with the usual warning.
             List<String> unused = cpr ? List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")
-                    : List.of("gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes");
+                    : emaCross ? List.of("gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")
+                    : List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes");
             for (String k : unused)
                 if (s.params.remove(k) != null)
                     s.warnings.add("\"" + k + "\" is not used by the " + (cpr ? "CPR" : emaCross ? "EMA crossover" : smaCross ? "SMA crossover" : "cup and handle")

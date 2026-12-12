@@ -122,7 +122,7 @@ public class EmaCrossEngine {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", MonthEndExpiry.reason(params, date), 0));
                 continue;
             }
-            if (!cfg.gapAllowed(gap)) {
+            if (!cfg.gapAllowed(Math.round(gap * 10000) / 10000.0)) {   // rounded, so an exact boundary is not lost to float error
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", gapSkipReason(cfg, gap), 0));
                 continue;
             }
@@ -314,7 +314,8 @@ public class EmaCrossEngine {
             if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
                 throw new IllegalArgumentException("The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
             // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
-            double gapPct = p.doubleOr("gapPct", gapFilter.equals("NONE") ? 0 : 0.2);
+            String gapPctRaw = p.stringOr("gapPct", "").trim();
+            double gapPct = gapPctRaw.isEmpty() ? (gapFilter.equals("NONE") ? 0 : 0.2) : p.doubleOr("gapPct", 0);
             if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
