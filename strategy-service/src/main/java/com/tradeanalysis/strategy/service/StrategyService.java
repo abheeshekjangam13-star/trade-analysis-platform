@@ -120,6 +120,7 @@ public class StrategyService {
             try {
                 var p = new com.tradeanalysis.common.indicator.Params(new java.util.HashMap<>(clean));
                 com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.validateParams(p);
+                com.tradeanalysis.strategy.engine.EmaCrossEngine.checkGapSettingsForSave(p);   // saving refuses retired gap settings
             } catch (IllegalArgumentException e) {
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
                         "Invalid parameters: " + e.getMessage());

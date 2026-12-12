@@ -54,6 +54,37 @@ public class EmaCrossEngine {
     }
 
     /** True for the simple-average version (referenceMode=SMA_CROSS). */
+    /**
+     * Refuses the gap settings a strategy may not be saved with. Called when a strategy is saved, never when it runs: a
+     * stored strategy must keep running even if it carries a setting the engine has since retired.
+     */
+    public static void checkGapSettingsForSave(Params p) {
+        if (!handles(p) && !simple(p)) return;
+        boolean sma = simple(p);
+        for (String k : List.of("maxGapPct", "maxGapPoints")) {
+            if (!p.stringOr(k, "").trim().isEmpty())
+                throw new IllegalArgumentException(sma
+                        ? "The SMA crossover has no gap settings. Remove the maximum gap."
+                        : "The EMA crossover has no maximum gap. Remove the maximum gap, or use the gap-up, gap-down or flat filter.");
+        }
+        String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
+        if (gapFilter.isEmpty()) gapFilter = "NONE";
+        if (sma && !gapFilter.equals("NONE"))
+            throw new IllegalArgumentException("The SMA crossover has no gap filter. Remove the gap filter, or use the EMA crossover.");
+        if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
+            throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
+                    + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
+        if (!p.stringOr("gapPoints", "").trim().isEmpty())
+            throw new IllegalArgumentException(sma
+                    ? "The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover."
+                    : "The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
+        String pctRaw = p.stringOr("gapPct", "").trim();
+        if (!pctRaw.isEmpty()) {
+            double pct = p.doubleOr("gapPct", 0);
+            if (!(pct >= 0 && pct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
+        }
+    }
+
     public static boolean simple(Params params) {
         return SMA_MODE.equalsIgnoreCase(params.stringOr("referenceMode", "").trim());
     }
@@ -289,7 +320,8 @@ public class EmaCrossEngine {
                 case "NOT_GAP_DOWN" -> gap > -gapPct;
                 case "FLAT" -> Math.abs(gap) <= gapPct;
                 case "ANY_GAP" -> Math.abs(gap) >= gapPct;
-                default -> true;
+                case "NONE" -> true;
+                default -> false;   // an unknown filter skips the day rather than trading every day
             };
         }
 
@@ -310,28 +342,13 @@ public class EmaCrossEngine {
             if (retestWindow < 1 || retestWindow > 60) throw new IllegalArgumentException("The retest window must be 1 to 60 candles: " + retestWindow);
             double targetR = p.doubleOr("targetR", 0);
             if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("The target in R must be between 0 and 10: " + targetR);
-            // The engine has no maximum gap: a cap would be described but never applied, so it is refused, not ignored.
-            for (String k : List.of("maxGapPct", "maxGapPoints")) {
-                if (!p.stringOr(k, "").trim().isEmpty())
-                    throw new IllegalArgumentException(simple
-                            ? "The SMA crossover has no gap settings. Remove the maximum gap."
-                            : "The EMA crossover has no maximum gap. Remove the maximum gap, or use the gap-up, gap-down or flat filter.");
-            }
+            // Retired gap settings (a maximum gap, points, a filter on the SMA) are ignored when a strategy runs, so a stored
+            // strategy never stops; they are refused when the strategy is saved (checkGapSettingsForSave).
             String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
-            if (gapFilter.isEmpty()) gapFilter = "NONE";
-            if (simple && !gapFilter.equals("NONE"))
-                throw new IllegalArgumentException("The SMA crossover has no gap filter. Remove the gap filter, or use the EMA crossover.");
-            if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
-                throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
-                        + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
-            if (!p.stringOr("gapPoints", "").trim().isEmpty())
-                throw new IllegalArgumentException(simple
-                        ? "The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover."
-                        : "The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
+            if (gapFilter.isEmpty() || simple) gapFilter = "NONE";
             // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
             String gapPctRaw = p.stringOr("gapPct", "").trim();
             double gapPct = gapPctRaw.isEmpty() ? (gapFilter.equals("NONE") ? 0 : 0.2) : p.doubleOr("gapPct", 0);
-            if (!(gapPct >= 0 && gapPct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
