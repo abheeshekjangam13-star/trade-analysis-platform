@@ -265,6 +265,10 @@ public class StrategyDescriptionParser {
                     + "(\\s*\\(?\\s*(ce|pe)\\s*\\)?\\s*(/|or|and)\\s*(the\\s+)?(low|high|lowest\\s+low|highest\\s+high)\\s*\\(?\\s*(ce|pe)\\s*\\)?)?"
                     + "\\s+of\\s+the\\s+last\\s+(?<n>\\d{1,2})\\s+(5[- ]?min(ute)?\\s+)?candles\\b",
                     m -> s.setInt("swingBars", m.group("n"), 1, 20, m));
+            s.match("\\bretest\\b[^.]*?\\bbreakout\\b", m -> s.set("entryMode", "RETEST_BREAKOUT", m, "Retest of the fast EMA, then a breakout above the retest candle's high"));
+            s.match("\\bretest\\s+within\\s+(?<n>\\d{1,2})\\s+candles\\b", m -> s.setInt("retestWindow", m.group("n"), 1, 60, m));
+            s.match("\\bstop\\s+(at|on)\\s+(the\\s+)?(slow\\s+ema|21\\s*ema)\\b", m -> s.set("stopMode", "SLOW_EMA", m, "Stop at the slow EMA"));
+            s.match("\\btarget\\s+" + NUM + "\\s*R\\b", m -> s.setNum("targetR", m.group(1), 0.01, 10, m));
             s.builtin("\\b(ce|pe)\\s+when\\s+it\\s+crosses\\s+(above|below)\\b", "The other side on the opposite cross");
             s.builtin("\\bema\\s+cross(over|es)?\\b|\\bcross(es)?\\s+(above|below)\\s+the\\s+slow\\s+ema\\b", "EMA crossover");
         }

@@ -364,6 +364,15 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void retestBreakoutSlowEmaStopAndTargetRAreRead() {
+        // The exact sentences StrategyDescriber writes for these settings.
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Enter on a retest of the fast EMA, then a breakout "
+                + "above the retest candle's high. Retest within 12 candles of the cross. Stop at the slow EMA. Target 2 R.");
+        assertThat(r.parameters()).containsAllEntriesOf(Map.of("referenceMode", "EMA_CROSS", "fastEma", "9", "slowEma", "21",
+                "directions", "CE", "entryMode", "RETEST_BREAKOUT", "retestWindow", "12", "stopMode", "SLOW_EMA", "targetR", "2"));
+    }
+
+    @Test
     void emaCrossoverBuysOptionsAndReadsAStartTime() {
         var r = parse("Nifty 5-min EMA 9/21 crossover, both CE and PE. Buy CE when the 9 EMA crosses above the 21 EMA, PE when it crosses "
                 + "below. No entries before 09:45 and no new entries after 14:00. 1 trade per day. Stop at the low (CE) / high (PE) of the "

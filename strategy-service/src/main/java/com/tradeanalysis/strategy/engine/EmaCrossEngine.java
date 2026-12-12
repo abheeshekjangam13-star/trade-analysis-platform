@@ -29,6 +29,13 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  *   (default 3), but never more than maxStopPoints from entry when that is set. Target: targetPoints in favour
  *   (0 = none). Checked on 1-min candles, stop first; square-off at 15:20.
  *
+ * Optional retest-and-breakout entry ({@code entryMode=RETEST_BREAKOUT}, default CROSS): after the fast/slow cross,
+ * the first candle whose low (CE) touches the fast average while closing above the slow one is the retest. The entry
+ * is the first later candle whose high breaks above the retest candle's high, entered at its close, inside the entry
+ * window. A close through the slow average before that cancels the setup, and no retest within {@code retestWindow}
+ * candles of the cross means no trade. {@code stopMode=SLOW_EMA} puts the stop at the slow average instead of the swing
+ * low, and {@code targetR} (when above 0) sets the target to that multiple of the stop distance.
+ *
  * Selected by {@code referenceMode=EMA_CROSS} or {@code SMA_CROSS}; see {@link BacktestEngine}. Parameters: those of
  * {@link FixedStopTrade.Basics} (directions default BOTH), fastEma / slowEma (fastSma / slowSma), entryFrom, swingBars (1-20).
  */
@@ -118,27 +125,31 @@ public class EmaCrossEngine {
 
             int entryIdx = -1;
             boolean call = false;
-            for (int i = first; i <= lastIdx; i++) {
-                LocalTime t = istTime(bars.get(i));
-                if (t.isBefore(cfg.entryFrom())) continue;
-                if (!t.isBefore(b.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
-                boolean up = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
-                boolean down = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
-                if (up && b.allowCe()) { entryIdx = i; call = true; break; }
-                if (down && b.allowPe()) { entryIdx = i; call = false; break; }
+            if (cfg.retestBreakout()) {
+                int[] hit = retestBreakoutEntry(bars, fast, slow, first, lastIdx, cfg, b);
+                if (hit != null) { entryIdx = hit[0]; call = hit[1] > 0; }
+            } else {
+                for (int i = first; i <= lastIdx; i++) {
+                    LocalTime t = istTime(bars.get(i));
+                    if (t.isBefore(cfg.entryFrom())) continue;
+                    if (!t.isBefore(b.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;
+                    boolean up = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
+                    boolean down = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
+                    if (up && b.allowCe()) { entryIdx = i; call = true; break; }
+                    if (down && b.allowPe()) { entryIdx = i; call = false; break; }
+                }
             }
             if (entryIdx < 0) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "No " + ma + " " + cfg.fast() + "/" + cfg.slow()
-                        + " crossover between " + cfg.entryFrom() + " and " + b.entryUntil(), 0));
+                        + (cfg.retestBreakout() ? " retest and breakout" : " crossover") + " between " + cfg.entryFrom() + " and "
+                        + b.entryUntil(), 0));
                 continue;
             }
 
             Candle entry = bars.get(entryIdx);
             double entrySpot = entry.close().doubleValue();
-            double swing = call ? Double.MAX_VALUE : -Double.MAX_VALUE;
-            for (int k = Math.max(0, entryIdx - cfg.swingBars() + 1); k <= entryIdx; k++)
-                swing = call ? Math.min(swing, bars.get(k).low().doubleValue()) : Math.max(swing, bars.get(k).high().doubleValue());
-            double stop = b.capStop(call, entrySpot, swing);
+            double stopRaw = cfg.slowEmaStop() ? slow[entryIdx] : swingStop(bars, entryIdx, cfg.swingBars(), call);
+            double stop = b.capStop(call, entrySpot, stopRaw);
             String side = call ? "CE" : "PE";
             int strike = b.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH",
@@ -149,8 +160,9 @@ public class EmaCrossEngine {
                     "ENTRY %s | Strike %d | %s%d %.2f | %s%d %.2f | Stop %.2f", side, strike, ma, cfg.fast(), fast[entryIdx],
                     ma, cfg.slow(), slow[entryIdx], stop)));
 
-            Exit exit = exitFor(call, stop, entrySpot, call ? entrySpot + b.targetPoints() : entrySpot - b.targetPoints(),
-                    b.targetPoints() > 0, b.protect(), entry, date, oneMin, now, closeAtEnd, trade::trackStop);
+            double targetPts = cfg.targetR() > 0 ? cfg.targetR() * Math.abs(entrySpot - stop) : b.targetPoints();
+            Exit exit = exitFor(call, stop, entrySpot, call ? entrySpot + targetPts : entrySpot - targetPts,
+                    targetPts > 0, b.protect(), entry, date, oneMin, now, closeAtEnd, trade::trackStop);
             if (exit == null) {   // live: still open
                 openTrades.add(trade);
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "TRADED", null, 1));
@@ -176,6 +188,58 @@ public class EmaCrossEngine {
         return out;
     }
 
+    /**
+     * Retest-and-breakout entry for the allowed directions: the earliest setup wins. Returns {index, +1 for CE / -1 for
+     * PE}, or null when no setup completes inside the entry window.
+     */
+    static int[] retestBreakoutEntry(List<Candle> bars, double[] fast, double[] slow, int first, int lastIdx, Settings cfg, Basics b) {
+        int[] best = null;
+        if (b.allowCe()) best = pick(best, setupFor(bars, fast, slow, first, lastIdx, cfg, b, +1));
+        if (b.allowPe()) best = pick(best, setupFor(bars, fast, slow, first, lastIdx, cfg, b, -1));
+        return best;
+    }
+
+    private static int[] pick(int[] best, int[] cand) {
+        if (cand == null) return best;
+        return best == null || cand[0] < best[0] ? cand : best;
+    }
+
+    /** One direction (d = +1 CE, -1 PE): cross, then retest of the fast average, then breakout of the retest candle's extreme. */
+    private static int[] setupFor(List<Candle> bars, double[] fast, double[] slow, int first, int lastIdx, Settings cfg, Basics b, int d) {
+        int cross = -1, retest = -1;
+        for (int i = Math.max(first, 1); i <= lastIdx; i++) {
+            LocalTime t = istTime(bars.get(i));
+            if (!t.isBefore(b.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) return null;
+            double close = bars.get(i).close().doubleValue();
+            double high = bars.get(i).high().doubleValue(), low = bars.get(i).low().doubleValue();
+            if (cross < 0) {
+                boolean crossed = d > 0 ? fast[i - 1] <= slow[i - 1] && fast[i] > slow[i]
+                                        : fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
+                if (crossed) cross = i;
+                continue;
+            }
+            if (retest < 0) {
+                if (i - cross > cfg.retestWindow()) return null;
+                if (d * (close - slow[i]) <= 0) return null;                  // closed through the slow average: setup cancelled
+                boolean touched = d > 0 ? low <= fast[i] : high >= fast[i];
+                if (touched) retest = i;
+                continue;
+            }
+            if (d * (close - slow[i]) <= 0) return null;                      // cancelled before the breakout
+            double retestHigh = bars.get(retest).high().doubleValue(), retestLow = bars.get(retest).low().doubleValue();
+            boolean broke = d > 0 ? high > retestHigh : low < retestLow;
+            if (broke && !t.isBefore(cfg.entryFrom())) return new int[]{i, d};
+        }
+        return null;
+    }
+
+    private static double swingStop(List<Candle> bars, int entryIdx, int swingBars, boolean call) {
+        double swing = call ? Double.MAX_VALUE : -Double.MAX_VALUE;
+        for (int k = Math.max(0, entryIdx - swingBars + 1); k <= entryIdx; k++)
+            swing = call ? Math.min(swing, bars.get(k).low().doubleValue()) : Math.max(swing, bars.get(k).high().doubleValue());
+        return swing;
+    }
+
     /** Simple average of the last n closes; before n candles, of all of them so far. */
     static double[] sma(List<Candle> bars, int n) {
         double[] out = new double[bars.size()];
@@ -188,7 +252,8 @@ public class EmaCrossEngine {
         return out;
     }
 
-    private record Settings(Basics basics, boolean simple, int fast, int slow, LocalTime entryFrom, int swingBars) {
+    private record Settings(Basics basics, boolean simple, int fast, int slow, LocalTime entryFrom, int swingBars,
+                            boolean retestBreakout, int retestWindow, boolean slowEmaStop, double targetR) {
         static Settings from(Params p) {
             boolean simple = EmaCrossEngine.simple(p);
             String fk = simple ? "fastSma" : "fastEma", sk = simple ? "slowSma" : "slowEma";
@@ -196,10 +261,21 @@ public class EmaCrossEngine {
             if (f < 2 || f > 200) throw new IllegalArgumentException(fk + " must be 2-200: " + f);
             if (s <= f || s > 400) throw new IllegalArgumentException(sk + " must be above " + fk + " and at most 400: " + s);
             if (swing < 1 || swing > 20) throw new IllegalArgumentException("swingBars must be 1-20: " + swing);
+            String entryMode = p.stringOr("entryMode", "CROSS").trim().toUpperCase(Locale.ROOT);
+            if (!entryMode.equals("CROSS") && !entryMode.equals("RETEST_BREAKOUT"))
+                throw new IllegalArgumentException("entryMode must be CROSS or RETEST_BREAKOUT: " + entryMode);
+            String stopMode = p.stringOr("stopMode", "SWING").trim().toUpperCase(Locale.ROOT);
+            if (!stopMode.equals("SWING") && !stopMode.equals("SLOW_EMA"))
+                throw new IllegalArgumentException("stopMode must be SWING or SLOW_EMA: " + stopMode);
+            int retestWindow = p.intOr("retestWindow", 12);
+            if (retestWindow < 1 || retestWindow > 60) throw new IllegalArgumentException("retestWindow must be 1-60: " + retestWindow);
+            double targetR = p.doubleOr("targetR", 0);
+            if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("targetR must be 0-10: " + targetR);
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
-            return new Settings(b, simple, f, s, from, swing);
+            return new Settings(b, simple, f, s, from, swing, entryMode.equals("RETEST_BREAKOUT"), retestWindow,
+                    stopMode.equals("SLOW_EMA"), targetR);
         }
     }
 }

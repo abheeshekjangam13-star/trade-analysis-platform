@@ -91,6 +91,12 @@ public final class StrategyDescriber {
                 else if (dirs.equals("PE")) out.add("PE only.");
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
+                if ("RETEST_BREAKOUT".equals(p.get("entryMode"))) {
+                    out.add("Enter on a retest of the fast EMA, then a breakout above the retest candle's high.");
+                    if (p.containsKey("retestWindow")) out.add("Retest within " + p.get("retestWindow") + " candles of the cross.");
+                }
+                if ("SLOW_EMA".equals(p.get("stopMode"))) out.add("Stop at the slow EMA.");
+                if (p.containsKey("targetR")) out.add("Target " + p.get("targetR") + " R.");
             }
             case "SMA_CROSS" -> {
                 out.add(idx + (p.containsKey("fastSma") || p.containsKey("slowSma")

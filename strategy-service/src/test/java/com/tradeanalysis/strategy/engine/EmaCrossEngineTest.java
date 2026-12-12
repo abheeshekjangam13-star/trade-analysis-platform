@@ -60,6 +60,49 @@ class EmaCrossEngineTest {
         assertThat(t.getExitSpotPrice()).isEqualTo(114.0);
     }
 
+    /** Dip to 98 until 09:40, a cross on the 09:45 close of 110, then the given candles from 09:50 on. */
+    static List<Candle> pullbackBars(Candle... after) {
+        List<Candle> out = new ArrayList<>();
+        for (int m = 0; m < 3; m++) out.add(c(PREV, 15, 10 + 5 * m, 100, 100, 100, 100));
+        for (LocalTime t = LocalTime.of(9, 15); t.isBefore(LocalTime.of(9, 45)); t = t.plusMinutes(5))
+            out.add(c(DAY, t.getHour(), t.getMinute(), 98, 98.5, 97.9, 98));
+        out.add(c(DAY, 9, 45, 98, 110.5, 98, 110));
+        out.addAll(List.of(after));
+        return out;
+    }
+
+    static final String RETEST = "entryMode", RETEST_ON = "RETEST_BREAKOUT";
+
+    @Test
+    void retestOfTheFastEmaThenBreakoutEntersAtTheBreakoutClose() {
+        // 09:50 pulls back to 107 (touches the fast EMA, closes above the slow one) and 09:55 breaks above 111.
+        var five = pullbackBars(c(DAY, 9, 50, 110, 111, 107, 111), c(DAY, 9, 55, 111, 113, 111, 112.5));
+        var one = List.of(c(DAY, 10, 0, 112.5, 117, 112, 116.5));   // exits are checked from the candle after the entry's 5 minutes
+        var r = run(five, one, params(RETEST, RETEST_ON));
+        NiftyTradeLog t = r.tradeLogs().get(0);
+        assertThat(t.getOptionType()).isEqualTo("CE");
+        assertThat(t.getEntrySpotPrice()).isEqualTo(112.5);
+        assertThat(t.getInitialStopLoss()).isEqualTo(98.0);       // lowest low of the last 3 candles (09:45 onwards)
+        assertThat(t.getExitReason()).isEqualTo("TARGET_HIT");
+    }
+
+    @Test
+    void noPullbackMeansNoRetestAndNoTrade() {
+        // The cross on 09:45 never comes back to the fast EMA, so the cross entry trades and the retest entry doesn't.
+        var five = pullbackBars(c(DAY, 9, 50, 110, 112, 110.5, 111.5), c(DAY, 9, 55, 111.5, 114, 111, 113.5));
+        var one = List.of(c(DAY, 9, 56, 113, 118, 112, 117));
+        assertThat(run(five, one, params(RETEST, RETEST_ON)).tradeLogs()).isEmpty();
+        assertThat(run(five, one, params()).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void closingThroughTheSlowEmaBeforeTheBreakoutCancelsTheSetup() {
+        var five = pullbackBars(c(DAY, 9, 50, 110, 111, 107, 111), c(DAY, 9, 55, 111, 111.5, 99, 100),
+                c(DAY, 10, 0, 100, 114, 100, 113));
+        var one = List.of(c(DAY, 9, 56, 100, 101, 99, 100));
+        assertThat(run(five, one, params(RETEST, RETEST_ON)).tradeLogs()).isEmpty();
+    }
+
     @Test
     void stopCapAndSwingLength() {
         var capped = run(bars(LocalTime.of(9, 45)), List.of(), params("maxStopPoints", "5"));
