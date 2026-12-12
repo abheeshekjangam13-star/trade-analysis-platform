@@ -119,6 +119,15 @@ public class StrategyService {
     /** Settings a crossover strategy may have been saved with before they were retired: left alone when unchanged. */
     private static final java.util.List<String> RETIRED_GAP_KEYS = java.util.List.of("maxGapPct", "maxGapPoints", "gapPoints");
 
+    /** The retired gap settings a crossover strategy may carry as leftovers (none for other kinds). */
+    static java.util.List<String> leftoverKeys(String type, Map<String, String> stored) {
+        if (!"NIFTY_OPENING_BREAKOUT".equals(type) || stored == null) return java.util.List.of();
+        String ref = stored.getOrDefault("referenceMode", "").trim().toUpperCase(java.util.Locale.ROOT);
+        if ("SMA_CROSS".equals(ref)) return java.util.stream.Stream.concat(RETIRED_GAP_KEYS.stream(), java.util.stream.Stream.of("gapFilter", "gapPct")).toList();
+        if ("EMA_CROSS".equals(ref)) return RETIRED_GAP_KEYS;
+        return java.util.List.of();
+    }
+
     /**
      * @param stored the settings already saved for this strategy (null when creating one). A retired gap setting that is
      *               unchanged from what was saved is a leftover, so it is dropped rather than refused; a new or changed one is refused.
@@ -307,7 +316,10 @@ public class StrategyService {
         if (description != null && !describe) s.setDescription(description);
         if (params != null) {
             Map<String, String> clean = cleanParams(s.getType(), params, s.getParameters());
-            if (!clean.equals(s.getParameters())) {
+            // A saved retired setting that was dropped above is not a change: compare with the saved map minus those leftovers.
+            Map<String, String> savedComparable = new java.util.HashMap<>(s.getParameters());
+            for (String k : leftoverKeys(s.getType(), s.getParameters())) if (!clean.containsKey(k)) savedComparable.remove(k);
+            if (!clean.equals(savedComparable)) {
                 if (onlySkipMonthEndChanged(s.getParameters(), clean)) requireNoOpenPosition(s, "change the parameters of");
                 else requireNotTrading(s, "change the parameters of");
                 // A description written from the old settings (or none) follows the new ones; one the user wrote stays.

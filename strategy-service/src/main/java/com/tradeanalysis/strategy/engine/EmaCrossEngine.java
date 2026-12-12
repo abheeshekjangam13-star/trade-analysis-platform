@@ -153,7 +153,7 @@ public class EmaCrossEngine {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", MonthEndExpiry.reason(params, date), 0));
                 continue;
             }
-            if (!Double.isFinite(gap)) {   // no usable previous close: the gap cannot be measured, so the day is skipped with the reason
+            if (!cfg.gapFilter().equals("NONE") && !Double.isFinite(gap)) {   // no usable previous close: a filter cannot judge the gap, so the day is skipped with the reason
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, null, "SKIPPED", "No previous close to measure the gap against", 0));
                 continue;
             }

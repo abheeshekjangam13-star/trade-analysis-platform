@@ -65,4 +65,14 @@ class StrategyParamsValidationTest {
         var ok = new HashMap<>(EMA); ok.put("gapFilter", "GAP_UP"); ok.put("gapPct", "0.5");
         assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", ok)).containsEntry("gapFilter", "GAP_UP").containsEntry("gapPct", "0.5");
     }
+
+    @Test
+    void anUnchangedSaveWithAStoredLeftoverIsNotAChange() {
+        var stored = new HashMap<>(EMA); stored.put("maxGapPct", "2");
+        var edited = new HashMap<>(EMA); edited.put("maxGapPct", "2");   // the form sends back what is stored
+        var clean = StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", edited, stored);
+        var comparable = new HashMap<>(stored);
+        for (String k : StrategyService.leftoverKeys("NIFTY_OPENING_BREAKOUT", stored)) if (!clean.containsKey(k)) comparable.remove(k);
+        assertThat(clean).isEqualTo(comparable);
+    }
 }
