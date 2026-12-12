@@ -151,7 +151,7 @@ class EmaCrossEngineTest {
         assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "0.5")).tradeLogs()).isEmpty();
         assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "2.5")).tradeLogs()).hasSize(1);
         assertThat(run(five, one, params("gapFilter", "GAP_UP", "gapPct", "0.3")).days())
-                .anySatisfy(d -> assertThat(d.reason()).contains("not a gap-up of 0.30% or more"));
+                .anySatisfy(d -> assertThat(d.reason()).contains("not a gap-up of 0.3000% or more"));
     }
 
     @Test
@@ -213,6 +213,26 @@ class EmaCrossEngineTest {
         var five = bars(LocalTime.of(9, 45));                  // opens 2% under yesterday's close
         var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
         assertThat(run(five, one, params("gapFilter", "ANY_GAP", "gapPct", "0")).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void aNotANumberGapSizeIsRefused() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPct", "NaN")))
+                .hasMessageContaining("between 0% and 5%");
+    }
+
+    @Test
+    void zeroGapSettingsAreStillRefusedOnTheEma() {
+        for (String k : List.of("gapPoints", "maxGapPct", "maxGapPoints")) {
+            assertThatThrownBy(() -> EmaCrossEngine.validateParams(params(k, "0"))).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void smaCrossoverRefusesAMaximumGap() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
+                "fastSma", "9", "slowSma", "21", "maxGapPct", "2"))))
+                .hasMessageContaining("no gap settings");
     }
 
     @Test

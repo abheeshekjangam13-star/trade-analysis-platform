@@ -206,7 +206,8 @@ public class EmaCrossEngine {
     /** The day report's reason for skipping a day on its opening gap, in trader words. */
     static String gapSkipReason(Settings cfg, double gap) {
         // Three decimals when the two are this close, so the message never prints equal numbers for a skipped day.
-        String fmt = Math.abs(gap - cfg.gapPct()) < 0.01 ? "%.3f" : "%.2f";
+        // Four decimals, the precision the check uses, so a message never shows equal numbers for a skipped day.
+        String fmt = "%.4f";
         String g = String.format(fmt, gap) + "%", t = String.format(fmt, cfg.gapPct()) + "%";
         return "Gap " + g + " is " + switch (cfg.gapFilter()) {
             case "GAP_UP" -> "not a gap-up of " + t + " or more";
@@ -327,7 +328,7 @@ public class EmaCrossEngine {
             // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
             String gapPctRaw = p.stringOr("gapPct", "").trim();
             double gapPct = gapPctRaw.isEmpty() ? (gapFilter.equals("NONE") ? 0 : 0.2) : p.doubleOr("gapPct", 0);
-            if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");
+            if (!(gapPct >= 0 && gapPct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
