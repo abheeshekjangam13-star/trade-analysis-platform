@@ -197,6 +197,8 @@ class EmaCrossEngineTest {
         var five = new ArrayList<>(List.of(c(PREV, 15, 10, 100, 100, 100, 100), c(PREV, 15, 15, 100, 100, 100, 100),
                 c(PREV, 15, 20, 100, 100, 100, 100), c(DAY, 9, 15, 100.3, 101, 100, 100.5)));
         var r = run(five, List.of(), params("gapFilter", "GAP_UP", "gapPct", "0.3"));
+        // The gap passes, so the day is not skipped: no crossover is found here, which is the reason given.
+        assertThat(r.days()).anySatisfy(d -> assertThat(d.reason()).contains("crossover"));
         assertThat(r.days()).noneSatisfy(d -> assertThat(d.status()).isEqualTo("SKIPPED"));
     }
 

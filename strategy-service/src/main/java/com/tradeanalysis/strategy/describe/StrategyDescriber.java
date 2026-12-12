@@ -247,7 +247,8 @@ public final class StrategyDescriber {
     private static void gap(Map<String, String> p, List<String> out) {
         String f = p.getOrDefault("gapFilter", "").toUpperCase(Locale.ROOT);
         boolean ema = "EMA_CROSS".equals(p.get("referenceMode"));
-        boolean pts = p.containsKey("gapPoints");
+        // The EMA crossover measures in % only: its points and maximum-gap settings are refused by the engine, so none is described.
+        boolean pts = p.containsKey("gapPoints") && !ema;
         String given = p.get("gapPct") == null ? "" : p.get("gapPct").trim();
         // A gap filter with no size reads as 0.2%, the default both the opening-range and the EMA engines use.
         boolean filtered = !f.isEmpty() && !f.equals("NONE");   // a size with no filter does nothing, so it is not described
@@ -261,6 +262,7 @@ public final class StrategyDescriber {
             case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close" + (ema ? ", either way." : "."));
             default -> { if (size != null) out.add("Gap size " + size + "."); }
         }
+        if (ema) return;
         if (p.containsKey("maxGapPoints")) out.add("Skip gaps above " + p.get("maxGapPoints") + " points.");
         else if (p.containsKey("maxGapPct")) out.add("Skip gaps above " + p.get("maxGapPct") + "%.");
     }

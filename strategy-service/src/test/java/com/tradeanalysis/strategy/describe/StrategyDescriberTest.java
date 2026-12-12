@@ -24,6 +24,13 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void anEmaGapWithAPointsSettingOfZeroIsStillDescribedInPercent() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", "0.5", "gapPoints", "0");
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p);
+        assertThat(text).contains("Only on gap-up days of 0.5% or more.").doesNotContain("points");
+    }
+
+    @Test
     void aSizeWithNoFilterIsNotDescribed() {
         Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "NONE", "gapPct", "0.5");
         assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).doesNotContain("Gap size");

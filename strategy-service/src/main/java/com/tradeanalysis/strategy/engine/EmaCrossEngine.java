@@ -308,7 +308,7 @@ public class EmaCrossEngine {
             if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("The target in R must be between 0 and 10: " + targetR);
             // The engine has no maximum gap: a cap would be described but never applied, so it is refused, not ignored.
             for (String k : List.of("maxGapPct", "maxGapPoints")) {
-                if (!p.stringOr(k, "").trim().isEmpty() && p.doubleOr(k, 0) != 0)
+                if (!p.stringOr(k, "").trim().isEmpty())
                     throw new IllegalArgumentException(simple
                             ? "The SMA crossover has no gap settings. Remove the maximum gap."
                             : "The EMA crossover has no maximum gap. Remove the maximum gap, or use the gap-up, gap-down or flat filter.");
@@ -320,7 +320,7 @@ public class EmaCrossEngine {
             if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
                 throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
                         + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
-            if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
+            if (!p.stringOr("gapPoints", "").trim().isEmpty())
                 throw new IllegalArgumentException(simple
                         ? "The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover."
                         : "The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
