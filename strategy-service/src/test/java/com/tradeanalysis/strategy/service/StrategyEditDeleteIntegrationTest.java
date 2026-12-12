@@ -223,4 +223,21 @@ class StrategyEditDeleteIntegrationTest {
         assertThat(call(get(trades), "admin", 200).findValuesAsText("strategyId")).contains(String.valueOf(s));
         call(get("/api/nifty-trades/backtest/" + bt), "admin", 200);
     }
+
+    @Test
+    void anUnchangedSaveWithALeftoverGapSettingChangesNothing() throws Exception {
+        user("leftover", "GOLD");
+        String ema = "{\"name\":\"leftover ema\",\"type\":\"NIFTY_OPENING_BREAKOUT\",\"parameters\":{\"referenceMode\":\"EMA_CROSS\","
+                + "\"directions\":\"CE\",\"fastEma\":\"9\",\"slowEma\":\"21\",\"lots\":\"2\"}}";
+        long sid = call(post("/api/strategies").content(ema), "leftover", 201).get("id").asLong();
+        // A setting an older version saved and the engine has since retired.
+        jdbc.update("insert into strategy_param (strategy_id, param_key, param_value) values (?, 'maxGapPct', '2')", sid);
+        JsonNode before = call(get("/api/strategies/" + sid), "leftover", 200);
+        Object changedBefore = jdbc.queryForObject("select parameters_changed_at from strategy where id = ?", Object.class, sid);
+        // The edit form sends back what is stored, leftover included.
+        String save = "{\"name\":\"leftover ema\",\"parameters\":" + before.get("parameters") + "}";
+        call(put("/api/strategies/" + sid).content(save), "leftover", 200);
+        Object changedAfter = jdbc.queryForObject("select parameters_changed_at from strategy where id = ?", Object.class, sid);
+        assertThat(changedAfter).isEqualTo(changedBefore);
+    }
 }

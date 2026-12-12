@@ -216,8 +216,24 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void aNoPreviousCloseDayIsNotSkippedWithoutAFilter() {
+        var five = new ArrayList<>(List.of(c(PREV, 15, 10, 0, 0, 0, 0), c(DAY, 9, 15, 100, 101, 99, 100)));
+        var r = run(five, List.of(), params());   // no filter: the gap is not needed, so the reason is not the gap's
+        assertThat(r.days()).noneSatisfy(d -> assertThat(d.reason()).contains("No previous close"));
+    }
+
+    @Test
+    void theLiveRunTradesTheSameDayAsTheBacktestWithoutAFilter() {
+        var five = bars(LocalTime.of(9, 45));
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        var live = new EmaCrossEngine().runLive(new PriceSeries("NIFTY 50", Interval.MINUTE_5, five),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, one), params(), 5L, NOW, DAY);
+        assertThat(live.tradeLogs()).hasSize(1);   // the same crossover the backtest takes, so the gap-filter test above has a control
+    }
+
+    @Test
     void aDayWithNoPreviousCloseIsSkippedNotTraded() {
-        // A zero previous close makes the gap NaN; the day must not trade on it under a flat-open filter.
+        // A zero previous close makes the gap infinite (not a number); the day must not trade on it under a flat-open filter.
         var five = new ArrayList<>(List.of(c(PREV, 15, 10, 0, 0, 0, 0), c(DAY, 9, 15, 100, 101, 99, 100)));
         var r = run(five, List.of(), params("gapFilter", "FLAT", "gapPct", "0"));
         assertThat(r.tradeLogs()).isEmpty();

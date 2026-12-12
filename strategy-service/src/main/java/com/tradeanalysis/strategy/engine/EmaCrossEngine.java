@@ -78,6 +78,8 @@ public class EmaCrossEngine {
                     ? "The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover."
                     : "The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
         String pctRaw = p.stringOr("gapPct", "").trim();
+        if (sma && !pctRaw.isEmpty())
+            throw new IllegalArgumentException("The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover.");
         if (!pctRaw.isEmpty()) {
             double pct = p.doubleOr("gapPct", 0);
             if (!(pct >= 0 && pct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
