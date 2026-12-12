@@ -201,6 +201,12 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void emaCrossoverRefusesAMaximumGapInsteadOfIgnoringIt() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPct", "0.2", "maxGapPct", "2")))
+                .hasMessageContaining("has no maximum gap");
+    }
+
+    @Test
     void smaCrossoverRejectsAPointsGapWithItsOwnMessage() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
                 "fastSma", "9", "slowSma", "21", "gapPoints", "20"))))

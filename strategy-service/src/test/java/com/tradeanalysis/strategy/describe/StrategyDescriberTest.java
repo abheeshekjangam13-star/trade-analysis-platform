@@ -18,6 +18,12 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void theEmaAnyGapSentenceSaysEitherWay() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "gapFilter", "ANY_GAP", "gapPct", "0.5");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Opens at least 0.5% away from the previous close, either way.");
+    }
+
+    @Test
     void anOpeningGapFilterWithNoSizeAlsoReadsAsTheDefaultPointTwoPercent() {
         Map<String, String> p = m("directions", "CE", "gapFilter", "GAP_UP");
         assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days above 0.2%.");
