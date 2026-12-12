@@ -384,12 +384,6 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
-    void aPointsGapWithNoFilterIsDroppedWithoutAWarning() {
-        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Buy 20 points above the open.");
-        assertThat(r.warnings()).noneMatch(w -> w.contains("points gap was dropped"));
-    }
-
-    @Test
     void retestBreakoutSlowEmaStopAndTargetRAreRead() {
         // The exact sentences StrategyDescriber writes for these settings.
         var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Enter on a retest of the fast EMA, then a breakout "

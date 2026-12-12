@@ -18,6 +18,12 @@ class StrategyDescriberTest {
     }
 
     @Test
+    void anOpeningGapFilterWithNoSizeAlsoReadsAsTheDefaultPointTwoPercent() {
+        Map<String, String> p = m("directions", "CE", "gapFilter", "GAP_UP");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days above 0.2%.");
+    }
+
+    @Test
     void anEmaGapFilterWithNoSizeReadsAsTheDefaultPointTwoPercent() {
         Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP");
         assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days of 0.2% or more.");
@@ -78,7 +84,7 @@ class StrategyDescriberTest {
                 "referenceTime", "09:15", "trailAfterPoints", "20", "skipMonthEndExpiry", "true"));
         roundTrip(B, m("directions", "PE", "gapFilter", "GAP_DOWN", "gapPct", "0.1", "targetPoints", "80", "maxStopPoints", "40", "lots", "4"));
         roundTrip(B, m("referenceTime", "10:15", "referenceMinutes", "15", "targetPoints", "40", "failedBreakoutPoints", "10",
-                "gapFilter", "GAP_DOWN", "maxGapPct", "2", "skipDays", "THU,TUE", "initialStop", "MIDPOINT", "entryFrom", "10:00"));
+                "gapFilter", "GAP_DOWN", "gapPct", "0.2", "maxGapPct", "2", "skipDays", "THU,TUE", "initialStop", "MIDPOINT", "entryFrom", "10:00"));
         roundTrip(B, m("directions", "PE", "narrowRangeDays", "4", "targetPoints", "40", "maxStopPoints", "100", "trailMinutes", "0",
                 "breakevenOnTrail", "true", "underlying", "NIFTY"));
         roundTrip(B, m("underlying", "BANKNIFTY", "directions", "PE", "referenceMinutes", "15", "initialStop", "OPPOSITE", "maxStopPoints", "250",
@@ -185,7 +191,7 @@ class StrategyDescriberTest {
 
     @Test
     void followThroughExit() {
-        roundTrip(B, m("directions", "CE", "gapFilter", "NOT_GAP_DOWN", "initialStop", "OPPOSITE", "maxStopPoints", "100", "skipDays", "MON",
+        roundTrip(B, m("directions", "CE", "gapFilter", "NOT_GAP_DOWN", "gapPct", "0.2", "initialStop", "OPPOSITE", "maxStopPoints", "100", "skipDays", "MON",
                 "trailAfterPoints", "40", "breakevenOnTrail", "true", "breakevenLockPoints", "10", "followThroughPoints", "15",
                 "followThroughMinutes", "30", "lots", "4"));
         roundTrip(B, m("directions", "BOTH", "targetPoints", "60", "followThroughPoints", "12.5", "followThroughMinutes", "45"));

@@ -248,17 +248,16 @@ public final class StrategyDescriber {
         String f = p.getOrDefault("gapFilter", "").toUpperCase(Locale.ROOT);
         boolean ema = "EMA_CROSS".equals(p.get("referenceMode"));
         boolean pts = p.containsKey("gapPoints");
-        boolean emaGap = "EMA_CROSS".equals(p.get("referenceMode"));
         String given = p.get("gapPct") == null ? "" : p.get("gapPct").trim();
-        // The EMA crossover measures in % and reads a missing size as 0.2%, as the engine does.
-        String size = pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : emaGap && !f.isEmpty() && !f.equals("NONE") ? "0.2%" : null;
+        // A gap filter with no size reads as 0.2%, the default both the opening-range and the EMA engines use.
+        String size = pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : !f.isEmpty() && !f.equals("NONE") ? "0.2%" : null;
         switch (f) {
             // The EMA crossover's gap is inclusive ("of X or more"); the other kinds keep their existing wording.
             case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days " + (ema ? "of " : "above ") + size + (ema ? " or more." : "."));
             case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days " + (ema ? "of " : "above ") + size + (ema ? " or more." : "."));
             case "FLAT" -> out.add(size == null ? "Only on flat opens." : "Only on flat opens within " + size + " of the previous close.");
             case "NOT_GAP_DOWN" -> out.add(size == null ? "Except on gap-down days." : "Except on gap-down days of " + size + " or more.");
-            case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close.");
+            case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close" + (ema ? ", either way." : "."));
             default -> { if (size != null) out.add("Gap size " + size + "."); }
         }
         if (p.containsKey("maxGapPoints")) out.add("Skip gaps above " + p.get("maxGapPoints") + " points.");
