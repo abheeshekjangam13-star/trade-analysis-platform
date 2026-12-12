@@ -122,6 +122,10 @@ public class EmaCrossEngine {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", MonthEndExpiry.reason(params, date), 0));
                 continue;
             }
+            if (!Double.isFinite(gap)) {   // no usable previous close: the gap cannot be measured, so the day is skipped with the reason
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, null, "SKIPPED", "No previous close to measure the gap against", 0));
+                continue;
+            }
             if (!cfg.gapAllowed(Math.round(gap * 10000) / 10000.0)) {   // rounded, so an exact boundary is not lost to float error
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "SKIPPED", gapSkipReason(cfg, gap), 0));
                 continue;
@@ -205,7 +209,6 @@ public class EmaCrossEngine {
 
     /** The day report's reason for skipping a day on its opening gap, in trader words. */
     static String gapSkipReason(Settings cfg, double gap) {
-        // Three decimals when the two are this close, so the message never prints equal numbers for a skipped day.
         // Four decimals, the precision the check uses, so a message never shows equal numbers for a skipped day.
         String fmt = "%.4f";
         String g = String.format(fmt, gap) + "%", t = String.format(fmt, cfg.gapPct()) + "%";

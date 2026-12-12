@@ -216,6 +216,15 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void aDayWithNoPreviousCloseIsSkippedNotTraded() {
+        // A zero previous close makes the gap NaN; the day must not trade on it under a flat-open filter.
+        var five = new ArrayList<>(List.of(c(PREV, 15, 10, 0, 0, 0, 0), c(DAY, 9, 15, 100, 101, 99, 100)));
+        var r = run(five, List.of(), params("gapFilter", "FLAT", "gapPct", "0"));
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days()).anySatisfy(d -> assertThat(d.reason()).contains("No previous close"));
+    }
+
+    @Test
     void aNotANumberGapSizeIsRefused() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPct", "NaN")))
                 .hasMessageContaining("between 0% and 5%");
