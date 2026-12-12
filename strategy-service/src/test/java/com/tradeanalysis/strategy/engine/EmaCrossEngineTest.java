@@ -104,6 +104,42 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void slowEmaStopSitsAtTheSlowAverageNotTheSwingLow() {
+        var five = pullbackBars(c(DAY, 9, 50, 110, 111, 107, 111), c(DAY, 9, 55, 111, 113, 111, 112.5));
+        var one = List.of(c(DAY, 10, 0, 112.5, 117, 112, 116.5));
+        var r = run(five, one, params(RETEST, RETEST_ON, "stopMode", "SLOW_EMA"));
+        double stop = r.tradeLogs().get(0).getInitialStopLoss();
+        assertThat(stop).isBetween(100.0, 112.0);   // the 3-EMA sits between the dip and the entry, not at 98
+        assertThat(stop).isNotEqualTo(98.0);
+    }
+
+    @Test
+    void targetRSetsTheTargetFromTheStopDistance() {
+        // Stop 98, entry 112.5: 1R is 14.5 points, so the target is 127. A 117 high must not hit it.
+        var five = pullbackBars(c(DAY, 9, 50, 110, 111, 107, 111), c(DAY, 9, 55, 111, 113, 111, 112.5));
+        var one = List.of(c(DAY, 10, 0, 112.5, 117, 112, 116.5));
+        var r = run(five, one, params(RETEST, RETEST_ON, "targetR", "1"));
+        assertThat(r.tradeLogs().get(0).getExitReason()).isNotEqualTo("TARGET_HIT");
+    }
+
+    @Test
+    void retestWindowLimitsHowLateTheRetestCanCome() {
+        // The fast EMA is touched two candles after the cross, so a window of 1 gives no trade and 12 trades.
+        var five = pullbackBars(c(DAY, 9, 50, 110, 112, 110.5, 111.5), c(DAY, 9, 55, 111.5, 113, 111, 112.5),
+                c(DAY, 10, 0, 112.5, 114, 112.5, 113.5));
+        var one = List.of(c(DAY, 10, 5, 113.5, 118, 113, 117));
+        assertThat(run(five, one, params(RETEST, RETEST_ON, "retestWindow", "1")).tradeLogs()).isEmpty();
+        assertThat(run(five, one, params(RETEST, RETEST_ON)).tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void retestBreakoutIsTakenOnlyForTheDirectionsAllowed() {
+        var five = pullbackBars(c(DAY, 9, 50, 110, 111, 107, 111), c(DAY, 9, 55, 111, 113, 111, 112.5));
+        var one = List.of(c(DAY, 10, 0, 112.5, 117, 112, 116.5));
+        assertThat(run(five, one, params(RETEST, RETEST_ON, "directions", "PE")).tradeLogs()).isEmpty();
+    }
+
+    @Test
     void stopCapAndSwingLength() {
         var capped = run(bars(LocalTime.of(9, 45)), List.of(), params("maxStopPoints", "5"));
         assertThat(capped.tradeLogs().get(0).getInitialStopLoss()).isEqualTo(105.0);   // 97.5 is more than 5 below 110

@@ -96,7 +96,6 @@ public final class StrategyDescriber {
                     if (p.containsKey("retestWindow")) out.add("Retest within " + p.get("retestWindow") + " candles of the cross.");
                 }
                 if ("SLOW_EMA".equals(p.get("stopMode"))) out.add("Stop at the slow EMA.");
-                if (p.containsKey("targetR")) out.add("Target " + p.get("targetR") + " R.");
             }
             case "SMA_CROSS" -> {
                 out.add(idx + (p.containsKey("fastSma") || p.containsKey("slowSma")

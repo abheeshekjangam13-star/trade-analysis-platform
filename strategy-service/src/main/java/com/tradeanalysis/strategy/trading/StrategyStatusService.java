@@ -273,7 +273,7 @@ public class StrategyStatusService {
             return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY,
                     !windowOpen && notYet ? "Entry window closed at " + until : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
         String note = e.triggers().isEmpty()
-                ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an EMA cross from " + from
+                ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? ("RETEST_BREAKOUT".equalsIgnoreCase(p.stringOr("entryMode", "")) ? "Waiting for a retest and breakout from " + from : "Waiting for an EMA cross from " + from)
                    : "SMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an SMA cross from " + from
                    : "CUP_HANDLE".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for a cup and handle"
                    : e.dayStatus() == null ? "Waiting for the opening candles" : "Waiting for a signal")
@@ -421,7 +421,7 @@ public class StrategyStatusService {
             if (stop == null) stop = capped;
             else stop = call ? Math.max(stop, capped) : Math.min(stop, capped);
         }
-        double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() || mode.equals("PREVIOUS_DAY") ? p.doubleOr("targetR", 0) : 0;
+        double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() || mode.equals("PREVIOUS_DAY") || mode.equals("EMA_CROSS") ? p.doubleOr("targetR", 0) : 0;
         Double target = null;
         if (tp > 0) target = call ? level + tp : level - tp;
         else if (tr > 0 && stop != null) {
