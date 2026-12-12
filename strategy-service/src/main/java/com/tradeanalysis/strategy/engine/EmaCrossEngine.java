@@ -57,6 +57,20 @@ public class EmaCrossEngine {
      * Refuses the gap settings a strategy may not be saved with. Called when a strategy is saved, never when it runs: a
      * stored strategy must keep running even if it carries a setting the engine has since retired.
      */
+    /** The gap filter and size a backtest of these settings runs with, or null when the strategy is not the EMA crossover. */
+    public record GapSetting(String filter, double pct) {}
+
+    public static GapSetting gapSettingOf(java.util.Map<String, String> parameters) {
+        Params p = new Params(parameters == null ? java.util.Map.of() : new java.util.HashMap<>(parameters));
+        if (!handles(p) || simple(p)) return null;
+        String f = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
+        if (f.isEmpty()) f = "NONE";
+        String raw = p.stringOr("gapPct", "").trim();
+        // The size the engine reads: none for no filter, 0.2% when a filter has no size (see Settings.from).
+        double pct = f.equals("NONE") ? 0 : raw.isEmpty() ? 0.2 : p.doubleOr("gapPct", 0.2);
+        return new GapSetting(f, pct);
+    }
+
     public static void checkGapSettingsForSave(Params p) {
         if (!handles(p)) return;   // only the EMA and SMA crossovers have these settings; the opening-range gaps use them legitimately
         boolean sma = simple(p);
@@ -83,6 +97,9 @@ public class EmaCrossEngine {
         if (!pctRaw.isEmpty()) {
             double pct = p.doubleOr("gapPct", 0);
             if (!(pct >= 0 && pct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
+            // A filter at 0% passes every gap-up (or every open), which is not what the filter promises.
+            if (pct == 0 && !gapFilter.equals("NONE"))
+                throw new IllegalArgumentException("A gap filter needs a gap above 0%. Enter a size (for example 0.2%), or choose no gap filter.");
         }
     }
 
@@ -252,6 +269,8 @@ public class EmaCrossEngine {
             case "NOT_GAP_DOWN" -> "a gap-down of " + t + " or more";
             case "FLAT" -> "outside a flat open within " + t;
             case "ANY_GAP" -> "not a gap of " + t + " or more either way";
+            // Saving refuses an unknown filter, so only a row stored before that check can reach here. Skipping (not
+            // trading) is deliberate: the day shows as skipped with this reason rather than trading on a rule nobody set.
             default -> "not recognised: the filter '" + cfg.gapFilter() + "' is not one the EMA crossover reads, so the day is skipped";
         };
     }

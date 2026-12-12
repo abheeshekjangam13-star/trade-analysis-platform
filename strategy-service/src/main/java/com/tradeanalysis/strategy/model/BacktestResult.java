@@ -31,6 +31,8 @@ public class BacktestResult {
     private Double maxDayLoss;              // the user's max day loss the run applied (null = none, see DayLossStop)
     private int dayLossStops;               // days on which it was reached
     private Long runByUserId;               // user who ran the backtest (null before users existed)
+    private String gapFilter;               // EMA crossover only: the gap filter the run used (NONE = none); null before V47 or for other engines
+    private Double gapPct;                  // the gap size in percent the run used with that filter
     private Instant createdAt = Instant.now();
 
     @Transient
@@ -79,6 +81,10 @@ public class BacktestResult {
     public void setDayLoss(Double maxDayLoss, int stops) { this.maxDayLoss = maxDayLoss; this.dayLossStops = stops; }
     public Long getRunByUserId() { return runByUserId; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getGapFilter() { return gapFilter; }
+    public Double getGapPct() { return gapPct; }
+    public void setGapSetting(String gapFilter, Double gapPct) { this.gapFilter = gapFilter; this.gapPct = gapPct; }
+
     public void setRunContext(int lookbackDays, Long runByUserId) {
         this.lookbackDays = lookbackDays; this.runByUserId = runByUserId;
     }

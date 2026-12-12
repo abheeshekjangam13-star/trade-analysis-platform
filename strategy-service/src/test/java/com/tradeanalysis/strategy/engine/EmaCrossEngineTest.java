@@ -321,4 +321,18 @@ class EmaCrossEngineTest {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("entryFrom", "14:30"))).hasMessageContaining("entryFrom");
         assertThat(EmaCrossEngine.ema(bars(LocalTime.of(9, 45)), 2)[0]).isEqualTo(100.0);   // seeded with the first close
     }
+
+    @Test
+    void theGapSettingARunUsesIsRecordedForTheEmaCrossoverOnly() {
+        var ema = new java.util.HashMap<>(Map.of("referenceMode", "EMA_CROSS", "fastEma", "9", "slowEma", "21"));
+        assertThat(EmaCrossEngine.gapSettingOf(ema)).isEqualTo(new EmaCrossEngine.GapSetting("NONE", 0));
+        ema.put("gapFilter", "gap_up");   // no size: the engine's 0.2% default
+        assertThat(EmaCrossEngine.gapSettingOf(ema)).isEqualTo(new EmaCrossEngine.GapSetting("GAP_UP", 0.2));
+        ema.put("gapPct", "0.35");
+        assertThat(EmaCrossEngine.gapSettingOf(ema)).isEqualTo(new EmaCrossEngine.GapSetting("GAP_UP", 0.35));
+        assertThat(EmaCrossEngine.gapSettingOf(Map.of("referenceMode", "SMA_CROSS", "gapFilter", "GAP_UP"))).isNull();
+        assertThat(EmaCrossEngine.gapSettingOf(Map.of("referenceMinutes", "15"))).isNull();   // opening range
+        assertThat(EmaCrossEngine.gapSettingOf(null)).isNull();
+    }
 }
+

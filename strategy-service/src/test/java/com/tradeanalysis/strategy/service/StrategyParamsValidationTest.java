@@ -46,6 +46,17 @@ class StrategyParamsValidationTest {
     }
 
     @Test
+    void aGapFilterAtZeroPercentIsRefusedButNoFilterAtZeroIsKept() {
+        var up = new HashMap<>(EMA); up.put("gapFilter", "GAP_UP"); up.put("gapPct", "0");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", up))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("above 0%");
+        var none = new HashMap<>(EMA); none.put("gapFilter", "NONE"); none.put("gapPct", "0");
+        assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", none)).containsEntry("gapFilter", "NONE");
+        var small = new HashMap<>(EMA); small.put("gapFilter", "FLAT"); small.put("gapPct", "0.05");
+        assertThat(StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", small)).containsEntry("gapPct", "0.05");
+    }
+
+    @Test
     void aLeftoverRetiredGapSettingIsDroppedNotRefused() {
         var stored = new HashMap<>(EMA); stored.put("maxGapPct", "2");
         var edited = new HashMap<>(EMA); edited.put("maxGapPct", "2");   // the edit form sends what is stored

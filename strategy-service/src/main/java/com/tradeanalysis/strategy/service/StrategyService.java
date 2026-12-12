@@ -507,6 +507,9 @@ public class StrategyService {
         result.setRunContext(lookbackDays, CurrentUser.id().orElse(null));
         result.setSkippedTrades(out.skippedTrades());
         result.setDayLoss(out.maxDayLoss(), out.dayLossStops());
+        // The gap setting this run used, so a run made before an edit can be told apart from one made after it.
+        var gap = com.tradeanalysis.strategy.engine.EmaCrossEngine.gapSettingOf(strategy.getParameters());
+        if (gap != null) result.setGapSetting(gap.filter(), gap.pct());
         long saveStarted = System.nanoTime();
         BacktestResult saved = btRepo.save(result);
 
