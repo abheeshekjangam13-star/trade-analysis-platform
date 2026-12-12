@@ -201,6 +201,13 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void smaCrossoverRejectsAPointsGapWithItsOwnMessage() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
+                "fastSma", "9", "slowSma", "21", "gapPoints", "20"))))
+                .hasMessageContaining("The SMA crossover has no gap filter");
+    }
+
+    @Test
     void smaCrossoverRejectsAGapFilter() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(new Params(Map.of("referenceMode", "SMA_CROSS",
                 "fastSma", "9", "slowSma", "21", "gapFilter", "GAP_UP", "gapPct", "0.5"))))

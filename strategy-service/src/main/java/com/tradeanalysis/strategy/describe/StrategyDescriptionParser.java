@@ -566,10 +566,12 @@ public class StrategyDescriptionParser {
             // The EMA crossover keeps its percentage gap filter (gapFilter, gapPct); the rest it does not read.
             // A points gap cannot be read as a percentage, so the whole filter goes rather than run at 0%.
             if (emaCross && s.params.containsKey("gapPoints")) {
-                s.params.remove("gapFilter");
-                s.params.remove("gapPct");
-                s.warnings.add("The EMA crossover gap is a percentage of yesterday's close: the points gap was dropped with its filter");
-                s.params.remove("gapPoints");   // warned once, here
+                // Warn only when a filter was actually there to drop; the points setting itself goes either way.
+                if (s.params.remove("gapFilter") != null) {
+                    s.params.remove("gapPct");
+                    s.warnings.add("The EMA crossover gap is a percentage of yesterday's close: the points gap was dropped with its filter");
+                }
+                s.params.remove("gapPoints");
             }
             // Only the EMA crossover reads gapFilter and gapPct; the others drop them, with the usual warning.
             List<String> unused = cpr ? List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")

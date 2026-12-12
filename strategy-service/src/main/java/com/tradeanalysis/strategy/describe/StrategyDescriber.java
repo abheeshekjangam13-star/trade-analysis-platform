@@ -248,7 +248,10 @@ public final class StrategyDescriber {
         String f = p.getOrDefault("gapFilter", "").toUpperCase(Locale.ROOT);
         boolean ema = "EMA_CROSS".equals(p.get("referenceMode"));
         boolean pts = p.containsKey("gapPoints");
-        String size = pts ? p.get("gapPoints") + " points" : p.containsKey("gapPct") ? p.get("gapPct") + "%" : null;
+        boolean emaGap = "EMA_CROSS".equals(p.get("referenceMode"));
+        String given = p.get("gapPct") == null ? "" : p.get("gapPct").trim();
+        // The EMA crossover measures in % and reads a missing size as 0.2%, as the engine does.
+        String size = pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : emaGap && !f.isEmpty() && !f.equals("NONE") ? "0.2%" : null;
         switch (f) {
             // The EMA crossover's gap is inclusive ("of X or more"); the other kinds keep their existing wording.
             case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days " + (ema ? "of " : "above ") + size + (ema ? " or more." : "."));

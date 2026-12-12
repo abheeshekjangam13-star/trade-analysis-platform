@@ -17,6 +17,14 @@ class StrategyDescriberTest {
         return p;
     }
 
+    @Test
+    void anEmaGapFilterWithNoSizeReadsAsTheDefaultPointTwoPercent() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days of 0.2% or more.");
+        Map<String, String> blank = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", " ");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", blank)).contains("of 0.2% or more");
+    }
+
     private void roundTrip(String type, Map<String, String> p) {
         String d = StrategyDescriber.describe(type, p);
         var r = parser.parse(d);

@@ -205,7 +205,9 @@ public class EmaCrossEngine {
 
     /** The day report's reason for skipping a day on its opening gap, in trader words. */
     static String gapSkipReason(Settings cfg, double gap) {
-        String g = String.format("%.2f", gap) + "%", t = String.format("%.2f", cfg.gapPct()) + "%";
+        // Three decimals when the two are this close, so the message never prints equal numbers for a skipped day.
+        String fmt = Math.abs(gap - cfg.gapPct()) < 0.01 ? "%.3f" : "%.2f";
+        String g = String.format(fmt, gap) + "%", t = String.format(fmt, cfg.gapPct()) + "%";
         return "Gap " + g + " is " + switch (cfg.gapFilter()) {
             case "GAP_UP" -> "not a gap-up of " + t + " or more";
             case "GAP_DOWN" -> "not a gap-down of " + t + " or more";
@@ -312,7 +314,9 @@ public class EmaCrossEngine {
                 throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
                         + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
             if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
-                throw new IllegalArgumentException("The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
+                throw new IllegalArgumentException(simple
+                        ? "The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover."
+                        : "The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
             // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
             String gapPctRaw = p.stringOr("gapPct", "").trim();
             double gapPct = gapPctRaw.isEmpty() ? (gapFilter.equals("NONE") ? 0 : 0.2) : p.doubleOr("gapPct", 0);
