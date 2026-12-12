@@ -155,6 +155,22 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void gapFilterBoundariesAndAnyGapAreInclusiveAndLiveMatchesBacktest() {
+        // The day opens exactly 2% under yesterday's close.
+        var five = bars(LocalTime.of(9, 45));
+        var one = List.of(c(DAY, 9, 50, 110, 114.5, 109, 114));
+        assertThat(run(five, one, params("gapFilter", "GAP_DOWN", "gapPct", "2")).tradeLogs()).hasSize(1);   // -2 <= -2
+        assertThat(run(five, one, params("gapFilter", "NOT_GAP_DOWN", "gapPct", "2")).tradeLogs()).isEmpty(); // -2 is not > -2
+        assertThat(run(five, one, params("gapFilter", "FLAT", "gapPct", "2")).tradeLogs()).hasSize(1);       // |-2| <= 2
+        assertThat(run(five, one, params("gapFilter", "ANY_GAP", "gapPct", "2")).tradeLogs()).hasSize(1);    // |-2| >= 2
+        assertThat(run(five, one, params("gapFilter", "ANY_GAP", "gapPct", "2.5")).tradeLogs()).isEmpty();
+        assertThat(run(five, one, params("gapFilter", "NONE")).tradeLogs()).hasSize(1);
+        var live = new EmaCrossEngine().runLive(new PriceSeries("NIFTY 50", Interval.MINUTE_5, five),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, one), params("gapFilter", "GAP_UP", "gapPct", "0.3"), 5L, NOW, DAY);
+        assertThat(live.tradeLogs()).isEmpty();   // the live path applies the same gap rule
+    }
+
+    @Test
     void gapFilterRejectsPointsForTheEmaCross() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPoints", "20")))
                 .hasMessageContaining("takes a percentage");

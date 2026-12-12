@@ -263,7 +263,7 @@ public class EmaCrossEngine {
         /**
          * Whether the day's opening gap (percent of the previous close) passes gapFilter. NONE passes every day; GAP_UP
          * needs a gap of at least gapPct, GAP_DOWN a gap of at least gapPct down, NOT_GAP_DOWN anything above -gapPct,
-         * and FLAT a gap within gapPct either way.
+         * FLAT a gap within gapPct either way, and ANY_GAP a gap of at least gapPct either way.
          */
         boolean gapAllowed(double gap) {
             return switch (gapFilter) {
@@ -271,6 +271,7 @@ public class EmaCrossEngine {
                 case "GAP_DOWN" -> gap <= -gapPct;
                 case "NOT_GAP_DOWN" -> gap > -gapPct;
                 case "FLAT" -> Math.abs(gap) <= gapPct;
+                case "ANY_GAP" -> Math.abs(gap) >= gapPct && gap != 0;
                 default -> true;
             };
         }
@@ -294,8 +295,8 @@ public class EmaCrossEngine {
             if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("targetR must be 0-10: " + targetR);
             String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
             if (gapFilter.isEmpty()) gapFilter = "NONE";
-            if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT").contains(gapFilter))
-                throw new IllegalArgumentException("gapFilter must be NONE, GAP_UP, GAP_DOWN, NOT_GAP_DOWN or FLAT: " + gapFilter);
+            if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
+                throw new IllegalArgumentException("gapFilter must be NONE, GAP_UP, GAP_DOWN, NOT_GAP_DOWN, FLAT or ANY_GAP: " + gapFilter);
             if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
                 throw new IllegalArgumentException("The EMA crossover gap filter takes a percentage (gapPct), not points (gapPoints)");
             double gapPct = p.doubleOr("gapPct", 0);

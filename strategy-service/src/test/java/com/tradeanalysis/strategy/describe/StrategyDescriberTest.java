@@ -128,6 +128,10 @@ class StrategyDescriberTest {
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "entryMode", "RETEST_BREAKOUT", "retestWindow", "12", "stopMode", "SLOW_EMA", "targetR", "2", "lots", "2"));
+        for (String f : List.of("GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP")) {
+            roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3",
+                    "entryFrom", "10:00", "gapFilter", f, "gapPct", "0.5", "lots", "2"));
+        }
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "gapFilter", "GAP_UP", "gapPct", "0.5", "lots", "2"));
         roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "BOTH", "fastSma", "20", "slowSma", "50", "swingBars", "5", "entryFrom", "09:45",

@@ -249,8 +249,8 @@ public final class StrategyDescriber {
         boolean pts = p.containsKey("gapPoints");
         String size = pts ? p.get("gapPoints") + " points" : p.containsKey("gapPct") ? p.get("gapPct") + "%" : null;
         switch (f) {
-            case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days above " + size + ".");
-            case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days above " + size + ".");
+            case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days of " + size + " or more.");
+            case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days of " + size + " or more.");
             case "FLAT" -> out.add(size == null ? "Only on flat opens." : "Only on flat opens within " + size + " of the previous close.");
             case "NOT_GAP_DOWN" -> out.add(size == null ? "Except on gap-down days." : "Except on gap-down days of " + size + " or more.");
             case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close.");

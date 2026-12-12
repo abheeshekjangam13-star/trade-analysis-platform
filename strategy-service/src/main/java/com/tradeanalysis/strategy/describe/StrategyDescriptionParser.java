@@ -564,6 +564,12 @@ public class StrategyDescriptionParser {
         if (cpr || emaCross || smaCross || cupHandle) {
             // These engines take their stop from the pivot / the last candles / the handle and trade any opening: drop what they ignore.
             // The EMA crossover keeps its percentage gap filter (gapFilter, gapPct); the rest it does not read.
+            // A points gap cannot be read as a percentage, so the whole filter goes rather than run at 0%.
+            if (emaCross && s.params.containsKey("gapPoints")) {
+                s.params.remove("gapFilter");
+                s.params.remove("gapPct");
+                s.warnings.add("The EMA crossover gap is a percentage of yesterday's close: the points gap was dropped with its filter");
+            }
             List<String> unused = cpr ? List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")
                     : List.of("gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes");
             for (String k : unused)
