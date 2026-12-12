@@ -301,11 +301,13 @@ public class EmaCrossEngine {
             if (!stopMode.equals("SWING") && !stopMode.equals("SLOW_EMA"))
                 throw new IllegalArgumentException("stopMode must be SWING or SLOW_EMA: " + stopMode);
             int retestWindow = p.intOr("retestWindow", 12);
-            if (retestWindow < 1 || retestWindow > 60) throw new IllegalArgumentException("retestWindow must be 1-60: " + retestWindow);
+            if (retestWindow < 1 || retestWindow > 60) throw new IllegalArgumentException("The retest window must be 1 to 60 candles: " + retestWindow);
             double targetR = p.doubleOr("targetR", 0);
-            if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("targetR must be 0-10: " + targetR);
+            if (targetR < 0 || targetR > 10) throw new IllegalArgumentException("The target in R must be between 0 and 10: " + targetR);
             String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
             if (gapFilter.isEmpty()) gapFilter = "NONE";
+            if (simple && !gapFilter.equals("NONE"))
+                throw new IllegalArgumentException("The SMA crossover has no gap filter. Remove the gap filter, or use the EMA crossover.");
             if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP").contains(gapFilter))
                 throw new IllegalArgumentException("Gap filter '" + gapFilter + "' is not available for the EMA crossover. Choose "
                         + "gap-up, gap-down, gap either way, flat, not gap-down, or no gap filter.");
@@ -313,7 +315,7 @@ public class EmaCrossEngine {
                 throw new IllegalArgumentException("The EMA crossover gap is a percentage of yesterday's close. Remove the points gap.");
             // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
             double gapPct = p.doubleOr("gapPct", gapFilter.equals("NONE") ? 0 : 0.2);
-            if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("gapPct must be 0-5: " + gapPct);
+            if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
