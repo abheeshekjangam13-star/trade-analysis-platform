@@ -296,6 +296,8 @@ public class EmaCrossEngine {
             if (gapFilter.isEmpty()) gapFilter = "NONE";
             if (!Set.of("NONE", "GAP_UP", "GAP_DOWN", "NOT_GAP_DOWN", "FLAT").contains(gapFilter))
                 throw new IllegalArgumentException("gapFilter must be NONE, GAP_UP, GAP_DOWN, NOT_GAP_DOWN or FLAT: " + gapFilter);
+            if (!p.stringOr("gapPoints", "").trim().isEmpty() && p.doubleOr("gapPoints", 0) != 0)
+                throw new IllegalArgumentException("The EMA crossover gap filter takes a percentage (gapPct), not points (gapPoints)");
             double gapPct = p.doubleOr("gapPct", 0);
             if (gapPct < 0 || gapPct > 5) throw new IllegalArgumentException("gapPct must be 0-5: " + gapPct);
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");

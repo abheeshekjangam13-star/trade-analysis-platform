@@ -155,6 +155,12 @@ class EmaCrossEngineTest {
     }
 
     @Test
+    void gapFilterRejectsPointsForTheEmaCross() {
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "GAP_UP", "gapPoints", "20")))
+                .hasMessageContaining("takes a percentage");
+    }
+
+    @Test
     void gapFilterRejectsUnknownValues() {
         assertThatThrownBy(() -> EmaCrossEngine.validateParams(params("gapFilter", "SIDEWAYS")))
                 .hasMessageContaining("gapFilter must be");
