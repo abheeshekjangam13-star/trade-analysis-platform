@@ -57,6 +57,13 @@ class StrategyParamsValidationTest {
     }
 
     @Test
+    void anUnreadableGapSizeGetsThePlainMessageOnSave() {
+        var bad = new HashMap<>(EMA); bad.put("gapFilter", "GAP_UP"); bad.put("gapPct", "abc");
+        assertThatThrownBy(() -> StrategyService.cleanParams("NIFTY_OPENING_BREAKOUT", bad))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Gap must be a number");
+    }
+
+    @Test
     void aLeftoverRetiredGapSettingIsDroppedNotRefused() {
         var stored = new HashMap<>(EMA); stored.put("maxGapPct", "2");
         var edited = new HashMap<>(EMA); edited.put("maxGapPct", "2");   // the edit form sends what is stored

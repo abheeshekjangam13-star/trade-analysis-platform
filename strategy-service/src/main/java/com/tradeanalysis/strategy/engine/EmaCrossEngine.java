@@ -66,18 +66,17 @@ public class EmaCrossEngine {
 
     /**
      * The gap size the engine runs with: none without a filter; with one, the size given, or 0.2% (the form's default)
-     * when it is blank or unreadable. Saving refuses an unreadable size, so only an older stored row can be unreadable.
+     * when it is blank or not finite. A size that is not a number at all fails the run, as the live runner's check
+     * (NiftyOpeningBreakoutEngine.validateParams) fails it, so backtest and live agree. Saving refuses both.
      */
     static double gapPctOf(Params p, String gapFilter) {
         if (gapFilter.equals("NONE")) return 0;
         String raw = p.stringOr("gapPct", "").trim();
         if (raw.isEmpty()) return 0.2;
-        try {
-            double v = Double.parseDouble(raw);
-            return Double.isFinite(v) ? v : 0.2;
-        } catch (NumberFormatException e) {
-            return 0.2;
-        }
+        double v;
+        try { v = Double.parseDouble(raw); }
+        catch (NumberFormatException e) { throw new IllegalArgumentException("Gap must be a number, for example 0.2 (percent of yesterday's close)."); }
+        return Double.isFinite(v) ? v : 0.2;
     }
 
     /**
