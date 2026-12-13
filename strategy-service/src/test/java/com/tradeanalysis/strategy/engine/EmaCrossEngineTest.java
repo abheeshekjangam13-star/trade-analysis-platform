@@ -333,6 +333,18 @@ class EmaCrossEngineTest {
         assertThat(EmaCrossEngine.gapSettingOf(Map.of("referenceMode", "SMA_CROSS", "gapFilter", "GAP_UP"))).isNull();
         assertThat(EmaCrossEngine.gapSettingOf(Map.of("referenceMinutes", "15"))).isNull();   // opening range
         assertThat(EmaCrossEngine.gapSettingOf(null)).isNull();
+        // An unreadable stored size reads as the 0.2% default, the same size the run uses (and the edit form assumes).
+        ema.put("gapPct", "abc");
+        assertThat(EmaCrossEngine.gapSettingOf(ema)).isEqualTo(new EmaCrossEngine.GapSetting("GAP_UP", 0.2));
+        assertThat(EmaCrossEngine.gapPctOf(new Params(new java.util.HashMap<>(ema)), "GAP_UP")).isEqualTo(0.2);
+        ema.put("gapPct", "NaN");
+        assertThat(EmaCrossEngine.gapSettingOf(ema).pct()).isEqualTo(0.2);
+    }
+
+    @Test
+    void anUnreadableGapSizeIsRefusedOnSaveWithAPlainMessage() {
+        var p = new Params(new java.util.HashMap<>(Map.of("referenceMode", "EMA_CROSS", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", "abc")));
+        assertThatThrownBy(() -> EmaCrossEngine.checkGapSettingsForSave(p)).hasMessageContaining("Gap must be a number");
     }
 }
 

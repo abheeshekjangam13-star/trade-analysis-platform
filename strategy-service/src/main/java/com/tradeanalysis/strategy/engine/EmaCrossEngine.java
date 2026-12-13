@@ -53,10 +53,6 @@ public class EmaCrossEngine {
         return MODE.equalsIgnoreCase(m) || SMA_MODE.equalsIgnoreCase(m);
     }
 
-    /**
-     * Refuses the gap settings a strategy may not be saved with. Called when a strategy is saved, never when it runs: a
-     * stored strategy must keep running even if it carries a setting the engine has since retired.
-     */
     /** The gap filter and size a backtest of these settings runs with, or null when the strategy is not the EMA crossover. */
     public record GapSetting(String filter, double pct) {}
 
@@ -65,12 +61,29 @@ public class EmaCrossEngine {
         if (!handles(p) || simple(p)) return null;
         String f = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
         if (f.isEmpty()) f = "NONE";
-        String raw = p.stringOr("gapPct", "").trim();
-        // The size the engine reads: none for no filter, 0.2% when a filter has no size (see Settings.from).
-        double pct = f.equals("NONE") ? 0 : raw.isEmpty() ? 0.2 : p.doubleOr("gapPct", 0.2);
-        return new GapSetting(f, pct);
+        return new GapSetting(f, gapPctOf(p, f));
     }
 
+    /**
+     * The gap size the engine runs with: none without a filter; with one, the size given, or 0.2% (the form's default)
+     * when it is blank or unreadable. Saving refuses an unreadable size, so only an older stored row can be unreadable.
+     */
+    static double gapPctOf(Params p, String gapFilter) {
+        if (gapFilter.equals("NONE")) return 0;
+        String raw = p.stringOr("gapPct", "").trim();
+        if (raw.isEmpty()) return 0.2;
+        try {
+            double v = Double.parseDouble(raw);
+            return Double.isFinite(v) ? v : 0.2;
+        } catch (NumberFormatException e) {
+            return 0.2;
+        }
+    }
+
+    /**
+     * Refuses the gap settings a strategy may not be saved with. Called when a strategy is saved, never when it runs: a
+     * stored strategy must keep running even if it carries a setting the engine has since retired.
+     */
     public static void checkGapSettingsForSave(Params p) {
         if (!handles(p)) return;   // only the EMA and SMA crossovers have these settings; the opening-range gaps use them legitimately
         boolean sma = simple(p);
@@ -95,7 +108,9 @@ public class EmaCrossEngine {
         if (sma && !pctRaw.isEmpty())
             throw new IllegalArgumentException("The SMA crossover has no gap filter. Remove the gap settings, or use the EMA crossover.");
         if (!pctRaw.isEmpty()) {
-            double pct = p.doubleOr("gapPct", 0);
+            double pct;
+            try { pct = Double.parseDouble(pctRaw); }
+            catch (NumberFormatException e) { throw new IllegalArgumentException("Gap must be a number, for example 0.2 (percent of yesterday's close)."); }
             if (!(pct >= 0 && pct <= 5)) throw new IllegalArgumentException("Gap must be between 0% and 5% of yesterday's close.");   // also refuses NaN
             // A filter at 0% passes every gap-up (or every open), which is not what the filter promises.
             if (pct == 0 && !gapFilter.equals("NONE"))
@@ -369,9 +384,8 @@ public class EmaCrossEngine {
             // strategy never stops; they are refused when the strategy is saved (checkGapSettingsForSave).
             String gapFilter = p.stringOr("gapFilter", "NONE").trim().toUpperCase(Locale.ROOT);
             if (gapFilter.isEmpty() || simple) gapFilter = "NONE";
-            // No size given: 0.2%, the default the form shows, so a gap filter never runs at 0%.
-            String gapPctRaw = p.stringOr("gapPct", "").trim();
-            double gapPct = gapPctRaw.isEmpty() ? (gapFilter.equals("NONE") ? 0 : 0.2) : p.doubleOr("gapPct", 0);
+            // No size given (or an unreadable one): 0.2%, the default the form shows, so a gap filter never runs at 0%.
+            double gapPct = gapPctOf(p, gapFilter);
             Basics b = Basics.from(p, simple ? "SMA crossover" : "EMA crossover");
             LocalTime from = time(p, "entryFrom", DEFAULT_ENTRY_FROM);
             if (!from.isBefore(b.entryUntil())) throw new IllegalArgumentException("entryFrom must be before entryUntil: " + from);
