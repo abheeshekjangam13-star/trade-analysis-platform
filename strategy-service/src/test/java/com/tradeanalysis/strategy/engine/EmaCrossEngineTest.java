@@ -342,8 +342,16 @@ class EmaCrossEngineTest {
     void aStoredSizeThatIsNotANumberFailsTheBacktestAsItFailsLive() {
         var p = new Params(new java.util.HashMap<>(Map.of("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21",
                 "gapFilter", "GAP_UP", "gapPct", "abc")));
-        assertThatThrownBy(() -> EmaCrossEngine.gapPctOf(p, "GAP_UP")).isInstanceOf(IllegalArgumentException.class);   // backtest
+        assertThatThrownBy(() -> EmaCrossEngine.validateParams(p)).isInstanceOf(IllegalArgumentException.class);   // backtest
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(p)).isInstanceOf(IllegalArgumentException.class);   // live runner's check
+        // Without a filter, and on the SMA crossover, the live check still fails it, so the backtest does too.
+        for (var extra : List.of(Map.of("referenceMode", "EMA_CROSS", "gapFilter", "NONE"), Map.of("referenceMode", "SMA_CROSS", "fastSma", "9", "slowSma", "21"))) {
+            var m = new java.util.HashMap<String, Object>(Map.of("directions", "CE", "fastEma", "9", "slowEma", "21", "gapPct", "abc"));
+            m.putAll(extra);
+            var q = new Params(m);
+            assertThatThrownBy(() -> EmaCrossEngine.validateParams(q)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(q)).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test
