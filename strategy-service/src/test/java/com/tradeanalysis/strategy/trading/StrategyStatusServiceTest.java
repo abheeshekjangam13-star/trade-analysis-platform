@@ -356,7 +356,7 @@ class StrategyStatusServiceTest {
         LivePosition atCost = position();
         atCost.closed(null, 25254.6, "SL_HIT", 0.3, null);
         assertThat(StrategyStatusService.readable(atCost)).isEqualTo("Stopped at cost");
-        assertThat(StrategyStatusService.readable("FAILED_BREAKOUT")).isEqualTo("Breakout failed");   // no "Closed:" prefix
+        assertThat(StrategyStatusService.readable("FAILED_BREAKOUT")).isEqualTo("Failed breakout");   // no "Closed:" prefix
         LivePosition stopped = position();
         stopped.closed(null, 25200.0, "SL_HIT", -1500.0, null);
         assertThat(StrategyStatusService.readable(stopped)).isEqualTo("Stop hit");

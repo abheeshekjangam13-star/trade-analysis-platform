@@ -136,7 +136,7 @@ public class NiftyOpeningBreakoutEngine {
         if ((params.doubleOr("earlyExitPoints", 0) > 0 || !params.stringOr("earlyExitCandles", "").isBlank())
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params) || CprEngine.handles(params)
                 || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
-            throw new IllegalArgumentException("Early exit (earlyExitPoints) and its window (earlyExitCandles) work with the opening-range breakout only: clear them");
+            throw new IllegalArgumentException(EARLY_EXIT_ONLY);
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
@@ -193,6 +193,10 @@ public class NiftyOpeningBreakoutEngine {
         return close + (call ? " is not above" : " is not below") + " the " + days + "-day average close " + DaySides.pts(avg)
                 + (call ? " (CE needs it above)" : " (PE needs it below)");
     }
+
+    /** Refusal for an early exit on any mode but the opening-range breakout (same words wherever it is checked). */
+    public static final String EARLY_EXIT_ONLY =
+            "Early exit (earlyExitPoints) and its window (earlyExitCandles) work with the opening-range breakout only: clear them";
 
     /** The underlying a strategy trades, from its parameters (NIFTY unless set to BANKNIFTY). */
     public static com.tradeanalysis.common.market.Underlying underlyingOf(Params params) {

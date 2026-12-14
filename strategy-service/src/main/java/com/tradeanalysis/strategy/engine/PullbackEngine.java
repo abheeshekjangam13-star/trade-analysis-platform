@@ -209,7 +209,7 @@ public class PullbackEngine {
     /** Opening-range settings this engine doesn't read, with their names in the strategy form. */
     private static final Map<String, String> UNUSED = new LinkedHashMap<>(Map.of(
             "referenceTime", "Reference candle", "trendSma", "Trend filter", "failedBreakoutPoints", "Failed-breakout exit",
-            "narrowRangeDays", "Only after a quiet day", "earlyExitCandles", "Early exit window"));
+            "narrowRangeDays", "Only after a quiet day"));
 
     private static String trim(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
@@ -239,6 +239,8 @@ public class PullbackEngine {
             if ((r > 0 || b.targetPoints() > 0) && !p.stringOr("pullbackTarget", "").isBlank())
                 throw new IllegalArgumentException("Pullback target is used only without a Target: clear one of them");
             // Opening-range settings this engine doesn't use: refused rather than silently ignored.
+            if (p.doubleOr("earlyExitPoints", 0) > 0 || !p.stringOr("earlyExitCandles", "").isBlank())
+                throw new IllegalArgumentException(NiftyOpeningBreakoutEngine.EARLY_EXIT_ONLY);
             for (Map.Entry<String, String> k : UNUSED.entrySet())
                 if (!p.stringOr(k.getKey(), "").isBlank())
                     throw new IllegalArgumentException(k.getValue() + " (" + k.getKey() + ") isn't used by the pullback strategy: clear it");

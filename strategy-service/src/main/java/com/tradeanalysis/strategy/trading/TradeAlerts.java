@@ -73,12 +73,12 @@ public class TradeAlerts {
             String reason = p.getExitReason();
             String title = switch (reason == null ? "" : reason) {
                 case "TARGET_HIT" -> "🎯 Target hit";
-                case "SL_HIT" -> "Stop loss hit";
+                case "SL_HIT" -> StrategyStatusService.readable(p);   // "Stop hit", "Stop hit in profit" or "Stopped at cost", as on the card
                 case "MAX_DAY_LOSS" -> "Day loss limit reached: position closed";
                 case "PAIR_STOP" -> "Pair stop: position closed";
                 case "KILL_SWITCH" -> "Kill switch: position closed";
                 case "ENTRY_NOT_FILLED" -> "Entry not filled: cancelled";
-                default -> "Position closed: " + StrategyStatusService.readable(reason);
+                default -> "Position closed · " + StrategyStatusService.readable(reason);
             };
             StringBuilder body = new StringBuilder(strategyName(p.getStrategyId()));
             if (!"ENTRY_NOT_FILLED".equals(reason)) body.append(" · SELL ").append(p.getQuantity()).append(" × ").append(p.getTradingsymbol());

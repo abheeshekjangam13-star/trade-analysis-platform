@@ -34,7 +34,7 @@ public class StrategyStatusService {
      * engine's: the range still forming, no break yet, no pullback turned back yet. A cancelled pullback is final.
      */
     static final Pattern NOT_YET = Pattern.compile("(?i)no (fresh )?breakout|no close beyond|no ema|before the entry cutoff|in the entry window"
-            + "|waiting for the opening range|didn't break before|turned back before|rolled over before");
+            + "|waiting for the opening range|didn't break before|turned back before");
 
     public enum State { IN_TRADE, DONE, WAITING, NO_TRADE_TODAY, PROBLEM }
     /**
@@ -319,6 +319,7 @@ public class StrategyStatusService {
                 ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? ("RETEST_BREAKOUT".equalsIgnoreCase(p.stringOr("entryMode", "")) ? "Waiting for a retest and breakout from " + from : "Waiting for an EMA cross from " + from)
                    : "SMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an SMA cross from " + from
                    : "CUP_HANDLE".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for a cup and handle"
+                   : "PULLBACK".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for the first move out of the opening range, then a pullback"
                    : e.dayStatus() == null ? "Waiting for the opening candles" : "Waiting for a signal")
                 : "Waiting for a signal";
         return new Status(s.getId(), s.getName(), mode, u, State.WAITING, note, e.spot(), e.triggers(), null, null, from, until)
@@ -347,7 +348,9 @@ public class StrategyStatusService {
                 .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
         // The 09:15 open sets the gap's direction: from the 5-minute candles, else the first 1-minute one. A fill counts
         // when either feed shows it (the 1-minute one is quicker; the 5-minute one covers a lagging minute feed).
-        if (fives.isEmpty() && ones.isEmpty()) return sides;
+        // Without the day's first candle (5-minute, or the 09:15 one-minute one) the gap's direction isn't known yet.
+        if (fives.isEmpty() && (ones.isEmpty() || !ones.get(0).timestamp().atZone(IST).toLocalTime().equals(java.time.LocalTime.of(9, 15))))
+            return sides;
         double open = (fives.isEmpty() ? ones : fives).get(0).open().doubleValue();
         java.util.function.Function<Boolean, String> gone = call -> {
             String w = guard.gapFilledOff(fives, call, prevClose, open);
@@ -599,7 +602,7 @@ public class StrategyStatusService {
      * Why a closed position sold, in words. A stop's P&L (option price, after costs) says how it ended: "Stopped at cost"
      * at ₹0, "Stop hit in profit" above (usually a trailed stop, but premium can also move a stop that never did).
      */
-    static String readable(LivePosition p) {
+    public static String readable(LivePosition p) {
         if ("SL_HIT".equals(p.getExitReason()) && p.getPnl() != null) {
             long r = Math.round(p.getPnl());
             if (r == 0) return "Stopped at cost";
@@ -618,7 +621,7 @@ public class StrategyStatusService {
             case "KILL_SWITCH" -> "Closed by the kill switch";
             case "STOPPED_BY_USER" -> "Closed by you";
             case "NO_FOLLOW_THROUGH" -> "No follow-through in time";
-            case "FAILED_BREAKOUT" -> "Breakout failed";
+            case "FAILED_BREAKOUT" -> "Failed breakout";
             case "EARLY_EXIT" -> "Early exit: went against the entry";
             case "PAIR_STOP" -> "Another strategy on the same option was stopped out";
             default -> exitReason.replace('_', ' ').toLowerCase(Locale.ROOT);
