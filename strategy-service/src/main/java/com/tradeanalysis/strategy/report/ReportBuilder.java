@@ -51,7 +51,7 @@ public final class ReportBuilder {
                 switch (String.valueOf(t.getExitReason())) {
                     case "TARGET_HIT"      -> target++;
                     case "SL_HIT"          -> stop++;
-                    case "FAILED_BREAKOUT" -> failed++;
+                    case "FAILED_BREAKOUT", "EARLY_EXIT" -> failed++;   // both cut a trade early when it goes against the entry
                     case "EOD_SQUAREOFF"   -> eod++;
                     default -> { }
                 }

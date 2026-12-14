@@ -182,11 +182,14 @@ public class PullbackEngine {
             double leg = Math.abs(start - end);
             // 1. Roll-over: a close beyond the pullback candle's far side, with the leg and the retracement in bounds.
             if (pbIdx >= 0 && i > pbIdx) {
-                double retrace = leg == 0 ? 0 : Math.abs(pb - end) / leg;
+                // The rolling candle's own extreme counts too: one that first pushed the pullback past the zone (or the
+                // cancel level) and then closed back is not an entry.
+                double pbNow = call ? Math.min(pb, lo) : Math.max(pb, hi);
+                double retrace = leg == 0 ? 0 : Math.abs(pbNow - end) / leg;
                 Candle pc = day.get(pbIdx);
                 boolean rolled = call ? close > pc.high().doubleValue() : close < pc.low().doubleValue();
                 if (rolled && leg >= cfg.legMinPoints() && retrace >= cfg.pullbackMin() && retrace <= cfg.pullbackMax())
-                    return new Setup(i, call, start, end, pb, retrace, null);
+                    return new Setup(i, call, start, end, pbNow, retrace, null);
             }
             // 2. Otherwise the candle extends the leg (restarting the pullback) or deepens the pullback.
             if (call ? hi > end : lo < end) { end = call ? hi : lo; pb = Double.NaN; pbIdx = -1; continue; }
@@ -224,6 +227,14 @@ public class PullbackEngine {
             double r = p.doubleOr("targetR", 0);
             if (r < 0 || r > 20) throw new IllegalArgumentException("targetR must be 0 (off) to 20: " + r);
             if (r > 0 && b.targetPoints() > 0) throw new IllegalArgumentException("Set targetPoints or targetR, not both");
+            if ((r > 0 || b.targetPoints() > 0) && !p.stringOr("pullbackTarget", "").isBlank())
+                throw new IllegalArgumentException("pullbackTarget applies only without targetPoints or targetR: remove one");
+            // Opening-range settings this engine doesn't use: refused rather than silently ignored.
+            for (String k : List.of("referenceTime", "trendSma", "failedBreakoutPoints", "narrowRangeDays", "earlyExitCandles"))
+                if (!p.stringOr(k, "").isBlank())
+                    throw new IllegalArgumentException(k + " works with the opening-range breakout only: remove it from the pullback strategy");
+            if (Boolean.parseBoolean(p.stringOr("prevCandleConfirms", "false").trim()))
+                throw new IllegalArgumentException("prevCandleConfirms works with the opening-range and previous-day modes only");
             if (!p.stringOr("entryFrom", "").isBlank())
                 throw new IllegalArgumentException("The pullback strategy looks for entries from the end of the opening range: remove entryFrom");
             return new Settings(b, ref, leg, min, max, cancel, buffer, tgt.equals("EXTENSION"), r);

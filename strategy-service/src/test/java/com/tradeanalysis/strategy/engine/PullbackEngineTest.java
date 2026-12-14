@@ -121,8 +121,80 @@ class PullbackEngineTest {
         assertThat(r.openTrades()).hasSize(1);
     }
 
+    /** The day mirrored around 100 (price p → 200 − p): an up day with the same leg and pullback, for CE. */
+    static List<Candle> mirror(List<Candle> day) {
+        return day.stream().map(k -> new Candle(k.timestamp(), BigDecimal.valueOf(200 - k.open().doubleValue()),
+                BigDecimal.valueOf(200 - k.low().doubleValue()), BigDecimal.valueOf(200 - k.high().doubleValue()),
+                BigDecimal.valueOf(200 - k.close().doubleValue()), 0)).toList();
+    }
+
+    @Test
+    void higherLowInTheZoneRollingOverBuysCe() {
+        // Mirror of the PE case: entry 113, stop 200 − 94 = 106, target the leg's high 117.
+        var r = run(mirror(downDay(93)), mirror(List.of(c(DAY, 10, 0, 87, 87.5, 82.5, 83))), params());
+        NiftyTradeLog t = r.tradeLogs().get(0);
+        assertThat(t.getOptionType()).isEqualTo("CE");
+        assertThat(t.getEntrySpotPrice()).isEqualTo(113.0);
+        assertThat(t.getInitialStopLoss()).isEqualTo(106.0);
+        assertThat(t.getExitReason()).isEqualTo("TARGET_HIT");
+        assertThat(t.getExitSpotPrice()).isEqualTo(117.0);
+    }
+
+    @Test
+    void aTradeStillOpenAt1520IsSquaredOff() {
+        var r = run(downDay(93), List.of(c(DAY, 10, 0, 87, 88, 85, 86), c(DAY, 15, 20, 86, 86, 86, 86)), params());
+        assertThat(r.tradeLogs().get(0).getExitReason()).isEqualTo("EOD_SQUAREOFF");
+    }
+
+    @Test
+    void noEntryAtOrAfterEntryUntil() {
+        var r = run(downDay(93), List.of(), params("entryUntil", "09:55"));   // the 09:55 roll-over is too late
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("rolled over before 09:55");
+    }
+
+    @Test
+    void noTradeWhenTheEntryIsAlreadyPastTheTarget() {
+        List<Candle> day = new ArrayList<>(downDay(93));
+        day.set(day.size() - 1, c(DAY, 9, 55, 92, 92, 81, 82));   // rolls over with a close of 82, past the leg low 83
+        var r = run(day, List.of(), params());
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).isEqualTo("Entry already past the target");
+    }
+
+    @Test
+    void liveNeverEntersOnACandleStillForming() {
+        Instant now = LocalDateTime.of(DAY, LocalTime.of(9, 57)).atZone(IST).toInstant();   // the 09:55 candle closes at 10:00
+        var r = new PullbackEngine().runLive(new PriceSeries("NIFTY 50", Interval.MINUTE_5, downDay(93)),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of()), params(), 7L, now, DAY);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.openTrades()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("No pullback");
+    }
+
+    @Test
+    void aRollOverCandleThatFirstPushedPastTheCancelLevelIsNotAnEntry() {
+        List<Candle> day = new ArrayList<>(downDay(93));
+        day.set(day.size() - 1, c(DAY, 9, 55, 92, 100, 86, 87));   // high 100 = 85% of the leg, then closes below 88
+        var r = run(day, List.of(), params());
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("setup cancelled");
+    }
+
     @Test
     void validation() {
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("pullbackCancel", "1.1"))).hasMessageContaining("at most 1");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("stopBufferPoints", "-1"))).hasMessageContaining("stopBufferPoints");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("legMinPoints", "0"))).hasMessageContaining("legMinPoints");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("entryFrom", "10:00"))).hasMessageContaining("entryFrom");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("targetR", "2", "pullbackTarget", "EXTENSION"))).hasMessageContaining("pullbackTarget");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("trendSma", "20"))).hasMessageContaining("trendSma");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("prevCandleConfirms", "true"))).hasMessageContaining("prevCandleConfirms");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("earlyExitPoints", "30"))).hasMessageContaining("earlyExitPoints");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "PREVIOUS_DAY", "earlyExitPoints", "30"))))
+                .hasMessageContaining("opening-range breakout only");
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "CPR", "earlyExitCandles", "4"))))
+                .hasMessageContaining("opening-range breakout only");   // the window alone is refused too
         assertThat(PullbackEngine.handles(params())).isTrue();
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("pullbackMin", "0.7"))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("pullbackMax", "0.8"))).isInstanceOf(IllegalArgumentException.class);

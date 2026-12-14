@@ -47,6 +47,9 @@ public class ReportBuilderTest {
         assertThat(List.of(sep.getTargetHits(), sep.getStopExits(), sep.getFailedBreakoutExits(), sep.getEodExits()))
                 .containsExactly(1, 1, 1, 0);
         assertThat(m.get(2).getEodExits()).isEqualTo(1);
+        // An early exit counts with the failed breakouts.
+        var early = ReportBuilder.monthly(5L, List.of(), List.of(trade(d1, 0, -15, "EARLY_EXIT")));
+        assertThat(early.get(0).getFailedBreakoutExits()).isEqualTo(1);
         assertThat(m.get(2).getCumulativePnl()).isEqualTo(5115 - 2685 - 1385 + 565);
     }
 
