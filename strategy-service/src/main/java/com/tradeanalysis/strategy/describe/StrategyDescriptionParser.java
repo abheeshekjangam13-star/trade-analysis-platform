@@ -148,6 +148,16 @@ public class StrategyDescriptionParser {
                 m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
         s.match("\\b(?:opening\\s+)?range\\s+(?:of\\s+)?(?:at\\s+most|up\\s+to|no\\s+more\\s+than|<=|≤)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
                 m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
+        // Narrowest range to trade on (minRangePoints): "Skip ranges under 60 points", "opening range at least 60 points".
+        s.match("\\b(?:skip|avoid)\\s+(?:the\\s+)?(?:days?\\s+(?:when|with)\\s+(?:the\\s+|an?\\s+)?)?(?:opening\\s+|reference\\s+)?ranges?\\s+(?:is\\s+)?"
+                        + "(?:under|below|narrower\\s+than|less\\s+than|smaller\\s+than|<)\\s*" + NUM + "\\s*(?:points?|pts?)\\b"
+                        + "|\\b(?:opening\\s+|reference\\s+)?range\\s+(?:of\\s+)?at\\s+least\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("minRangePoints", m.group(1) != null ? m.group(1) : m.group(2), 1, 2000, m));
+        // Widest previous session to trade after (prevRangeMaxPoints): "Skip the day after a session wider than 350 points",
+        // "skip if yesterday's range is over 350 points".
+        s.match("\\bskip\\s+the\\s+day\\s+after\\s+an?\\s+(?:session|day)\\s+(?:wider|bigger|larger)\\s+than\\s*" + NUM + "\\s*(?:points?|pts?)\\b"
+                        + "|\\bskip\\s+(?:the\\s+day\\s+)?(?:if|when)\\s+yesterday['’]?s\\s+range\\s+(?:is\\s+|was\\s+)?(?:over|above|wider\\s+than|more\\s+than)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("prevRangeMaxPoints", m.group(1) != null ? m.group(1) : m.group(2), 1, 3000, m));
 
         // Entry guards (skipIfGapFilled, maxSwingPoints / swingMinutes; see EntryGuard), read before the reference modes:
         // "the gap has filled" is not the gap-fill strategy, and the swing's points and minutes aren't a target or trail.

@@ -429,6 +429,18 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void rangeFiltersFromEverydayWording() {
+        var r = parse("Nifty opening range breakout at 12:00, 45 minutes, both sides. Skip ranges under 60 points. "
+                + "Skip if yesterday's range was over 350 points. Target 2R.");
+        assertThat(r.parameters()).containsEntry("minRangePoints", "60").containsEntry("prevRangeMaxPoints", "350")
+                .containsEntry("targetR", "2").doesNotContainKey("maxRangePoints").doesNotContainKey("targetPoints");
+        assertThat(parse("Nifty 15-min opening range breakdown, PE only, opening range at least 50 points.").parameters())
+                .containsEntry("minRangePoints", "50").doesNotContainKey("maxRangePoints");
+        assertThat(parse("Nifty 15-min opening range breakdown, PE only. Skip the day after a day wider than 5000 points.").warnings())
+                .anySatisfy(w -> assertThat(w).contains("prevRangeMaxPoints 5000 is outside"));
+    }
+
+    @Test
     void entryGuardsFromEverydayWording() {
         for (String d : List.of(
                 "Nifty opening range breakout, CE only on gap-up days above 0.1%. Skip the breakout once the gap has filled. Target 100 points.",

@@ -68,6 +68,21 @@ class StrategyDescriberTest {
     static final String B = "NIFTY_OPENING_BREAKOUT";
 
     @Test
+    void rangeFiltersAreDescribedAndReadBack() {
+        // #592's settings: a 12:00 reference range of 45 minutes, at least 60 points wide, after a session of at most 350.
+        Map<String, String> p = m("referenceTime", "12:00", "referenceMinutes", "45", "directions", "BOTH", "initialStop", "MIDPOINT",
+                "minRangePoints", "60", "prevRangeMaxPoints", "350", "failedBreakoutPoints", "20", "maxStopPoints", "60", "lots", "2");
+        String d = StrategyDescriber.describe(B, p);
+        assertThat(d).contains("Reference range 45 minutes.").contains("Skip ranges under 60 points.")
+                .contains("Skip the day after a session wider than 350 points.");
+        roundTrip(B, p);
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "15", "maxRangePoints", "120", "minRangePoints", "40", "targetR", "2"));
+        // 0 switches them off and isn't written.
+        assertThat(StrategyDescriber.describe(B, m("directions", "CE", "minRangePoints", "0", "prevRangeMaxPoints", "0")))
+                .doesNotContain("Skip ranges under").doesNotContain("Skip the day after");
+    }
+
+    @Test
     void entryGuards() {
         roundTrip(B, m("directions", "CE", "gapFilter", "GAP_UP", "gapPct", "0.1", "skipIfGapFilled", "true", "maxSwingPoints", "150",
                 "targetPoints", "100", "lots", "2"));

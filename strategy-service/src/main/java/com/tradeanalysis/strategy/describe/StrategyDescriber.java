@@ -182,6 +182,8 @@ public final class StrategyDescriber {
                 if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
                 if (p.containsKey("breakoutStrength")) out.add("Breakout strength " + p.get("breakoutStrength") + ".");
                 if (p.containsKey("maxRangePoints")) out.add("Skip ranges over " + p.get("maxRangePoints") + " points.");
+                if (positive(p.get("minRangePoints"))) out.add("Skip ranges under " + p.get("minRangePoints") + " points.");
+                if (positive(p.get("prevRangeMaxPoints"))) out.add("Skip the day after a session wider than " + p.get("prevRangeMaxPoints") + " points.");
                 if (p.containsKey("failedBreakoutPoints")) out.add("Failed breakout exit " + p.get("failedBreakoutPoints") + " points.");
                 if (p.containsKey("onlyOn")) out.add("Only on " + p.get("onlyOn") + ".");
             }
@@ -282,5 +284,10 @@ public final class StrategyDescriber {
     private static String num(double v) {
         String s = String.valueOf(Math.round(v * 100) / 100.0);
         return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
+    }
+
+    /** A number above 0 ("0" or blank switch a filter off). */
+    private static boolean positive(String v) {
+        try { return v != null && Double.parseDouble(v.trim()) > 0; } catch (NumberFormatException e) { return false; }
     }
 }
