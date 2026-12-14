@@ -201,12 +201,12 @@ public class StrategyStatusService {
 
     /**
      * Today's official close of {@code index} once the market has closed (Kite's last price then), or null: before
-     * 15:30, while a special session (e.g. Muhurat trading in the evening) is still on, or within a minute of a miss.
+     * 15:30, while a special session's cash market (e.g. Muhurat trading) is still open, or within a minute of a miss.
      */
     Double officialClose(String index, Instant now) {
         if (quotes == null || now.atZone(IST).toLocalTime().isBefore(MARKET_CLOSE)) return null;
         var special = com.tradeanalysis.common.market.SpecialSessions.on(now.atZone(IST).toLocalDate());
-        if (special.isPresent() && now.atZone(IST).toLocalTime().isBefore(special.get().close())) return null;
+        if (special.isPresent() && now.atZone(IST).toLocalTime().isBefore(special.get().tradingTo())) return null;   // its cash close, as 15:30 on other days
         Instant missed = closeMissedAt.get(index);
         if (missed != null && Duration.between(missed, now).compareTo(Duration.ofMinutes(1)) < 0) return null;
         String symbol = "NSE:" + index;

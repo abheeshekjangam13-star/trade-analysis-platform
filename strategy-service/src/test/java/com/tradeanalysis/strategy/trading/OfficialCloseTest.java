@@ -29,14 +29,14 @@ class OfficialCloseTest {
     }
     static Instant at(LocalDate d, int h, int m) { return d.atTime(h, m).atZone(IST).toInstant(); }
 
-    static QuoteCache lastQuotes;
+    QuoteCache lastQuotes;   // this test's Kite prices (a new one per test)
 
-    static StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily) {
+    StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily) {
         return service(time, kiteClose, daily, true, false, true);
     }
 
     /** {@code todayBars}: today was a session; {@code dailyFails}: the daily-candle call throws; {@code withQuotes}: Kite is there. */
-    static StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily, boolean todayBars, boolean dailyFails, boolean withQuotes) {
+    StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily, boolean todayBars, boolean dailyFails, boolean withQuotes) {
         MarketDataClient md = mock(MarketDataClient.class);
         List<Candle> five = new java.util.ArrayList<>(List.of(c(at(PREV, 15, 25), 25930, 25945, 25925, 25941.95)));   // yesterday's last trade
         if (todayBars) five.addAll(List.of(c(at(TODAY, 9, 15), 25987.1, 26046.4, 25918.9, 25927.15),
@@ -117,8 +117,20 @@ class OfficialCloseTest {
     void notCalledTheCloseWhileASpecialSessionIsStillOn() {
         var svc = service(LocalTime.of(17, 0), 25931.5, true);
         LocalDate muhurat = LocalDate.of(2026, 11, 8);   // Muhurat trading 14:20–15:30, F&O until 15:40
-        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 35).atZone(IST).toInstant())).isNull();
+        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 29).atZone(IST).toInstant())).isNull();
         verify(lastQuotes, never()).get(any());
-        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 45).atZone(IST).toInstant())).isEqualTo(25931.5);
+        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 30).atZone(IST).toInstant())).isEqualTo(25931.5);   // its cash close
+    }
+
+    @Test
+    void aKiteErrorFallsBackAndWaitsAMinuteBeforeAskingAgain() {
+        var svc = service(LocalTime.of(17, 0), 25931.5, true);
+        when(lastQuotes.get(any())).thenThrow(new RuntimeException("Kite not connected"));
+        Instant now = svc.clockNow();
+        var chart = svc.chart("NIFTY 50", now);
+        assertThat(chart.spot()).isEqualTo(25885.85);
+        assertThat(chart.closeOfficial()).isFalse();
+        assertThat(svc.officialClose("NIFTY 50", now.plusSeconds(30))).isNull();
+        verify(lastQuotes, times(1)).get(any());
     }
 }
