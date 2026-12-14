@@ -313,7 +313,7 @@ public class StrategyStatusService {
             return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY,
                     !windowOpen && notYet ? "Entry window closed at " + until : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
         if (e.noSideLeft() && !e.sidesOff().isEmpty())   // e.g. a gap that filled took the only side the filters had left
-            return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY, "No trade today: " + String.join("; ", e.sidesOff()),
+            return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY, noSideNote(e.sidesOff()),
                     e.spot(), List.of(), null, null, from, until);
         String note = e.triggers().isEmpty()
                 ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? ("RETEST_BREAKOUT".equalsIgnoreCase(p.stringOr("entryMode", "")) ? "Waiting for a retest and breakout from " + from : "Waiting for an EMA cross from " + from)
@@ -439,6 +439,20 @@ public class StrategyStatusService {
     }
 
     /** "PE off today: yesterday didn't close red (PE needs a red day)", one per side the engine's filters ruled out. */
+    /**
+     * The card when no side is left: "No trade today. CE: <why>. PE: <why>." — the side notes without their
+     * "CE off today:" lead-in or the gap fill's "so no CE for the rest of the day" tail, which the opening already says.
+     */
+    static String noSideNote(List<String> sidesOff) {
+        StringBuilder out = new StringBuilder("No trade today.");
+        for (String line : sidesOff) {
+            String side = line.startsWith("CE") ? "CE" : "PE";
+            String why = line.replaceFirst("^(CE|PE) off today: ", "").replaceFirst(", so no (CE|PE) for the rest of the day$", "");
+            out.append(' ').append(side).append(": ").append(why).append(why.endsWith(".") ? "" : ".");
+        }
+        return out.toString();
+    }
+
     static List<String> sidesOff(NiftyOpeningBreakoutEngine.DaySides sides) {
         if (sides == null) return List.of();
         List<String> out = new ArrayList<>();

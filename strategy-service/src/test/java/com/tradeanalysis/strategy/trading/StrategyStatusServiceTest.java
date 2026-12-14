@@ -222,7 +222,8 @@ class StrategyStatusServiceTest {
         svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off, true));
         var st = svc.status(s, TradingMode.PAPER, List.of(), now, null);
         assertThat(st.state()).isEqualTo(StrategyStatusService.State.NO_TRADE_TODAY);
-        assertThat(st.note()).startsWith("No trade today: CE off today: the gap up filled");
+        assertThat(st.note()).isEqualTo("No trade today. CE: the gap up filled back to yesterday's close 25,900. "
+                + "PE: yesterday didn't close red (PE needs a red day).");
         // With a side still open it keeps waiting.
         svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off.subList(1, 2), false));
         assertThat(svc.status(s, TradingMode.PAPER, List.of(), now, null).state()).isEqualTo(StrategyStatusService.State.WAITING);
