@@ -136,12 +136,12 @@ public final class VixFilter {
                 String why = refusal(params, vix.get(t.getTradeDate()));
                 if (why != null) skip.put(t.getTradeDate(), why);
             }
-        if (skip.isEmpty()) return new NiftyOpeningBreakoutEngine.BreakoutResult(r.signals(), r.tradeLogs(), days, r.openTrades());
+        if (skip.isEmpty()) return new NiftyOpeningBreakoutEngine.BreakoutResult(r.signals(), r.tradeLogs(), days, r.openTrades(), r.sides());
         List<NiftyTradeLog> trades = r.tradeLogs().stream().filter(t -> !skip.containsKey(t.getTradeDate())).toList();
         List<NiftyTradeLog> open = r.openTrades().stream().filter(t -> !skip.containsKey(t.getTradeDate())).toList();
         List<Signal> signals = r.signals().stream()
                 .filter(s -> s.timestamp() == null || !skip.containsKey(s.timestamp().atZone(IST).toLocalDate())).toList();
-        return new NiftyOpeningBreakoutEngine.BreakoutResult(signals, trades, days, open);
+        return new NiftyOpeningBreakoutEngine.BreakoutResult(signals, trades, days, open, r.sides());
     }
 
     static String trim(double v) {

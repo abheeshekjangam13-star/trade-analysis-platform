@@ -2,6 +2,7 @@ package com.tradeanalysis.strategy.trading;
 
 import com.tradeanalysis.common.dto.Candle;
 import com.tradeanalysis.common.indicator.Params;
+import com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -157,6 +158,111 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void triggersLeaveOutTheSideTheEnginesFiltersRuleOut() {
+        // #697 on 14 Dec: yesterday green, prevCandleConfirms → the engine allows CE only; no PE line.
+        var ceOnly = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
+        assertThat(StrategyStatusService.triggers(p(), bars, TODAY, 25950.0, ceOnly))
+                .extracting(StrategyStatusService.Trigger::side).containsExactly("CE");
+        var peOnly = new NiftyOpeningBreakoutEngine.DaySides(TODAY, false, true, "yesterday didn't close green (CE needs a green day)", null);
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY"), bars, TODAY, 25950.0, peOnly))
+                .extracting(StrategyStatusService.Trigger::side).containsExactly("PE");
+        // No side filter ruled anything out: both lines.
+        assertThat(StrategyStatusService.triggers(p(), bars, TODAY, 25950.0, null)).hasSize(2);
+    }
+
+    @Test
+    void sidesOffSayWhichSideIsOffAndWhy() {
+        var ceOnly = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
+        assertThat(StrategyStatusService.sidesOff(ceOnly)).containsExactly("PE off today: yesterday didn't close red (PE needs a red day)");
+        assertThat(StrategyStatusService.sidesOff(null)).isEmpty();
+        // A side never allowed by directions (no reason) isn't reported as off.
+        assertThat(StrategyStatusService.sidesOff(new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, null))).isEmpty();
+    }
+
+    @Test
+    void closedTradesAreTodaysClosedPositionsOldestFirst() {
+        LivePosition open = position();
+        LivePosition later = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "CE", "NIFTY26N1725250CE", 130,
+                TODAY.atTime(11, 0).atZone(IST).toInstant(), 25330.0, 25300.0);
+        later.closed(null, 25300.0, "SL_HIT", -3900.0, null);
+        LivePosition earlier = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "PE", "NIFTY26N1725250PE", 130,
+                TODAY.atTime(9, 35).atZone(IST).toInstant(), 25300.0, 25350.0);
+        earlier.closed(null, 25260.0, "TARGET_HIT", 2600.0, null);
+        LivePosition refused = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "PE", null, 0,
+                TODAY.atTime(10, 0).atZone(IST).toInstant(), 25280.0, 25330.0);
+        refused.failed("rejected");
+        var c = StrategyStatusService.closedTrades(List.of(open, later, refused, earlier));
+        assertThat(c).extracting(StrategyStatusService.ClosedTrade::optionType).containsExactly("PE", "CE");   // oldest first, no FAILED
+        assertThat(c.get(0).entrySpot()).isEqualTo(25300.0);
+        assertThat(c.get(0).exitSpot()).isEqualTo(25260.0);
+        assertThat(c.get(0).exitReason()).isEqualTo("TARGET_HIT");
+        assertThat(c.get(0).exitText()).isEqualTo("Target hit");
+        assertThat(c.get(0).mode()).isEqualTo(TradingMode.PAPER);   // the trade's own mode
+    }
+
+    @Test
+    void aPaperTradeClosedBeforeASwitchToLiveStillShows() {
+        Instant now = TODAY.atTime(11, 2).atZone(IST).toInstant();
+        var configs = org.mockito.Mockito.mock(StrategyLiveConfigRepository.class);
+        var positions = org.mockito.Mockito.mock(LivePositionRepository.class);
+        var strategies = org.mockito.Mockito.mock(com.tradeanalysis.strategy.service.StrategyService.class);
+        StrategyLiveConfig cfg = new StrategyLiveConfig(131L, 7L);
+        cfg.set(TradingMode.LIVE, null);   // switched to live after the paper trade
+        com.tradeanalysis.strategy.model.Strategy s = org.mockito.Mockito.mock(com.tradeanalysis.strategy.model.Strategy.class);
+        org.mockito.Mockito.when(s.getId()).thenReturn(131L);
+        org.mockito.Mockito.when(s.getName()).thenReturn("Continuation");
+        org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("entryUntil", "14:00"));
+        LivePosition paper = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "CE", "NIFTY26N1725250CE", 130,
+                TODAY.atTime(9, 35).atZone(IST).toInstant(), 25300.0, 25250.0);
+        paper.closed(null, 25360.0, "TARGET_HIT", 3000.0, null);
+        org.mockito.Mockito.when(configs.findByUserId(7L)).thenReturn(List.of(cfg));
+        org.mockito.Mockito.when(positions.findByTradeDateAndUserIdOrderByOpenedAtDesc(TODAY, 7L)).thenReturn(List.of(paper));
+        org.mockito.Mockito.when(strategies.load(131L)).thenReturn(s);
+        StrategyStatusService svc = new StrategyStatusService(configs, positions, strategies, null, null, Clock.fixed(now, IST), null, 5);
+        svc.cache.put(131L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of()));
+        var st = svc.forUser(7L).get(0);
+        assertThat(st.state()).isEqualTo(StrategyStatusService.State.WAITING);   // the paper trade doesn't end the live day
+        assertThat(st.closed()).extracting(StrategyStatusService.ClosedTrade::mode).containsExactly(TradingMode.PAPER);
+    }
+
+    @Test
+    void aPullbackStrategyWaitsUntilItsSetupIsFinal() {
+        Instant now = TODAY.atTime(11, 2).atZone(IST).toInstant();
+        StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);
+        com.tradeanalysis.strategy.model.Strategy s = org.mockito.Mockito.mock(com.tradeanalysis.strategy.model.Strategy.class);
+        org.mockito.Mockito.when(s.getId()).thenReturn(140L);
+        org.mockito.Mockito.when(s.getName()).thenReturn("Pullback");
+        org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("referenceMode", "PULLBACK", "entryUntil", "14:00"));
+        for (String still : List.of("Waiting for the opening range to complete", "The opening range didn't break before 14:00",
+                "No pullback into the 38–62% zone rolled over before 14:00")) {
+            svc.cache.put(140L, new StrategyStatusService.Engine(now, 25900.0, List.of(), "NO_TRADE", still, null, List.of()));
+            assertThat(svc.status(s, TradingMode.PAPER, List.of(), now, null).state()).as(still).isEqualTo(StrategyStatusService.State.WAITING);
+        }
+        svc.cache.put(140L, new StrategyStatusService.Engine(now, 25900.0, List.of(), "NO_TRADE",
+                "The pullback went past 80% of the leg: setup cancelled", null, List.of()));
+        assertThat(svc.status(s, TradingMode.PAPER, List.of(), now, null).state()).isEqualTo(StrategyStatusService.State.NO_TRADE_TODAY);
+    }
+
+    @Test
+    void sideNotesShowOnlyWhileWaiting() {
+        Instant now = TODAY.atTime(11, 2).atZone(IST).toInstant();
+        StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);
+        com.tradeanalysis.strategy.model.Strategy s = org.mockito.Mockito.mock(com.tradeanalysis.strategy.model.Strategy.class);
+        org.mockito.Mockito.when(s.getId()).thenReturn(131L);
+        org.mockito.Mockito.when(s.getName()).thenReturn("10:00-11:00 continuation");
+        org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("entryUntil", "14:00"));
+        List<String> off = List.of("PE off today: yesterday didn't close red (PE needs a red day)");
+        svc.cache.put(131L, new StrategyStatusService.Engine(now, 25900.0, List.of(new StrategyStatusService.Trigger("CE", 25948, 48)),
+                null, null, null, List.of(), off));
+        var waiting = svc.status(s, TradingMode.LIVE, List.of(), now, null);
+        assertThat(waiting.state()).isEqualTo(StrategyStatusService.State.WAITING);
+        assertThat(waiting.sidesOff()).isEqualTo(off);
+        var inTrade = svc.status(s, TradingMode.LIVE, List.of(position()), now, null);
+        assertThat(inTrade.state()).isEqualTo(StrategyStatusService.State.IN_TRADE);
+        assertThat(inTrade.sidesOff()).isEmpty();
+    }
+
+    @Test
     void emaCrossAndGapFillHaveNoFixedLevel() {
         assertThat(StrategyStatusService.triggers(p("referenceMode", "EMA_CROSS"), bars, TODAY, 25950.0)).isEmpty();
         assertThat(StrategyStatusService.triggers(p("referenceMode", "GAP_FILL"), bars, TODAY, 25950.0)).isEmpty();
@@ -166,6 +272,17 @@ class StrategyStatusServiceTest {
     void exitReasonsReadAsSentences() {
         assertThat(StrategyStatusService.readable("TARGET_HIT")).isEqualTo("Target hit");
         assertThat(StrategyStatusService.readable("STOPPED_BY_USER")).isEqualTo("Closed by you");
+        // A stop's P&L says how it ended: in profit, at cost (₹0 after rounding), or a plain loss.
+        LivePosition trailed = position();
+        trailed.closed(null, 25300.0, "SL_HIT", 1200.0, null);
+        assertThat(StrategyStatusService.readable(trailed)).isEqualTo("Stop hit in profit");
+        LivePosition atCost = position();
+        atCost.closed(null, 25254.6, "SL_HIT", 0.3, null);
+        assertThat(StrategyStatusService.readable(atCost)).isEqualTo("Stopped at cost");
+        assertThat(StrategyStatusService.readable("FAILED_BREAKOUT")).isEqualTo("Breakout failed");   // no "Closed:" prefix
+        LivePosition stopped = position();
+        stopped.closed(null, 25200.0, "SL_HIT", -1500.0, null);
+        assertThat(StrategyStatusService.readable(stopped)).isEqualTo("Stop hit");
     }
 
     static Instant at(int h, int m) { return TODAY.atTime(h, m).atZone(IST).toInstant(); }

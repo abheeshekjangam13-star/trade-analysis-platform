@@ -133,6 +133,10 @@ public class NiftyOpeningBreakoutEngine {
         if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
             throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
+        if ((params.doubleOr("earlyExitPoints", 0) > 0 || !params.stringOr("earlyExitCandles", "").isBlank())
+                && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params) || CprEngine.handles(params)
+                || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+            throw new IllegalArgumentException("The early exit (earlyExitPoints, earlyExitCandles) works with the opening-range breakout only");
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);
@@ -183,16 +187,52 @@ public class NiftyOpeningBreakoutEngine {
         return max;
     }
 
+    /** Why the trend filter rules a side out, for the Trading page (both engines word it the same). */
+    public static String trendOff(boolean call, Double prevClose, int days, double avg) {
+        String close = prevClose == null ? "yesterday's close" : "yesterday's close " + DaySides.pts(prevClose);
+        return close + (call ? " is not above" : " is not below") + " the " + days + "-day average close " + DaySides.pts(avg)
+                + (call ? " (CE needs it above)" : " (PE needs it below)");
+    }
+
     /** The underlying a strategy trades, from its parameters (NIFTY unless set to BANKNIFTY). */
     public static com.tradeanalysis.common.market.Underlying underlyingOf(Params params) {
         return com.tradeanalysis.common.market.Underlying.of(params.stringOr("underlying", ""));
     }
 
+    /**
+     * {@code sides}: for each day a side filter ruled out a side without ending the day, which sides are left and why the
+     * others are off (opening range and previous day only; empty for the other engines). Usually one side is left; with
+     * WITH_GAP on a day without a gap both can be off while the day still runs (it then finds no entry). The Trading page
+     * draws buy levels from it.
+     */
     public record BreakoutResult(List<Signal> signals, List<NiftyTradeLog> tradeLogs, List<DayReport> days,
-                                 List<NiftyTradeLog> openTrades) {
+                                 List<NiftyTradeLog> openTrades, List<DaySides> sides) {
         public BreakoutResult(List<Signal> signals, List<NiftyTradeLog> tradeLogs) { this(signals, tradeLogs, List.of(), List.of()); }
         public BreakoutResult(List<Signal> signals, List<NiftyTradeLog> tradeLogs, List<DayReport> days) {
             this(signals, tradeLogs, days, List.of());
+        }
+        public BreakoutResult(List<Signal> signals, List<NiftyTradeLog> tradeLogs, List<DayReport> days, List<NiftyTradeLog> openTrades) {
+            this(signals, tradeLogs, days, openTrades, List.of());
+        }
+    }
+
+    /**
+     * The sides a strategy may still trade on a day after its side filters (gap direction, previous candle's colour,
+     * range sweep, trend, previous close / body): {@code ceOff} / {@code peOff} say why a side is ruled out, null when it
+     * is open or was never allowed by {@code directions}.
+     */
+    public record DaySides(LocalDate date, boolean ce, boolean pe, String ceOff, String peOff) {
+        /** An index level for these reasons: whole points, Indian digit grouping like the app ("25,900", "1,02,500"). */
+        public static String pts(double v) {
+            String d = Long.toString(Math.abs(Math.round(v)));
+            if (d.length() > 3)
+                d = d.substring(0, d.length() - 3).replaceAll("\\B(?=(\\d{2})+$)", ",") + "," + d.substring(d.length() - 3);
+            return (Math.round(v) < 0 ? "-" : "") + d;
+        }
+
+        /** The entry for {@code date} in {@code sides}, or null. */
+        public static DaySides of(List<DaySides> sides, LocalDate date) {
+            return sides == null ? null : sides.stream().filter(s -> date.equals(s.date())).findFirst().orElse(null);
         }
     }
 
@@ -408,6 +448,7 @@ public class NiftyOpeningBreakoutEngine {
         List<Signal> signals  = new ArrayList<>();
         List<NiftyTradeLog> logs = new ArrayList<>();
         List<DayReport> days = new ArrayList<>();
+        List<DaySides> sides = new ArrayList<>();
         List<NiftyTradeLog> openTrades = new ArrayList<>();
         Double prevSessionClose = null;
         List<Double> sessionCloses = new ArrayList<>();   // every earlier session's close, for trendSma
@@ -516,11 +557,16 @@ public class NiftyOpeningBreakoutEngine {
                 }
             }
             // WITH_GAP: trade only in the direction of the open's gap.
-            boolean ceToday = cfg.allowCe() && (!cfg.withGap() || (gapPoints != null && gapPoints > 0));
-            boolean peToday = cfg.allowPe() && (!cfg.withGap() || (gapPoints != null && gapPoints < 0));
+            // Side filters: each can rule out one side (its first reason is kept for the Trading page) or both (no trade).
+            boolean ceToday = cfg.allowCe(), peToday = cfg.allowPe();
+            String ceOff = null, peOff = null;
+            if (cfg.withGap()) {   // WITH_GAP: trade only in the direction of the open's gap
+                if (ceToday && !(gapPoints != null && gapPoints > 0)) { ceToday = false; ceOff = "today didn't gap up (CE trades only on a gap-up day)"; }
+                if (peToday && !(gapPoints != null && gapPoints < 0)) { peToday = false; peOff = "today didn't gap down (PE trades only on a gap-down day)"; }
+            }
             if (prevFilter.confirms()) {   // CE only after a green session, PE only after a red one
-                ceToday &= prevFilter.allows(prevSession, true);
-                peToday &= prevFilter.allows(prevSession, false);
+                if (ceToday && !prevFilter.allows(prevSession, true)) { ceToday = false; ceOff = "yesterday didn't close green (CE needs a green day)"; }
+                if (peToday && !prevFilter.allows(prevSession, false)) { peToday = false; peOff = "yesterday didn't close red (PE needs a red day)"; }
                 if (!ceToday && !peToday) {
                     days.add(new DayReport(date, gap, "NO_TRADE", "The previous session's colour doesn't match the side ("
                             + (cfg.allowCe() && cfg.allowPe() ? "CE needs green, PE needs red" : cfg.allowCe() ? "CE needs a green session" : "PE needs a red session") + ")", 0));
@@ -528,8 +574,8 @@ public class NiftyOpeningBreakoutEngine {
                 }
             }
             if (prevFilter.sweep()) {   // PE only after the range took out yesterday's high, CE yesterday's low
-                ceToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, true);
-                peToday &= prevFilter.sweptFor(prevSession, refHigh, refLow, false);
+                if (ceToday && !prevFilter.sweptFor(prevSession, refHigh, refLow, true)) { ceToday = false; ceOff = "the opening range didn't dip below yesterday's low (CE needs that dip first)"; }
+                if (peToday && !prevFilter.sweptFor(prevSession, refHigh, refLow, false)) { peToday = false; peOff = "the opening range didn't push above yesterday's high (PE needs that push first)"; }
                 if (!ceToday && !peToday) {
                     days.add(new DayReport(date, gap, "NO_TRADE", "The reference range didn't sweep the previous session's "
                             + (cfg.allowCe() && cfg.allowPe() ? "high (PE) or low (CE)" : cfg.allowCe() ? "low" : "high"), 0));
@@ -537,14 +583,15 @@ public class NiftyOpeningBreakoutEngine {
                 }
             }
             if (trendAvg != null) {   // trade only with the trend: CE above the average, PE below it
-                ceToday &= prevClose0 != null && prevClose0 > trendAvg;
-                peToday &= prevClose0 != null && prevClose0 < trendAvg;
+                if (ceToday && !(prevClose0 != null && prevClose0 > trendAvg)) { ceToday = false; ceOff = trendOff(true, prevClose0, cfg.trendSma(), trendAvg); }
+                if (peToday && !(prevClose0 != null && prevClose0 < trendAvg)) { peToday = false; peOff = trendOff(false, prevClose0, cfg.trendSma(), trendAvg); }
                 if (!ceToday && !peToday) {
                     days.add(new DayReport(date, gap, "NO_TRADE", String.format("Previous close %.2f is on the wrong side of the %d-day average %.2f",
                             prevClose0, cfg.trendSma(), trendAvg), 0));
                     continue;
                 }
             }
+            if (ceOff != null || peOff != null) sides.add(new DaySides(date, ceToday, peToday, ceOff, peOff));
 
             // The candles whose close can open a trade: the 5-min ones after the range, or 3-min ones from its end.
             EntryCandles.Day entries = EntryCandles.of(dayCandles.stream().filter(c -> c.timestamp().isAfter(lastRef.timestamp())).toList(),
@@ -677,7 +724,7 @@ public class NiftyOpeningBreakoutEngine {
             }
         }
 
-        return new BreakoutResult(signals, logs, days, openTrades);
+        return new BreakoutResult(signals, logs, days, openTrades, sides);
     }
 
     /**

@@ -29,8 +29,12 @@ public class StrategyStatusService {
     private static final Logger log = LoggerFactory.getLogger(StrategyStatusService.class);
     static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final Duration CACHE = Duration.ofSeconds(60);
-    /** Engine reasons that mean "no signal yet" rather than "no trade today". */
-    private static final Pattern NOT_YET = Pattern.compile("(?i)no (fresh )?breakout|no close beyond|no ema|before the entry cutoff|in the entry window");
+    /**
+     * Engine reasons that mean "no signal yet" rather than "no trade today" (until the entry window closes); the pullback
+     * engine's: the range still forming, no break yet, no pullback rolled over yet. A cancelled pullback is final.
+     */
+    static final Pattern NOT_YET = Pattern.compile("(?i)no (fresh )?breakout|no close beyond|no ema|before the entry cutoff|in the entry window"
+            + "|waiting for the opening range|didn't break before|rolled over before");
 
     public enum State { IN_TRADE, DONE, WAITING, NO_TRADE_TODAY, PROBLEM }
     /**
@@ -42,8 +46,31 @@ public class StrategyStatusService {
     }
     public record Position(String optionType, String tradingsymbol, double entrySpot, Double stop, Double target, Double entryPrice,
                            int quantity, Instant openedAt) {}
+    /**
+     * A trade the strategy closed today, for the chart's entry and exit marks and rows: {@code mode} is the trade's own
+     * (paper or live, even if the strategy was switched since), {@code exitText} why it sold in words ("Target hit",
+     * "Stop hit in profit").
+     */
+    public record ClosedTrade(String optionType, double entrySpot, Instant openedAt, Double exitSpot, Instant closedAt, Double pnl, String exitReason,
+                              TradingMode mode, String exitText) {}
+    /**
+     * {@code sidesOff}: while waiting, the sides today's side filters rule out and why ("PE off today: …"); {@code closed}:
+     * today's closed trades of this strategy in either mode (each tagged with its own), oldest first.
+     */
     public record Status(Long strategyId, String name, TradingMode mode, String underlying, State state, String note, Double spot,
-                         List<Trigger> triggers, Position position, Double todayPnl, LocalTime entryFrom, LocalTime entryUntil) {}
+                         List<Trigger> triggers, Position position, Double todayPnl, LocalTime entryFrom, LocalTime entryUntil,
+                         List<String> sidesOff, List<ClosedTrade> closed) {
+        public Status(Long strategyId, String name, TradingMode mode, String underlying, State state, String note, Double spot,
+                      List<Trigger> triggers, Position position, Double todayPnl, LocalTime entryFrom, LocalTime entryUntil) {
+            this(strategyId, name, mode, underlying, state, note, spot, triggers, position, todayPnl, entryFrom, entryUntil, List.of(), List.of());
+        }
+        Status withSidesOff(List<String> off) {
+            return new Status(strategyId, name, mode, underlying, state, note, spot, triggers, position, todayPnl, entryFrom, entryUntil, off, closed);
+        }
+        Status withClosed(List<ClosedTrade> c) {
+            return new Status(strategyId, name, mode, underlying, state, note, spot, triggers, position, todayPnl, entryFrom, entryUntil, sidesOff, c);
+        }
+    }
     /** A 5-minute candle of the index, for the Trading page chart. */
     public record Bar(Instant t, double o, double h, double l, double c) {}
     /** The last trading day before today: its open, high, low and close, for the chart's day-level lines. */
@@ -58,7 +85,12 @@ public class StrategyStatusService {
                         PreviousDay previousDay) {}
 
     /** {@code signals}: when today's engine trades were signalled (their 5-min entry candle's close), oldest first. */
-    record Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals) {}
+    record Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals,
+                  List<String> sidesOff) {
+        Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals) {
+            this(at, spot, triggers, dayStatus, dayReason, problem, signals, List.of());
+        }
+    }
 
     private final StrategyLiveConfigRepository configs;
     private final LivePositionRepository positions;
@@ -68,7 +100,7 @@ public class StrategyStatusService {
     private final Clock clock;
     private final TradingDays tradingDays;
     private final Duration maxEntryDelay;
-    private final Map<Long, Engine> cache = new ConcurrentHashMap<>();
+    final Map<Long, Engine> cache = new ConcurrentHashMap<>();   // package-private for tests
 
     public StrategyStatusService(StrategyLiveConfigRepository configs, LivePositionRepository positions, StrategyService strategies,
                                  MarketDataClient marketData, NiftyOpeningBreakoutEngine engine, Clock clock, TradingDays tradingDays,
@@ -229,8 +261,11 @@ public class StrategyStatusService {
             if (cfg.getMode() == TradingMode.OFF) continue;
             Strategy s;
             try { s = strategies.load(cfg.getStrategyId()); } catch (RuntimeException e) { continue; }   // deleted
-            out.add(status(s, cfg.getMode(), todays.stream()
-                    .filter(p -> p.getStrategyId().equals(s.getId()) && p.getMode() == cfg.getMode()).toList(), now, cfg.getUpdatedAt()));
+            List<LivePosition> its = todays.stream()
+                    .filter(p -> p.getStrategyId().equals(s.getId()) && p.getMode() == cfg.getMode()).toList();
+            // Closed trades in either mode: a paper trade closed before a switch to live still shows (tagged with its mode).
+            List<LivePosition> allOfIt = todays.stream().filter(p -> p.getStrategyId().equals(s.getId())).toList();
+            out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt()).withClosed(closedTrades(allOfIt)));
         }
         out.sort(Comparator.comparing((Status x) -> x.mode() != TradingMode.LIVE).thenComparing(Status::name));
         return out;
@@ -278,7 +313,8 @@ public class StrategyStatusService {
                    : "CUP_HANDLE".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for a cup and handle"
                    : e.dayStatus() == null ? "Waiting for the opening candles" : "Waiting for a signal")
                 : "Waiting for a signal";
-        return new Status(s.getId(), s.getName(), mode, u, State.WAITING, note, e.spot(), e.triggers(), null, null, from, until);
+        return new Status(s.getId(), s.getName(), mode, u, State.WAITING, note, e.spot(), e.triggers(), null, null, from, until)
+                .withSidesOff(e.sidesOff());
     }
 
     private Engine engine(Strategy s, Params p, Instant now) {
@@ -294,6 +330,7 @@ public class StrategyStatusService {
             PriceSeries one = series(u.indexSymbol, Interval.MINUTE_1, today.atStartOfDay(IST).toInstant(), now);
             NiftyOpeningBreakoutEngine.BreakoutResult r = engine.runLive(five, one, p, s.getId(), now, today);
             var day = r.days().stream().filter(d -> today.equals(d.date())).findFirst().orElse(null);
+            var sides = NiftyOpeningBreakoutEngine.DaySides.of(r.sides(), today);   // the engine's side filters today
             List<Candle> bars = five.candles().stream().filter(c -> c.timestamp().plus(Duration.ofMinutes(5)).compareTo(now) <= 0)
                     .sorted(Comparator.comparing(Candle::timestamp)).toList();
             Double spot = bars.isEmpty() ? null : bars.get(bars.size() - 1).close().doubleValue();
@@ -306,7 +343,8 @@ public class StrategyStatusService {
                     : null;
             fresh = vixWhy != null
                     ? new Engine(now, spot, List.of(), "SKIPPED", vixWhy, null, List.of())
-                    : new Engine(now, spot, triggers(p, bars, today, spot), day == null ? null : day.status(), day == null ? null : day.reason(), null, signals);
+                    : new Engine(now, spot, triggers(p, bars, today, spot, sides), day == null ? null : day.status(), day == null ? null : day.reason(), null, signals,
+                            sidesOff(sides));
         } catch (IllegalArgumentException ex) {
             fresh = new Engine(now, null, List.of(), null, null, "Invalid parameters: " + ex.getMessage(), List.of());
         } catch (RuntimeException ex) {
@@ -352,12 +390,36 @@ public class StrategyStatusService {
                 + ", so it trades again on the next trading day.";
     }
 
+    /** "PE off today: yesterday didn't close red (PE needs a red day)", one per side the engine's filters ruled out. */
+    static List<String> sidesOff(NiftyOpeningBreakoutEngine.DaySides sides) {
+        if (sides == null) return List.of();
+        List<String> out = new ArrayList<>();
+        if (!sides.ce() && sides.ceOff() != null) out.add("CE off today: " + sides.ceOff());
+        if (!sides.pe() && sides.peOff() != null) out.add("PE off today: " + sides.peOff());
+        return out;
+    }
+
+    /** Today's closed trades among {@code mine} (not the refused ones), oldest first. */
+    static List<ClosedTrade> closedTrades(List<LivePosition> mine) {
+        return mine.stream().filter(x -> x.getStatus() == LivePosition.Status.CLOSED && x.getClosedAt() != null)
+                .sorted(Comparator.comparing(LivePosition::getEntryCandle).thenComparing(LivePosition::getOpenedAt))
+                .map(x -> new ClosedTrade(x.getOptionType(), x.getEntrySpot(), x.getOpenedAt(), x.getExitSpot(), x.getClosedAt(), x.getPnl(),
+                        x.getExitReason(), x.getMode(), readable(x)))
+                .toList();
+    }
+
     /**
      * The index levels that would open a trade today, for the modes with fixed levels: previous-day range (CE above
      * yesterday's high, PE below its low), CPR (R1 / S1) and the opening range (reference candles' high / low, once
-     * complete). Distance is the points the index still has to move (CE: level − spot; PE: spot − level).
+     * complete), less any side the engine's side filters rule out today. Distance is the points the index still has
+     * to move (CE: level − spot; PE: spot − level).
      */
     static List<Trigger> triggers(Params p, List<Candle> bars, LocalDate today, Double spot) {
+        return triggers(p, bars, today, spot, null);
+    }
+
+    /** {@code sides}: the engine's side filters today (null = none ruled a side out). */
+    static List<Trigger> triggers(Params p, List<Candle> bars, LocalDate today, Double spot, NiftyOpeningBreakoutEngine.DaySides sides) {
         String mode = p.stringOr("referenceMode", "").trim().toUpperCase(Locale.ROOT);
         String dirs = p.stringOr("directions", "BOTH").trim().toUpperCase(Locale.ROOT);
         boolean ce = !dirs.equals("PE"), pe = !dirs.equals("CE");
@@ -384,6 +446,9 @@ public class StrategyStatusService {
             up = range.stream().mapToDouble(c -> c.high().doubleValue()).max().orElseThrow();
             down = range.stream().mapToDouble(c -> c.low().doubleValue()).min().orElseThrow();
         } else return List.of();   // EMA cross, gap fill: no fixed level
+        // The engine's side filters (previous candle's colour, range sweep, trend, gap direction, previous close / body):
+        // no line for a side it won't take today.
+        if (sides != null) { ce &= sides.ce(); pe &= sides.pe(); }
         double s = spot == null ? Double.NaN : spot;
         Double pivot = null;
         if (mode.equals("CPR")) {
@@ -454,7 +519,20 @@ public class StrategyStatusService {
                     + " · no trade today";
         if (msg.startsWith(LiveStrategyRunner.EXIT_REJECTED))
             return "Exit rejected by the broker · check this position in Kite";
-        return readable(last.getExitReason()) + " · done for today";
+        return readable(last) + " · done for today";
+    }
+
+    /**
+     * Why a closed position sold, in words. A stop's P&L (option price, after costs) says how it ended: "Stopped at cost"
+     * at ₹0, "Stop hit in profit" above (usually a trailed stop, but premium can also move a stop that never did).
+     */
+    static String readable(LivePosition p) {
+        if ("SL_HIT".equals(p.getExitReason()) && p.getPnl() != null) {
+            long r = Math.round(p.getPnl());
+            if (r == 0) return "Stopped at cost";
+            if (r > 0) return "Stop hit in profit";
+        }
+        return readable(p.getExitReason());
     }
 
     static String readable(String exitReason) {
@@ -463,10 +541,13 @@ public class StrategyStatusService {
             case "TARGET_HIT" -> "Target hit";
             case "SL_HIT" -> "Stop hit";
             case "EOD_SQUAREOFF" -> "Squared off at 15:20";
-            case "MAX_DAY_LOSS" -> "Closed at your max day loss";
+            case "MAX_DAY_LOSS" -> "Max day loss reached";
             case "KILL_SWITCH" -> "Closed by the kill switch";
             case "STOPPED_BY_USER" -> "Closed by you";
-            case "NO_FOLLOW_THROUGH" -> "Closed: no follow-through in time";
+            case "NO_FOLLOW_THROUGH" -> "No follow-through in time";
+            case "FAILED_BREAKOUT" -> "Breakout failed";
+            case "EARLY_EXIT" -> "Went against the entry early";
+            case "PAIR_STOP" -> "Another strategy on the same option was stopped out";
             default -> exitReason.replace('_', ' ').toLowerCase(Locale.ROOT);
         };
     }
