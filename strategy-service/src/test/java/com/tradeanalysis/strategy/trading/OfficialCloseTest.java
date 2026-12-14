@@ -132,5 +132,19 @@ class OfficialCloseTest {
         assertThat(chart.closeOfficial()).isFalse();
         assertThat(svc.officialClose("NIFTY 50", now.plusSeconds(30))).isNull();
         verify(lastQuotes, times(1)).get(any());
+        svc.officialClose("NIFTY 50", now.plusSeconds(61));   // after the minute it asks again
+        verify(lastQuotes, times(2)).get(any());
+    }
+
+    @Test
+    void aSpecialSessionClosingAfter1530IsNotCalledClosedUntilItsCashClose() {
+        LocalDate day = LocalDate.of(2026, 11, 8);
+        var evening = java.util.Optional.of(new com.tradeanalysis.common.market.SpecialSessions.Session(day, LocalTime.of(18, 0),
+                LocalTime.of(18, 15), LocalTime.of(19, 15), LocalTime.of(19, 25), "Evening session"));
+        assertThat(StrategyStatusService.marketClosed(day.atTime(16, 0).atZone(IST).toInstant(), evening)).isFalse();
+        assertThat(StrategyStatusService.marketClosed(day.atTime(19, 14).atZone(IST).toInstant(), evening)).isFalse();
+        assertThat(StrategyStatusService.marketClosed(day.atTime(19, 15).atZone(IST).toInstant(), evening)).isTrue();
+        assertThat(StrategyStatusService.marketClosed(day.atTime(15, 29).atZone(IST).toInstant(), java.util.Optional.empty())).isFalse();
+        assertThat(StrategyStatusService.marketClosed(day.atTime(15, 30).atZone(IST).toInstant(), java.util.Optional.empty())).isTrue();
     }
 }

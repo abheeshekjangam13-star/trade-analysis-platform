@@ -196,6 +196,13 @@ public class StrategyStatusService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void useQuotes(QuoteCache quotes) { this.quotes = quotes; }
 
+    /** True once today's cash market has closed: 15:30, or a special session's own cash close (e.g. an evening one) if later. */
+    static boolean marketClosed(Instant now, java.util.Optional<com.tradeanalysis.common.market.SpecialSessions.Session> special) {
+        LocalTime t = now.atZone(IST).toLocalTime();
+        if (t.isBefore(MARKET_CLOSE)) return false;
+        return special.isEmpty() || !t.isBefore(special.get().tradingTo());
+    }
+
     /** When an index's official close was last missing (Kite not connected, no price): not asked again for a minute. */
     private final Map<String, Instant> closeMissedAt = new ConcurrentHashMap<>();
 
@@ -204,9 +211,7 @@ public class StrategyStatusService {
      * 15:30, while a special session's cash market (e.g. Muhurat trading) is still open, or within a minute of a miss.
      */
     Double officialClose(String index, Instant now) {
-        if (quotes == null || now.atZone(IST).toLocalTime().isBefore(MARKET_CLOSE)) return null;
-        var special = com.tradeanalysis.common.market.SpecialSessions.on(now.atZone(IST).toLocalDate());
-        if (special.isPresent() && now.atZone(IST).toLocalTime().isBefore(special.get().tradingTo())) return null;   // its cash close, as 15:30 on other days
+        if (quotes == null || !marketClosed(now, com.tradeanalysis.common.market.SpecialSessions.on(now.atZone(IST).toLocalDate()))) return null;
         Instant missed = closeMissedAt.get(index);
         if (missed != null && Duration.between(missed, now).compareTo(Duration.ofMinutes(1)) < 0) return null;
         String symbol = "NSE:" + index;
