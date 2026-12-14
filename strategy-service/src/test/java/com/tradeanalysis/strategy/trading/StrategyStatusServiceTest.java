@@ -122,7 +122,7 @@ class StrategyStatusServiceTest {
     @Test
     void triggersCarryTheStopAndTargetTheTradeWouldStartWith() {
         // Previous day: stop on the other side of yesterday's range, pulled to 100 points by the cap; target 50 points.
-        var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "maxStopPoints", "100", "targetPoints", "50"), bars, TODAY, 25950.0);
+        var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "maxStopPoints", "100", "targetPoints", "50"), bars, TODAY, 25950.0);
         assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, 26050.0),
                 new StrategyStatusService.Trigger("PE", 25800, 150, 25900.0, 25750.0));
         // Opening range (09:15 candle 25,920-25,880): midpoint stop; 2R target.
@@ -139,8 +139,11 @@ class StrategyStatusServiceTest {
 
     @Test
     void previousDayTriggersAreYesterdaysHighAndLow() {
-        var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY"), bars, TODAY, 25950.0);
+        var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH"), bars, TODAY, 25950.0);
         assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25800.0, null), new StrategyStatusService.Trigger("PE", 25800, 150, 26000.0, null));   // stop: the other side
+        // With directions empty the previous-day engine trades PE only, so there is no CE line.
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY"), bars, TODAY, 25950.0))
+                .extracting(StrategyStatusService.Trigger::side).containsExactly("PE");
     }
 
     @Test
@@ -201,12 +204,36 @@ class StrategyStatusServiceTest {
         var none = StrategyStatusService.withGapFilled(null, prevDay, down, TODAY);
         assertThat(none.ce()).isFalse();
         assertThat(none.pe()).isFalse();
+        // A lagging 1-minute feed (no fill in it yet, and missing 09:15): the 5-minute candles still show the fill,
+        // and the gap's direction comes from their 09:15 open.
+        var lagging = StrategyStatusService.withGapFilled(null, p, filled, List.of(bar(TODAY, 9, 16, 25990, 26000, 25980, 25985)), TODAY);
+        assertThat(lagging.ce()).isFalse();
         // Not filled yet: nothing changes; without the setting, nothing changes either.
         assertThat(StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2), TODAY)).isNull();
         assertThat(StrategyStatusService.withGapFilled(null, new com.tradeanalysis.common.indicator.Params(Map.of()), filled, TODAY)).isNull();
         // An earlier side filter's reason is kept.
         var peOff = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
         assertThat(StrategyStatusService.sidesOff(StrategyStatusService.withGapFilled(peOff, p, filled, TODAY))).hasSize(2);
+    }
+
+    @Test
+    void noSideLeftWhenEverySideTheStrategyTradesIsRuledOut() {
+        var both = new com.tradeanalysis.common.indicator.Params(Map.of());
+        var ceOnly = new com.tradeanalysis.common.indicator.Params(Map.of("directions", "CE"));
+        var prevDay = new com.tradeanalysis.common.indicator.Params(Map.of("referenceMode", "PREVIOUS_DAY"));   // PE only
+        // WITH_GAP on a day without a gap: both sides off.
+        var noGap = new NiftyOpeningBreakoutEngine.DaySides(TODAY, false, false,
+                "today didn't gap up (CE trades only on a gap-up day)", "today didn't gap down (PE trades only on a gap-down day)");
+        assertThat(StrategyStatusService.noSideLeft(both, noGap)).isTrue();
+        // One side off, the other still open.
+        var peOff = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
+        assertThat(StrategyStatusService.noSideLeft(both, peOff)).isFalse();
+        // A CE-only strategy whose CE is off has nothing left, even though PE (never traded) reads as open.
+        var ceOff = new NiftyOpeningBreakoutEngine.DaySides(TODAY, false, true, "yesterday didn't close green (CE needs a green day)", null);
+        assertThat(StrategyStatusService.noSideLeft(ceOnly, ceOff)).isTrue();
+        // The PE-only previous-day default: PE off is everything.
+        assertThat(StrategyStatusService.noSideLeft(prevDay, peOff)).isTrue();
+        assertThat(StrategyStatusService.noSideLeft(both, null)).isFalse();
     }
 
     @Test

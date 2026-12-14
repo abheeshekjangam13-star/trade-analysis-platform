@@ -145,8 +145,12 @@ public final class EntryGuard {
      * its direction has already filled back to the previous close in {@code daySoFar} (completed 5-min candles), or null.
      */
     public String gapFilledOff(List<Candle> daySoFar, boolean call, Double prevClose) {
+        return daySoFar.isEmpty() ? null : gapFilledOff(daySoFar, call, prevClose, daySoFar.get(0).open().doubleValue());
+    }
+
+    /** As above, with today's 09:15 {@code open} given (for candles that may not start at 09:15, e.g. a 1-minute feed with gaps). */
+    public String gapFilledOff(List<Candle> daySoFar, boolean call, Double prevClose, double open) {
         if (!gapFilled || prevClose == null || daySoFar.isEmpty()) return null;
-        double open = daySoFar.get(0).open().doubleValue();
         if (call ? !(open > prevClose) : !(open < prevClose)) return null;
         for (Candle c : daySoFar)
             if (call ? c.low().doubleValue() <= prevClose : c.high().doubleValue() >= prevClose)

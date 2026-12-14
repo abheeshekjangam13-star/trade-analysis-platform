@@ -343,10 +343,17 @@ public class StrategyStatusService {
         List<Candle> fives = bars.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate())).toList();
         List<Candle> ones = minutes.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate()))
                 .sorted(Comparator.comparing(Candle::timestamp)).toList();
-        List<Candle> todays = ones.isEmpty() ? fives : ones;
         Double prevClose = bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().isBefore(today))
                 .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
-        String ceGone = guard.gapFilledOff(todays, true, prevClose), peGone = guard.gapFilledOff(todays, false, prevClose);
+        // The 09:15 open sets the gap's direction: from the 5-minute candles, else the first 1-minute one. A fill counts
+        // when either feed shows it (the 1-minute one is quicker; the 5-minute one covers a lagging minute feed).
+        if (fives.isEmpty() && ones.isEmpty()) return sides;
+        double open = (fives.isEmpty() ? ones : fives).get(0).open().doubleValue();
+        java.util.function.Function<Boolean, String> gone = call -> {
+            String w = guard.gapFilledOff(fives, call, prevClose, open);
+            return w != null ? w : guard.gapFilledOff(ones, call, prevClose, open);
+        };
+        String ceGone = gone.apply(true), peGone = gone.apply(false);
         if (ceGone == null && peGone == null) return sides;
         boolean ce = sides == null ? trades(p, true) : sides.ce(), pe = sides == null ? trades(p, false) : sides.pe();
         String ceOff = sides == null ? null : sides.ceOff(), peOff = sides == null ? null : sides.peOff();
@@ -381,7 +388,7 @@ public class StrategyStatusService {
             Double spot = bars.isEmpty() ? null : bars.get(bars.size() - 1).close().doubleValue();
             List<Candle> minutes = one.candles().stream().filter(c -> c.timestamp().plus(Duration.ofMinutes(1)).compareTo(now) <= 0).toList();
             sides = withGapFilled(sides, p, bars, minutes, today);
-            boolean noSideLeft = sides != null && !(trades(p, true) && sides.ce()) && !(trades(p, false) && sides.pe());
+            boolean noSideLeft = noSideLeft(p, sides);
             List<Instant> signals = java.util.stream.Stream.concat(r.tradeLogs().stream(), r.openTrades().stream())
                     .filter(tl -> today.equals(tl.getTradeDate()) && tl.getEntryTimestamp() != null)
                     .map(tl -> tl.getEntryTimestamp().plus(Duration.ofMinutes(5))).distinct().sorted().toList();
@@ -438,7 +445,6 @@ public class StrategyStatusService {
                 + ", so it trades again on the next trading day.";
     }
 
-    /** "PE off today: yesterday didn't close red (PE needs a red day)", one per side the engine's filters ruled out. */
     /**
      * The card when no side is left: "No trade today. CE: <why>. PE: <why>." — the side notes without their
      * "CE off today:" lead-in or the gap fill's "so no CE for the rest of the day" tail, which the opening already says.
@@ -453,6 +459,12 @@ public class StrategyStatusService {
         return out.toString();
     }
 
+    /** Whether today's side filters have ruled out every side the strategy trades (null sides = none ruled out). */
+    static boolean noSideLeft(Params p, NiftyOpeningBreakoutEngine.DaySides sides) {
+        return sides != null && !(trades(p, true) && sides.ce()) && !(trades(p, false) && sides.pe());
+    }
+
+    /** "PE off today: yesterday didn't close red (PE needs a red day)", one per side the engine's filters ruled out. */
     static List<String> sidesOff(NiftyOpeningBreakoutEngine.DaySides sides) {
         if (sides == null) return List.of();
         List<String> out = new ArrayList<>();
@@ -483,8 +495,7 @@ public class StrategyStatusService {
     /** {@code sides}: the engine's side filters today (null = none ruled a side out). */
     static List<Trigger> triggers(Params p, List<Candle> bars, LocalDate today, Double spot, NiftyOpeningBreakoutEngine.DaySides sides) {
         String mode = p.stringOr("referenceMode", "").trim().toUpperCase(Locale.ROOT);
-        String dirs = p.stringOr("directions", "BOTH").trim().toUpperCase(Locale.ROOT);
-        boolean ce = !dirs.equals("PE"), pe = !dirs.equals("CE");
+        boolean ce = trades(p, true), pe = trades(p, false);   // an empty directions is PE-only for the previous-day mode
         LocalDate prevDay = bars.stream().map(c -> c.timestamp().atZone(IST).toLocalDate()).filter(d -> d.isBefore(today))
                 .max(Comparator.naturalOrder()).orElse(null);
         List<Candle> prev = prevDay == null ? List.of() : bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(prevDay)).toList();
