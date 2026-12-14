@@ -932,7 +932,7 @@ class NiftyOpeningBreakoutEngineTest {
                 run(firstFifteen("trendSma", "3", "directions", "BOTH"), uptrend, List.of(), closeOf(9, 35), GAP_DAY).sides(), GAP_DAY);
         assertThat(trendSides.ce()).isTrue();
         assertThat(trendSides.pe()).isFalse();
-        assertThat(trendSides.peOff()).isEqualTo("yesterday's close 24,000 is not below the 3-day average close 23,833 (PE needs it below)");   // whole points, commas
+        assertThat(trendSides.peOff()).isEqualTo("yesterday's last price 24,000 is not below the 3-day average close 23,833 (PE needs it below)");   // whole points, commas
         assertThat(run(firstFifteen("trendSma", "4"), downtrend, List.of(), closeOf(9, 35), GAP_DAY).days().get(0).status())
                 .isEqualTo("NO_DATA");
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params("trendSma", "20"))).isEqualTo(38);

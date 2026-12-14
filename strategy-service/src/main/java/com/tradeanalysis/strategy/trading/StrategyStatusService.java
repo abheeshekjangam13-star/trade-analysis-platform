@@ -196,15 +196,29 @@ public class StrategyStatusService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void useQuotes(QuoteCache quotes) { this.quotes = quotes; }
 
-    /** Today's official close of {@code index} once the market has closed (Kite's last price then), or null. */
+    /** When an index's official close was last missing (Kite not connected, no price): not asked again for a minute. */
+    private final Map<String, Instant> closeMissedAt = new ConcurrentHashMap<>();
+
+    /**
+     * Today's official close of {@code index} once the market has closed (Kite's last price then), or null: before
+     * 15:30, while a special session (e.g. Muhurat trading in the evening) is still on, or within a minute of a miss.
+     */
     Double officialClose(String index, Instant now) {
         if (quotes == null || now.atZone(IST).toLocalTime().isBefore(MARKET_CLOSE)) return null;
+        var special = com.tradeanalysis.common.market.SpecialSessions.on(now.atZone(IST).toLocalDate());
+        if (special.isPresent() && now.atZone(IST).toLocalTime().isBefore(special.get().close())) return null;
+        Instant missed = closeMissedAt.get(index);
+        if (missed != null && Duration.between(missed, now).compareTo(Duration.ofMinutes(1)) < 0) return null;
+        String symbol = "NSE:" + index;
         try {
-            return quotes.get(List.of("NSE:" + index)).prices().get("NSE:" + index);
+            Double close = quotes.get(List.of(symbol)).prices().get(symbol);
+            if (close != null) { closeMissedAt.remove(index); return close; }
+            log.info("STATUS_OFFICIAL_CLOSE_MISSING {}: no Kite price; the chart shows the last 5-minute close", index);
         } catch (RuntimeException e) {
-            log.debug("STATUS_OFFICIAL_CLOSE_FAILED {}: {}", index, e.getMessage());
-            return null;
+            log.warn("STATUS_OFFICIAL_CLOSE_FAILED {}: {}; the chart shows the last 5-minute close", index, e.getMessage());
         }
+        closeMissedAt.put(index, now);
+        return null;
     }
 
     /** The daily candle's close of {@code index} on {@code day} (NSE's official close), or null when there is none. */
@@ -214,7 +228,7 @@ public class StrategyStatusService {
             return daily.candles().stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(day))
                     .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
         } catch (RuntimeException e) {
-            log.debug("STATUS_DAILY_CLOSE_FAILED {}: {}", index, e.getMessage());
+            log.warn("STATUS_DAILY_CLOSE_FAILED {}: {}; yesterday's close is the last 5-minute close", index, e.getMessage());
             return null;
         }
     }

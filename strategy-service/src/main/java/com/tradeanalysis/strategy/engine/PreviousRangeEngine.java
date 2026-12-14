@@ -181,8 +181,8 @@ public class PreviousRangeEngine {
                 double avg = 0;
                 for (int k = i - cfg.trendSma(); k < i; k++) avg += lastClose(byDay.get(dates.get(k)));
                 avg /= cfg.trendSma();
-                if (ceToday && !(pClose > avg)) { ceToday = false; why.add(String.format("yesterday's close %.2f is not above the %d-day average %.2f", pClose, cfg.trendSma(), avg)); ceOff = NiftyOpeningBreakoutEngine.trendOff(true, pClose, cfg.trendSma(), avg); }
-                if (peToday && !(pClose < avg)) { peToday = false; why.add(String.format("yesterday's close %.2f is not below the %d-day average %.2f", pClose, cfg.trendSma(), avg)); peOff = NiftyOpeningBreakoutEngine.trendOff(false, pClose, cfg.trendSma(), avg); }
+                if (ceToday && !(pClose > avg)) { ceToday = false; why.add(String.format("yesterday's last price %.2f is not above the %d-day average %.2f", pClose, cfg.trendSma(), avg)); ceOff = NiftyOpeningBreakoutEngine.trendOff(true, pClose, cfg.trendSma(), avg); }
+                if (peToday && !(pClose < avg)) { peToday = false; why.add(String.format("yesterday's last price %.2f is not below the %d-day average %.2f", pClose, cfg.trendSma(), avg)); peOff = NiftyOpeningBreakoutEngine.trendOff(false, pClose, cfg.trendSma(), avg); }
             }
             if (!ceToday && !peToday) {
                 String reason = String.join("; ", why);

@@ -193,7 +193,7 @@ class StrategyStatusServiceTest {
         assertThat(s.ce()).isFalse();
         assertThat(s.pe()).isTrue();
         assertThat(StrategyStatusService.sidesOff(s))
-                .containsExactly("CE off today: the gap up filled back to yesterday's close 25,900, so no CE for the rest of the day");
+                .containsExactly("CE off today: the gap up filled back to yesterday's last price 25,900, so no CE for the rest of the day");
         // Seen on 1-minute candles before the 5-minute one closes (as the engine does with 3-minute entries).
         var early = StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2),
                 List.of(bar(TODAY, 9, 20, 25960, 25965, 25895, 25910)), TODAY);
@@ -247,12 +247,12 @@ class StrategyStatusServiceTest {
         org.mockito.Mockito.when(s.getId()).thenReturn(141L);
         org.mockito.Mockito.when(s.getName()).thenReturn("ORB");
         org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("skipIfGapFilled", "true"));
-        List<String> off = List.of("CE off today: the gap up filled back to yesterday's close 25,900, so no CE for the rest of the day",
+        List<String> off = List.of("CE off today: the gap up filled back to yesterday's last price 25,900, so no CE for the rest of the day",
                 "PE off today: yesterday didn't close red (PE needs a red day)");
         svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off, true));
         var st = svc.status(s, TradingMode.PAPER, List.of(), now, null);
         assertThat(st.state()).isEqualTo(StrategyStatusService.State.NO_TRADE_TODAY);
-        assertThat(st.note()).isEqualTo("No trade today. CE: the gap up filled back to yesterday's close 25,900. "
+        assertThat(st.note()).isEqualTo("No trade today. CE: the gap up filled back to yesterday's last price 25,900. "
                 + "PE: yesterday didn't close red (PE needs a red day).");
         // With a side still open it keeps waiting.
         svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off.subList(1, 2), false));

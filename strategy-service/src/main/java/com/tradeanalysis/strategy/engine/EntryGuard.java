@@ -163,7 +163,7 @@ public final class EntryGuard {
      */
     public String gapFilledOff(List<Candle> daySoFar, boolean call, Double prevClose, double open) {
         if (filledBy(daySoFar, call, prevClose, open, null) == null) return null;
-        return "the gap " + (call ? "up" : "down") + " filled back to yesterday's close "
+        return "the gap " + (call ? "up" : "down") + " filled back to yesterday's last price "
                 + NiftyOpeningBreakoutEngine.DaySides.pts(prevClose) + (call ? ", so no CE for the rest of the day" : ", so no PE for the rest of the day");
     }
 
@@ -189,7 +189,7 @@ public final class EntryGuard {
         Candle fill = day.isEmpty() ? null : filledBy(day, call, prevClose, day.get(0).open().doubleValue(), close);
         if (fill != null) {
             double px = call ? fill.low().doubleValue() : fill.high().doubleValue();
-            return String.format("Gap filled: the index traded %.2f, %s the previous close %.2f, before the %s breakout",
+            return String.format("Gap filled: the index traded %.2f, %s yesterday's last price %.2f, before the %s breakout",
                     px, call ? "at or below" : "at or above", prevClose, call ? "CE" : "PE");
         }
         if (maxSwing > 0) {

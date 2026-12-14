@@ -29,20 +29,28 @@ class OfficialCloseTest {
     }
     static Instant at(LocalDate d, int h, int m) { return d.atTime(h, m).atZone(IST).toInstant(); }
 
+    static QuoteCache lastQuotes;
+
     static StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily) {
+        return service(time, kiteClose, daily, true, false, true);
+    }
+
+    /** {@code todayBars}: today was a session; {@code dailyFails}: the daily-candle call throws; {@code withQuotes}: Kite is there. */
+    static StrategyStatusService service(LocalTime time, Double kiteClose, boolean daily, boolean todayBars, boolean dailyFails, boolean withQuotes) {
         MarketDataClient md = mock(MarketDataClient.class);
-        when(md.getRange(eq("NIFTY 50"), eq(Interval.MINUTE_5), any(), any())).thenReturn(new PriceSeries("NIFTY 50", Interval.MINUTE_5, List.of(
-                c(at(PREV, 15, 25), 25930, 25945, 25925, 25941.95),            // yesterday's last trade
-                c(at(TODAY, 9, 15), 25987.1, 26046.4, 25918.9, 25927.15),
-                c(at(TODAY, 15, 25), 25865.1, 25887.7, 25864, 25885.85))));   // today's last trade
-        when(md.getRange(eq("NIFTY 50"), eq(Interval.DAY_1), any(), any())).thenReturn(new PriceSeries("NIFTY 50", Interval.DAY_1, daily
+        List<Candle> five = new java.util.ArrayList<>(List.of(c(at(PREV, 15, 25), 25930, 25945, 25925, 25941.95)));   // yesterday's last trade
+        if (todayBars) five.addAll(List.of(c(at(TODAY, 9, 15), 25987.1, 26046.4, 25918.9, 25927.15),
+                c(at(TODAY, 15, 25), 25865.1, 25887.7, 25864, 25885.85)));                                       // today's last trade
+        when(md.getRange(eq("NIFTY 50"), eq(Interval.MINUTE_5), any(), any())).thenReturn(new PriceSeries("NIFTY 50", Interval.MINUTE_5, five));
+        if (dailyFails) when(md.getRange(eq("NIFTY 50"), eq(Interval.DAY_1), any(), any())).thenThrow(new RuntimeException("market data down"));
+        else when(md.getRange(eq("NIFTY 50"), eq(Interval.DAY_1), any(), any())).thenReturn(new PriceSeries("NIFTY 50", Interval.DAY_1, daily
                 ? List.of(c(PREV.atStartOfDay(IST).toInstant(), 25590.35, 25953.9, 25549.9, 25921.8)) : List.of()));
         StrategyStatusService svc = new StrategyStatusService(null, null, null, md, null,
                 Clock.fixed(TODAY.atTime(time).atZone(IST).toInstant(), IST), null, 5);
-        QuoteCache quotes = mock(QuoteCache.class);
-        when(quotes.get(List.of("NSE:NIFTY 50"))).thenReturn(new QuoteCache.Quotes(
+        lastQuotes = mock(QuoteCache.class);
+        when(lastQuotes.get(List.of("NSE:NIFTY 50"))).thenReturn(new QuoteCache.Quotes(
                 kiteClose == null ? Map.of() : Map.of("NSE:NIFTY 50", kiteClose), Instant.now()));
-        svc.useQuotes(quotes);
+        if (withQuotes) svc.useQuotes(lastQuotes);
         return svc;
     }
 
@@ -62,6 +70,7 @@ class OfficialCloseTest {
         var svc = service(LocalTime.of(15, 29), 25931.5, true);
         var chart = svc.chart("NIFTY 50", svc.clockNow());
         assertThat(chart.closeOfficial()).isFalse();
+        verify(lastQuotes, never()).get(any());                 // Kite isn't asked before the close
         assertThat(chart.previousClose()).isEqualTo(25921.8);   // still yesterday's official close
     }
 
@@ -72,5 +81,44 @@ class OfficialCloseTest {
         assertThat(chart.spot()).isEqualTo(25885.85);
         assertThat(chart.closeOfficial()).isFalse();
         assertThat(chart.previousClose()).isEqualTo(25941.95);
+    }
+
+    @Test
+    void aDayWithoutASessionShowsYesterdaysOfficialCloseAndAsksKiteNothing() {
+        var svc = service(LocalTime.of(17, 0), 25931.5, true, false, false, true);
+        var chart = svc.chart("NIFTY 50", svc.clockNow());
+        assertThat(chart.spot()).isEqualTo(25921.8);
+        assertThat(chart.closeOfficial()).isFalse();
+        verify(lastQuotes, never()).get(any());
+    }
+
+    @Test
+    void aFailingDailyCandleOrNoKiteFallsBackToTheCandles() {
+        var failing = service(LocalTime.of(17, 0), 25931.5, true, true, true, true);
+        assertThat(failing.chart("NIFTY 50", failing.clockNow()).previousClose()).isEqualTo(25941.95);
+        var noKite = service(LocalTime.of(17, 0), 25931.5, true, true, false, false);
+        var chart = noKite.chart("NIFTY 50", noKite.clockNow());
+        assertThat(chart.spot()).isEqualTo(25885.85);
+        assertThat(chart.closeOfficial()).isFalse();
+    }
+
+    @Test
+    void aMissingKitePriceIsNotAskedForAgainWithinAMinute() {
+        var svc = service(LocalTime.of(17, 0), null, true);
+        Instant now = svc.clockNow();
+        assertThat(svc.officialClose("NIFTY 50", now)).isNull();
+        assertThat(svc.officialClose("NIFTY 50", now.plusSeconds(30))).isNull();
+        verify(lastQuotes, times(1)).get(any());
+        svc.officialClose("NIFTY 50", now.plusSeconds(61));
+        verify(lastQuotes, times(2)).get(any());
+    }
+
+    @Test
+    void notCalledTheCloseWhileASpecialSessionIsStillOn() {
+        var svc = service(LocalTime.of(17, 0), 25931.5, true);
+        LocalDate muhurat = LocalDate.of(2026, 11, 8);   // Muhurat trading 14:20–15:30, F&O until 15:40
+        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 35).atZone(IST).toInstant())).isNull();
+        verify(lastQuotes, never()).get(any());
+        assertThat(svc.officialClose("NIFTY 50", muhurat.atTime(15, 45).atZone(IST).toInstant())).isEqualTo(25931.5);
     }
 }

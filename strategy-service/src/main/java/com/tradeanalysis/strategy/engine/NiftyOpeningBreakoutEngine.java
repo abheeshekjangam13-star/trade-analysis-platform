@@ -189,7 +189,8 @@ public class NiftyOpeningBreakoutEngine {
 
     /** Why the trend filter rules a side out, for the Trading page (both engines word it the same). */
     public static String trendOff(boolean call, Double prevClose, int days, double avg) {
-        String close = prevClose == null ? "yesterday's close" : "yesterday's close " + DaySides.pts(prevClose);
+        // "last price": the 5-minute candles' last close, which the rules use; the Trading page's PDC line is NSE's official close
+        String close = prevClose == null ? "yesterday's last price" : "yesterday's last price " + DaySides.pts(prevClose);
         return close + (call ? " is not above" : " is not below") + " the " + days + "-day average close " + DaySides.pts(avg)
                 + (call ? " (CE needs it above)" : " (PE needs it below)");
     }
