@@ -180,6 +180,26 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void aGapThatHasFilledDropsThatSidesBuyLine() {
+        LocalDate prev = TODAY.minusDays(1);
+        com.tradeanalysis.common.indicator.Params p = new com.tradeanalysis.common.indicator.Params(Map.of("skipIfGapFilled", "true"));
+        // Gap up: yesterday closed 25,900, today opened 26,000; the 09:20 candle traded back down to 25,890.
+        List<Candle> filled = List.of(bar(prev, 15, 25, 25900, 25900, 25900, 25900), bar(TODAY, 9, 15, 26000, 26020, 25950, 25960),
+                bar(TODAY, 9, 20, 25960, 25970, 25890, 25920));
+        var s = StrategyStatusService.withGapFilled(null, p, filled, TODAY);
+        assertThat(s.ce()).isFalse();
+        assertThat(s.pe()).isTrue();
+        assertThat(StrategyStatusService.sidesOff(s))
+                .containsExactly("CE off today: today's gap up has filled back to yesterday's close 25,900 (no CE after that)");
+        // Not filled yet: nothing changes; without the setting, nothing changes either.
+        assertThat(StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2), TODAY)).isNull();
+        assertThat(StrategyStatusService.withGapFilled(null, new com.tradeanalysis.common.indicator.Params(Map.of()), filled, TODAY)).isNull();
+        // An earlier side filter's reason is kept.
+        var peOff = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
+        assertThat(StrategyStatusService.sidesOff(StrategyStatusService.withGapFilled(peOff, p, filled, TODAY))).hasSize(2);
+    }
+
+    @Test
     void closedTradesAreTodaysClosedPositionsOldestFirst() {
         LivePosition open = position();
         LivePosition later = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "CE", "NIFTY26N1725250CE", 130,
@@ -234,7 +254,7 @@ class StrategyStatusServiceTest {
         org.mockito.Mockito.when(s.getName()).thenReturn("Pullback");
         org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("referenceMode", "PULLBACK", "entryUntil", "14:00"));
         for (String still : List.of("Waiting for the opening range to complete", "The opening range didn't break before 14:00",
-                "No pullback into the 38–62% zone rolled over before 14:00")) {
+                "No pullback into the 38–62% zone turned back before 14:00")) {
             svc.cache.put(140L, new StrategyStatusService.Engine(now, 25900.0, List.of(), "NO_TRADE", still, null, List.of()));
             assertThat(svc.status(s, TradingMode.PAPER, List.of(), now, null).state()).as(still).isEqualTo(StrategyStatusService.State.WAITING);
         }

@@ -136,7 +136,7 @@ public class NiftyOpeningBreakoutEngine {
         if ((params.doubleOr("earlyExitPoints", 0) > 0 || !params.stringOr("earlyExitCandles", "").isBlank())
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params) || CprEngine.handles(params)
                 || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
-            throw new IllegalArgumentException("The early exit (earlyExitPoints, earlyExitCandles) works with the opening-range breakout only");
+            throw new IllegalArgumentException("Early exit (earlyExitPoints) and its window (earlyExitCandles) work with the opening-range breakout only: clear them");
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
         if (GapFillEngine.handles(params)) GapFillEngine.validateParams(params);

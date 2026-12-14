@@ -141,6 +141,21 @@ public final class EntryGuard {
     }
 
     /**
+     * skipIfGapFilled, for the Trading page: why {@code call}'s side is off for the rest of today because today's gap in
+     * its direction has already filled back to the previous close in {@code daySoFar} (completed 5-min candles), or null.
+     */
+    public String gapFilledOff(List<Candle> daySoFar, boolean call, Double prevClose) {
+        if (!gapFilled || prevClose == null || daySoFar.isEmpty()) return null;
+        double open = daySoFar.get(0).open().doubleValue();
+        if (call ? !(open > prevClose) : !(open < prevClose)) return null;
+        for (Candle c : daySoFar)
+            if (call ? c.low().doubleValue() <= prevClose : c.high().doubleValue() >= prevClose)
+                return "today's gap " + (call ? "up" : "down") + " has filled back to yesterday's close "
+                        + NiftyOpeningBreakoutEngine.DaySides.pts(prevClose) + (call ? " (no CE after that)" : " (no PE after that)");
+        return null;
+    }
+
+    /**
      * Why this breakout entry is refused, or null when it may enter.
      *
      * @param day       today's 5-min candles in time order (from 09:15)

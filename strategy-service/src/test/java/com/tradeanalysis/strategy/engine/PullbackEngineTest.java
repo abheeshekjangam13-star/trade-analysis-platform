@@ -150,7 +150,7 @@ class PullbackEngineTest {
     void noEntryAtOrAfterEntryUntil() {
         var r = run(downDay(93), List.of(), params("entryUntil", "09:55"));   // the 09:55 roll-over is too late
         assertThat(r.tradeLogs()).isEmpty();
-        assertThat(r.days().get(0).reason()).contains("rolled over before 09:55");
+        assertThat(r.days().get(0).reason()).contains("turned back before 09:55");
     }
 
     @Test
@@ -159,7 +159,7 @@ class PullbackEngineTest {
         day.set(day.size() - 1, c(DAY, 9, 55, 92, 92, 81, 82));   // rolls over with a close of 82, past the leg low 83
         var r = run(day, List.of(), params());
         assertThat(r.tradeLogs()).isEmpty();
-        assertThat(r.days().get(0).reason()).isEqualTo("Entry already past the target");
+        assertThat(r.days().get(0).reason()).isEqualTo("Skipped: price was already past the target at entry");
     }
 
     @Test
@@ -184,11 +184,11 @@ class PullbackEngineTest {
     @Test
     void validation() {
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("pullbackCancel", "1.1"))).hasMessageContaining("at most 1");
-        assertThatThrownBy(() -> PullbackEngine.validateParams(params("stopBufferPoints", "-1"))).hasMessageContaining("stopBufferPoints");
-        assertThatThrownBy(() -> PullbackEngine.validateParams(params("legMinPoints", "0"))).hasMessageContaining("legMinPoints");
-        assertThatThrownBy(() -> PullbackEngine.validateParams(params("entryFrom", "10:00"))).hasMessageContaining("entryFrom");
-        assertThatThrownBy(() -> PullbackEngine.validateParams(params("targetR", "2", "pullbackTarget", "EXTENSION"))).hasMessageContaining("pullbackTarget");
-        assertThatThrownBy(() -> PullbackEngine.validateParams(params("trendSma", "20"))).hasMessageContaining("trendSma");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("stopBufferPoints", "-1"))).hasMessageContaining("Stop buffer must be 0 to 500 points");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("legMinPoints", "0"))).hasMessage("Min leg must be above 0 and at most 3,000 points, not 0");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("entryFrom", "10:00"))).hasMessageStartingWith("Entry from isn");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("targetR", "2", "pullbackTarget", "EXTENSION"))).hasMessage("Pullback target is used only without a Target: clear one of them");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("trendSma", "20"))).hasMessage("Trend filter (trendSma) isn't used by the pullback strategy: clear it");
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("prevCandleConfirms", "true"))).hasMessageContaining("prevCandleConfirms");
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params("earlyExitPoints", "30"))).hasMessageContaining("earlyExitPoints");
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "PREVIOUS_DAY", "earlyExitPoints", "30"))))

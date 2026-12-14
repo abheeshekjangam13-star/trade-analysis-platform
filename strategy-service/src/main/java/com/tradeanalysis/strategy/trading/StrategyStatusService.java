@@ -31,10 +31,10 @@ public class StrategyStatusService {
     private static final Duration CACHE = Duration.ofSeconds(60);
     /**
      * Engine reasons that mean "no signal yet" rather than "no trade today" (until the entry window closes); the pullback
-     * engine's: the range still forming, no break yet, no pullback rolled over yet. A cancelled pullback is final.
+     * engine's: the range still forming, no break yet, no pullback turned back yet. A cancelled pullback is final.
      */
     static final Pattern NOT_YET = Pattern.compile("(?i)no (fresh )?breakout|no close beyond|no ema|before the entry cutoff|in the entry window"
-            + "|waiting for the opening range|didn't break before|rolled over before");
+            + "|waiting for the opening range|didn't break before|turned back before|rolled over before");
 
     public enum State { IN_TRADE, DONE, WAITING, NO_TRADE_TODAY, PROBLEM }
     /**
@@ -317,6 +317,24 @@ public class StrategyStatusService {
                 .withSidesOff(e.sidesOff());
     }
 
+    /**
+     * skipIfGapFilled rules a side out during the day, once the gap in its direction has filled: the engine then refuses
+     * every breakout on that side, so its buy line goes too (the day's other side filters are kept).
+     */
+    static NiftyOpeningBreakoutEngine.DaySides withGapFilled(NiftyOpeningBreakoutEngine.DaySides sides, Params p, List<Candle> bars, LocalDate today) {
+        var guard = com.tradeanalysis.strategy.engine.EntryGuard.from(p);
+        List<Candle> todays = bars.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate())).toList();
+        Double prevClose = bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().isBefore(today))
+                .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
+        String ceGone = guard.gapFilledOff(todays, true, prevClose), peGone = guard.gapFilledOff(todays, false, prevClose);
+        if (ceGone == null && peGone == null) return sides;
+        boolean ce = sides == null || sides.ce(), pe = sides == null || sides.pe();
+        String ceOff = sides == null ? null : sides.ceOff(), peOff = sides == null ? null : sides.peOff();
+        if (ce && ceGone != null) { ce = false; ceOff = ceGone; }
+        if (pe && peGone != null) { pe = false; peOff = peGone; }
+        return new NiftyOpeningBreakoutEngine.DaySides(today, ce, pe, ceOff, peOff);
+    }
+
     private Engine engine(Strategy s, Params p, Instant now) {
         Engine hit = cache.get(s.getId());
         if (hit != null && fresh(hit.at(), now)) return hit;
@@ -334,6 +352,7 @@ public class StrategyStatusService {
             List<Candle> bars = five.candles().stream().filter(c -> c.timestamp().plus(Duration.ofMinutes(5)).compareTo(now) <= 0)
                     .sorted(Comparator.comparing(Candle::timestamp)).toList();
             Double spot = bars.isEmpty() ? null : bars.get(bars.size() - 1).close().doubleValue();
+            sides = withGapFilled(sides, p, bars, today);
             List<Instant> signals = java.util.stream.Stream.concat(r.tradeLogs().stream(), r.openTrades().stream())
                     .filter(tl -> today.equals(tl.getTradeDate()) && tl.getEntryTimestamp() != null)
                     .map(tl -> tl.getEntryTimestamp().plus(Duration.ofMinutes(5))).distinct().sorted().toList();
@@ -546,7 +565,7 @@ public class StrategyStatusService {
             case "STOPPED_BY_USER" -> "Closed by you";
             case "NO_FOLLOW_THROUGH" -> "No follow-through in time";
             case "FAILED_BREAKOUT" -> "Breakout failed";
-            case "EARLY_EXIT" -> "Went against the entry early";
+            case "EARLY_EXIT" -> "Early exit: went against the entry";
             case "PAIR_STOP" -> "Another strategy on the same option was stopped out";
             default -> exitReason.replace('_', ' ').toLowerCase(Locale.ROOT);
         };
