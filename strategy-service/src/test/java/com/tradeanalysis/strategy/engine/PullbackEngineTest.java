@@ -184,6 +184,8 @@ class PullbackEngineTest {
     @Test
     void validation() {
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("pullbackCancel", "1.1"))).hasMessageContaining("at most 1");
+        assertThatThrownBy(() -> PullbackEngine.validateParams(params("earlyExitCandles", "3")))
+                .hasMessage(NiftyOpeningBreakoutEngine.EARLY_EXIT_ONLY);   // same words as when saving
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("stopBufferPoints", "-1"))).hasMessageContaining("Stop buffer must be 0 to 500 points");
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("legMinPoints", "0"))).hasMessage("Min leg must be above 0 and at most 3,000 points, not 0");
         assertThatThrownBy(() -> PullbackEngine.validateParams(params("entryFrom", "10:00"))).hasMessageStartingWith("Entry from isn");

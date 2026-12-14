@@ -208,6 +208,9 @@ class StrategyStatusServiceTest {
         // and the gap's direction comes from their 09:15 open.
         var lagging = StrategyStatusService.withGapFilled(null, p, filled, List.of(bar(TODAY, 9, 16, 25990, 26000, 25980, 25985)), TODAY);
         assertThat(lagging.ce()).isFalse();
+        // Before 09:20 with no 5-minute candle and a 1-minute feed that starts late, the gap's direction isn't known: sides unchanged.
+        var noOpen = List.of(bar(TODAY, 9, 16, 25990, 26000, 25880, 25885));
+        assertThat(StrategyStatusService.withGapFilled(null, p, List.of(filled.get(0)), noOpen, TODAY)).isNull();
         // Not filled yet: nothing changes; without the setting, nothing changes either.
         assertThat(StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2), TODAY)).isNull();
         assertThat(StrategyStatusService.withGapFilled(null, new com.tradeanalysis.common.indicator.Params(Map.of()), filled, TODAY)).isNull();
