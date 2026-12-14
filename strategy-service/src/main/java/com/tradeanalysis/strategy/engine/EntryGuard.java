@@ -150,8 +150,8 @@ public final class EntryGuard {
         if (call ? !(open > prevClose) : !(open < prevClose)) return null;
         for (Candle c : daySoFar)
             if (call ? c.low().doubleValue() <= prevClose : c.high().doubleValue() >= prevClose)
-                return "today's gap " + (call ? "up" : "down") + " has filled back to yesterday's close "
-                        + NiftyOpeningBreakoutEngine.DaySides.pts(prevClose) + (call ? " (no CE after that)" : " (no PE after that)");
+                return "the gap " + (call ? "up" : "down") + " filled back to yesterday's close "
+                        + NiftyOpeningBreakoutEngine.DaySides.pts(prevClose) + (call ? ", so no CE for the rest of the day" : ", so no PE for the rest of the day");
         return null;
     }
 

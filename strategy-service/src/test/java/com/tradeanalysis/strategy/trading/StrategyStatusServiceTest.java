@@ -190,13 +190,42 @@ class StrategyStatusServiceTest {
         assertThat(s.ce()).isFalse();
         assertThat(s.pe()).isTrue();
         assertThat(StrategyStatusService.sidesOff(s))
-                .containsExactly("CE off today: today's gap up has filled back to yesterday's close 25,900 (no CE after that)");
+                .containsExactly("CE off today: the gap up filled back to yesterday's close 25,900, so no CE for the rest of the day");
+        // Seen on 1-minute candles before the 5-minute one closes (as the engine does with 3-minute entries).
+        var early = StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2),
+                List.of(bar(TODAY, 9, 20, 25960, 25965, 25895, 25910)), TODAY);
+        assertThat(early.ce()).isFalse();
+        // A previous-day strategy with no directions trades PE only: a gap-down fill leaves it no side.
+        var prevDay = new com.tradeanalysis.common.indicator.Params(Map.of("skipIfGapFilled", "true", "referenceMode", "PREVIOUS_DAY"));
+        List<Candle> down = List.of(bar(prev, 15, 25, 25900, 25900, 25900, 25900), bar(TODAY, 9, 15, 25800, 25910, 25790, 25880));
+        var none = StrategyStatusService.withGapFilled(null, prevDay, down, TODAY);
+        assertThat(none.ce()).isFalse();
+        assertThat(none.pe()).isFalse();
         // Not filled yet: nothing changes; without the setting, nothing changes either.
         assertThat(StrategyStatusService.withGapFilled(null, p, filled.subList(0, 2), TODAY)).isNull();
         assertThat(StrategyStatusService.withGapFilled(null, new com.tradeanalysis.common.indicator.Params(Map.of()), filled, TODAY)).isNull();
         // An earlier side filter's reason is kept.
         var peOff = new NiftyOpeningBreakoutEngine.DaySides(TODAY, true, false, null, "yesterday didn't close red (PE needs a red day)");
         assertThat(StrategyStatusService.sidesOff(StrategyStatusService.withGapFilled(peOff, p, filled, TODAY))).hasSize(2);
+    }
+
+    @Test
+    void noSideLeftReadsNoTradeToday() {
+        Instant now = TODAY.atTime(10, 2).atZone(IST).toInstant();
+        StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);
+        com.tradeanalysis.strategy.model.Strategy s = org.mockito.Mockito.mock(com.tradeanalysis.strategy.model.Strategy.class);
+        org.mockito.Mockito.when(s.getId()).thenReturn(141L);
+        org.mockito.Mockito.when(s.getName()).thenReturn("ORB");
+        org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of("skipIfGapFilled", "true"));
+        List<String> off = List.of("CE off today: the gap up filled back to yesterday's close 25,900, so no CE for the rest of the day",
+                "PE off today: yesterday didn't close red (PE needs a red day)");
+        svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off, true));
+        var st = svc.status(s, TradingMode.PAPER, List.of(), now, null);
+        assertThat(st.state()).isEqualTo(StrategyStatusService.State.NO_TRADE_TODAY);
+        assertThat(st.note()).startsWith("No trade today: CE off today: the gap up filled");
+        // With a side still open it keeps waiting.
+        svc.cache.put(141L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), off.subList(1, 2), false));
+        assertThat(svc.status(s, TradingMode.PAPER, List.of(), now, null).state()).isEqualTo(StrategyStatusService.State.WAITING);
     }
 
     @Test

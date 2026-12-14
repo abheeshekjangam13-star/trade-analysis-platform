@@ -85,10 +85,15 @@ public class StrategyStatusService {
                         PreviousDay previousDay) {}
 
     /** {@code signals}: when today's engine trades were signalled (their 5-min entry candle's close), oldest first. */
+    /** {@code noSideLeft}: today's side filters have ruled out every side the strategy trades, so no entry can come. */
     record Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals,
-                  List<String> sidesOff) {
+                  List<String> sidesOff, boolean noSideLeft) {
         Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals) {
-            this(at, spot, triggers, dayStatus, dayReason, problem, signals, List.of());
+            this(at, spot, triggers, dayStatus, dayReason, problem, signals, List.of(), false);
+        }
+        Engine(Instant at, Double spot, List<Trigger> triggers, String dayStatus, String dayReason, String problem, List<Instant> signals,
+               List<String> sidesOff) {
+            this(at, spot, triggers, dayStatus, dayReason, problem, signals, sidesOff, false);
         }
     }
 
@@ -307,6 +312,9 @@ public class StrategyStatusService {
         if ("SKIPPED".equals(e.dayStatus()) || ("NO_TRADE".equals(e.dayStatus()) && !notYet) || !windowOpen)
             return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY,
                     !windowOpen && notYet ? "Entry window closed at " + until : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
+        if (e.noSideLeft() && !e.sidesOff().isEmpty())   // e.g. a gap that filled took the only side the filters had left
+            return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY, "No trade today: " + String.join("; ", e.sidesOff()),
+                    e.spot(), List.of(), null, null, from, until);
         String note = e.triggers().isEmpty()
                 ? ("EMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? ("RETEST_BREAKOUT".equalsIgnoreCase(p.stringOr("entryMode", "")) ? "Waiting for a retest and breakout from " + from : "Waiting for an EMA cross from " + from)
                    : "SMA_CROSS".equalsIgnoreCase(p.stringOr("referenceMode", "")) ? "Waiting for an SMA cross from " + from
@@ -322,17 +330,36 @@ public class StrategyStatusService {
      * every breakout on that side, so its buy line goes too (the day's other side filters are kept).
      */
     static NiftyOpeningBreakoutEngine.DaySides withGapFilled(NiftyOpeningBreakoutEngine.DaySides sides, Params p, List<Candle> bars, LocalDate today) {
+        return withGapFilled(sides, p, bars, List.of(), today);
+    }
+
+    /**
+     * As above, with today's completed 1-minute candles ({@code minutes}) when there are any: the fill is then seen within
+     * the minute, as the engine sees it with 3-minute entries, rather than at the next 5-minute close.
+     */
+    static NiftyOpeningBreakoutEngine.DaySides withGapFilled(NiftyOpeningBreakoutEngine.DaySides sides, Params p, List<Candle> bars,
+                                                             List<Candle> minutes, LocalDate today) {
         var guard = com.tradeanalysis.strategy.engine.EntryGuard.from(p);
-        List<Candle> todays = bars.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate())).toList();
+        List<Candle> fives = bars.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate())).toList();
+        List<Candle> ones = minutes.stream().filter(c -> today.equals(c.timestamp().atZone(IST).toLocalDate()))
+                .sorted(Comparator.comparing(Candle::timestamp)).toList();
+        List<Candle> todays = ones.isEmpty() ? fives : ones;
         Double prevClose = bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().isBefore(today))
                 .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
         String ceGone = guard.gapFilledOff(todays, true, prevClose), peGone = guard.gapFilledOff(todays, false, prevClose);
         if (ceGone == null && peGone == null) return sides;
-        boolean ce = sides == null || sides.ce(), pe = sides == null || sides.pe();
+        boolean ce = sides == null ? trades(p, true) : sides.ce(), pe = sides == null ? trades(p, false) : sides.pe();
         String ceOff = sides == null ? null : sides.ceOff(), peOff = sides == null ? null : sides.peOff();
         if (ce && ceGone != null) { ce = false; ceOff = ceGone; }
         if (pe && peGone != null) { pe = false; peOff = peGone; }
         return new NiftyOpeningBreakoutEngine.DaySides(today, ce, pe, ceOff, peOff);
+    }
+
+    /** Whether the strategy trades this side at all (directions; an empty one is PE for the previous-day mode, else both). */
+    static boolean trades(Params p, boolean call) {
+        String dirs = p.stringOr("directions", "").trim().toUpperCase(Locale.ROOT);
+        if (dirs.isEmpty()) dirs = "PREVIOUS_DAY".equalsIgnoreCase(p.stringOr("referenceMode", "").trim()) ? "PE" : "BOTH";
+        return call ? !dirs.equals("PE") : !dirs.equals("CE");
     }
 
     private Engine engine(Strategy s, Params p, Instant now) {
@@ -352,7 +379,9 @@ public class StrategyStatusService {
             List<Candle> bars = five.candles().stream().filter(c -> c.timestamp().plus(Duration.ofMinutes(5)).compareTo(now) <= 0)
                     .sorted(Comparator.comparing(Candle::timestamp)).toList();
             Double spot = bars.isEmpty() ? null : bars.get(bars.size() - 1).close().doubleValue();
-            sides = withGapFilled(sides, p, bars, today);
+            List<Candle> minutes = one.candles().stream().filter(c -> c.timestamp().plus(Duration.ofMinutes(1)).compareTo(now) <= 0).toList();
+            sides = withGapFilled(sides, p, bars, minutes, today);
+            boolean noSideLeft = sides != null && !(trades(p, true) && sides.ce()) && !(trades(p, false) && sides.pe());
             List<Instant> signals = java.util.stream.Stream.concat(r.tradeLogs().stream(), r.openTrades().stream())
                     .filter(tl -> today.equals(tl.getTradeDate()) && tl.getEntryTimestamp() != null)
                     .map(tl -> tl.getEntryTimestamp().plus(Duration.ofMinutes(5))).distinct().sorted().toList();
@@ -363,7 +392,7 @@ public class StrategyStatusService {
             fresh = vixWhy != null
                     ? new Engine(now, spot, List.of(), "SKIPPED", vixWhy, null, List.of())
                     : new Engine(now, spot, triggers(p, bars, today, spot, sides), day == null ? null : day.status(), day == null ? null : day.reason(), null, signals,
-                            sidesOff(sides));
+                            sidesOff(sides), noSideLeft);
         } catch (IllegalArgumentException ex) {
             fresh = new Engine(now, null, List.of(), null, null, "Invalid parameters: " + ex.getMessage(), List.of());
         } catch (RuntimeException ex) {

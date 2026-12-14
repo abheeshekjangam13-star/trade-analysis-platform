@@ -124,7 +124,7 @@ public class GapFillEngine {
             double entrySpot = entry.close().doubleValue();
             double target = open - cfg.fillTarget() * (open - pc);
             if (call ? target <= entrySpot : target >= entrySpot) {
-                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "Entry already past the target", 0));
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "Skipped: price was already past the target at entry", 0));
                 continue;
             }
             double stop = call ? ref.low().doubleValue() : ref.high().doubleValue();
