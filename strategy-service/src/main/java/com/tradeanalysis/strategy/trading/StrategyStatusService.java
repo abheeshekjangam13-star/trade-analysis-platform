@@ -75,14 +75,28 @@ public class StrategyStatusService {
     public record Bar(Instant t, double o, double h, double l, double c) {}
     /** The last trading day before today: its open, high, low and close, for the chart's day-level lines. */
     public record PreviousDay(double open, double high, double low, double close) {}
-    /** One index's chart for today: its 5-minute candles, last price, yesterday's close and yesterday's levels. */
-    public record IndexChart(String index, Double spot, Double previousClose, List<Bar> bars, PreviousDay previousDay) {}
+    /**
+     * One index's chart for today: its 5-minute candles, last price, yesterday's close and yesterday's levels. For the
+     * screen, yesterday's close is NSE's official close (the daily candle) when there is one, and after 15:30
+     * {@code spot} is today's official close from Kite ({@code closeOfficial}); the strategies keep reading the
+     * 5-minute candles, as their backtests do.
+     */
+    public record IndexChart(String index, Double spot, Double previousClose, List<Bar> bars, PreviousDay previousDay, boolean closeOfficial) {
+        public IndexChart(String index, Double spot, Double previousClose, List<Bar> bars, PreviousDay previousDay) {
+            this(index, spot, previousClose, bars, previousDay, false);
+        }
+    }
     /**
      * The Trading page's live view: the Nifty 50 chart for today (index, spot, previousClose, bars), every PAPER/LIVE
      * strategy's status, and {@code charts}: Nifty 50 first, then each other index the user's strategies trade.
      */
     public record Today(String index, Double spot, Double previousClose, List<Bar> bars, List<Status> strategies, List<IndexChart> charts,
-                        PreviousDay previousDay) {}
+                        PreviousDay previousDay, boolean closeOfficial) {
+        public Today(String index, Double spot, Double previousClose, List<Bar> bars, List<Status> strategies, List<IndexChart> charts,
+                     PreviousDay previousDay) {
+            this(index, spot, previousClose, bars, strategies, charts, previousDay, false);
+        }
+    }
 
     /** {@code signals}: when today's engine trades were signalled (their 5-min entry candle's close), oldest first. */
     /** {@code noSideLeft}: today's side filters have ruled out every side the strategy trades, so no entry can come. */
@@ -131,10 +145,10 @@ public class StrategyStatusService {
         else if (indexes.remove(nifty)) indexes.add(0, nifty);
         List<IndexChart> charts = indexes.stream().map(i -> chart(i, now)).toList();
         IndexChart main = charts.get(0);
-        return new Today(main.index(), main.spot(), main.previousClose(), main.bars(), mine, charts, main.previousDay());
+        return new Today(main.index(), main.spot(), main.previousClose(), main.bars(), mine, charts, main.previousDay(), main.closeOfficial());
     }
 
-    private IndexChart chart(String index, Instant now) {
+    IndexChart chart(String index, Instant now) {   // package-private for tests
         LocalDate today = now.atZone(IST).toLocalDate();
         List<Bar> bars = List.of();
         Double prevClose = null;
@@ -148,6 +162,15 @@ public class StrategyStatusService {
                 Double pc = done.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().isBefore(today))
                         .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
                 PreviousDay pd = previousDay(done, today);
+                // The screen shows yesterday's official close (NSE's, from the last 30 minutes) where the daily candle has
+                // it: the last 5-minute close is the last trade, which can be tens of points away.
+                LocalDate prevDate = done.stream().map(c -> c.timestamp().atZone(IST).toLocalDate()).filter(d -> d.isBefore(today))
+                        .reduce((a, b) -> b).orElse(null);
+                Double official = prevDate == null ? null : dailyClose(index, prevDate, now);
+                if (official != null) {
+                    pc = official;
+                    if (pd != null) pd = new PreviousDay(pd.open(), pd.high(), pd.low(), official);
+                }
                 List<Bar> todays = done.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(today))
                         .map(c -> new Bar(c.timestamp(), c.open().doubleValue(), c.high().doubleValue(), c.low().doubleValue(), c.close().doubleValue())).toList();
                 hit = new Chart(now, pc, todays, pd);
@@ -158,7 +181,42 @@ public class StrategyStatusService {
             log.warn("STATUS_CHART_FAILED {}: {}", index, e.getMessage());
         }
         Double spot = bars.isEmpty() ? prevClose : Double.valueOf(bars.get(bars.size() - 1).c());   // no unboxing of a null close
-        return new IndexChart(index, spot, prevClose, bars, prevDay);
+        Double close = bars.isEmpty() ? null : officialClose(index, now);
+        return close != null ? new IndexChart(index, close, prevClose, bars, prevDay, true) : new IndexChart(index, spot, prevClose, bars, prevDay);
+    }
+
+    /** The service's clock, for tests. */
+    Instant clockNow() { return clock.instant(); }
+
+    /** NSE closes the cash market at 15:30; from then Kite's last price is the day's official close. */
+    static final LocalTime MARKET_CLOSE = LocalTime.of(15, 30);
+
+    private QuoteCache quotes;
+    /** Kite prices, when the server has them (not in most tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void useQuotes(QuoteCache quotes) { this.quotes = quotes; }
+
+    /** Today's official close of {@code index} once the market has closed (Kite's last price then), or null. */
+    Double officialClose(String index, Instant now) {
+        if (quotes == null || now.atZone(IST).toLocalTime().isBefore(MARKET_CLOSE)) return null;
+        try {
+            return quotes.get(List.of("NSE:" + index)).prices().get("NSE:" + index);
+        } catch (RuntimeException e) {
+            log.debug("STATUS_OFFICIAL_CLOSE_FAILED {}: {}", index, e.getMessage());
+            return null;
+        }
+    }
+
+    /** The daily candle's close of {@code index} on {@code day} (NSE's official close), or null when there is none. */
+    private Double dailyClose(String index, LocalDate day, Instant now) {
+        try {
+            PriceSeries daily = series(index, Interval.DAY_1, day.minusDays(7).atStartOfDay(IST).toInstant(), now);
+            return daily.candles().stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(day))
+                    .reduce((a, b) -> b).map(c -> c.close().doubleValue()).orElse(null);
+        } catch (RuntimeException e) {
+            log.debug("STATUS_DAILY_CLOSE_FAILED {}: {}", index, e.getMessage());
+            return null;
+        }
     }
 
     /**
