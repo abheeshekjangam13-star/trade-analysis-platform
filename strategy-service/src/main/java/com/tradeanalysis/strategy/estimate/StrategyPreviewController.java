@@ -155,7 +155,7 @@ public class StrategyPreviewController {
             notes.add("Target " + trim(targetR) + "× the risk: the points depend on each day's stop (entry to stop), so the profit at "
                     + "the target isn't known in advance. Set \"Max SL (points)\" to fix the stop and see it.");
         else if (target <= 0) notes.add("No target set: the trade runs until the stop or the 15:20 square-off.");
-        return new Preview(id, capital, round2(spot), last.timestamp(), Math.round(iv * 1000) / 1000.0, ivAssumed, expiry,
+        return new Preview(id, capital, round2(spot), official != null ? now : last.timestamp(), Math.round(iv * 1000) / 1000.0, ivAssumed, expiry,
                 Math.round(years * 365 * 10) / 10.0, cost, legs, notes, maxLossAmount, pointsForAmount,
                 lots, lotSize, maxLots, round(perLot));
     }

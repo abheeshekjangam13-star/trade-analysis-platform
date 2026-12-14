@@ -41,7 +41,9 @@ class PreviewOfficialCloseTest {
 
     @Test
     void afterTheCloseThePreviewUsesTheOfficialClose() {
-        assertThat(controller(25931.5).preview(1L, 50000, null, null).spot()).isEqualTo(25931.5);
+        var p = controller(25931.5).preview(1L, 50000, null, null);
+        assertThat(p.spot()).isEqualTo(25931.5);
+        assertThat(p.spotAt()).isEqualTo(AFTER);   // read now, not at the last candle
     }
 
     @Test
