@@ -111,31 +111,31 @@ public class NiftyOpeningBreakoutEngine {
         FollowThrough.validate(params);    // followThroughPoints / followThroughMinutes: both or neither
         PrevSessionFilter.from(params);    // openVsPrevRange / prevCandleConfirms (opening range; prevCandleConfirms also previous day)
         if (EntryGuard.from(params).on()   // skipIfGapFilled / maxSwingPoints / swingMinutes / minRvol / rvolDays: also checks them
-                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("skipIfGapFilled, maxSwingPoints and minRvol work with the opening-range, previous-day and CPR breakouts only");
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
-                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
         if ((minRangePoints(params) > 0 || prevRangeMaxPoints(params) > 0)   // the range and yesterday's range, opening range only
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("minRangePoints and prevRangeMaxPoints work with the opening-range breakout only");
         if (maxRangePoints(params) > 0   // also checks the range
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("maxRangePoints works with the opening-range breakout only");
         if (!params.stringOr("openVsPrevRange", "").isBlank() && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("openVsPrevRange works with the opening-range breakout only");
         if (Boolean.parseBoolean(params.stringOr("prevRangeSweep", "false").trim()) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("prevRangeSweep works with the opening-range breakout only");
         if (FollowThrough.enabled(params) && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
-                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("The follow-through exit works with the opening-range breakout only");
         if ((params.doubleOr("earlyExitPoints", 0) > 0 || !params.stringOr("earlyExitCandles", "").isBlank())
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params) || CprEngine.handles(params)
-                || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params)))
+                || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException(EARLY_EXIT_ONLY);
         // The other reference modes check their own parameters too (saving, the description reader, the live runner).
         if (PreviousRangeEngine.handles(params)) PreviousRangeEngine.validateParams(params);
@@ -147,6 +147,7 @@ public class NiftyOpeningBreakoutEngine {
                 && !CupHandleEngine.handles(params))
             throw new IllegalArgumentException("maxPrevRangeRatio and prevRangeDays work with the cup and handle only");
         if (CupHandleEngine.handles(params)) CupHandleEngine.validateParams(params);
+        if (SmcCrtEngine.handles(params)) SmcCrtEngine.validateParams(params);
     }
 
     /**
@@ -156,7 +157,7 @@ public class NiftyOpeningBreakoutEngine {
     public static int warmupDays(Params params) {
         // narrowRangeDays / excludeNarrowRangeDays: the previous-day, CPR and opening-range modes (0 when not set).
         boolean narrowRangeMode = !GapFillEngine.handles(params) && !EmaCrossEngine.handles(params) && !PullbackEngine.handles(params)
-                && !CupHandleEngine.handles(params);
+                && !CupHandleEngine.handles(params) && !SmcCrtEngine.handles(params);
         int n = Math.max(Math.max(Math.max(0, params.intOr("trendSma", 0)),
                 narrowRangeMode ? PreviousRangeEngine.sessionsNeeded(params) : 0),
                 Math.max(EntryGuard.rvolSessions(params),   // minRvol: the slot averages over rvolDays sessions
@@ -426,6 +427,7 @@ public class NiftyOpeningBreakoutEngine {
         if (PullbackEngine.handles(params)) return new PullbackEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         // referenceMode=CUP_HANDLE: break above the morning high after a cup and a shallow handle.
         if (CupHandleEngine.handles(params)) return new CupHandleEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
+        if (SmcCrtEngine.handles(params)) return new SmcCrtEngine().runLive(series, minutes, params, strategyId, now, tradeFrom);
         return run(series, minutes, params, strategyId, now, tradeFrom, false);
     }
 

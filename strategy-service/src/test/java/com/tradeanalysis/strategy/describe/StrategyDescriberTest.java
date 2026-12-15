@@ -68,6 +68,14 @@ class StrategyDescriberTest {
     static final String B = "NIFTY_OPENING_BREAKOUT";
 
     @Test
+    void smcCrtSettingsRoundTripThroughTheDescription() {
+        roundTrip(B, m("referenceMode", "SMC_CRT", "directions", "BOTH", "entryUntil", "13:00", "minGapPoints", "5",
+                "displacementBody", "0.6", "displacementRange", "1", "stopBufferPoints", "5", "maxRiskPoints", "60", "minRewardRisk", "2"));
+        assertThat(StrategyDescriber.describe(B, m("referenceMode", "SMC_CRT", "directions", "CE")))
+                .contains("SMC + CRT: sweep of the 09:15–10:15 range").contains("Stop beyond the sweep.");
+    }
+
+    @Test
     void rangeFiltersAreDescribedAndReadBack() {
         // #592's settings: a 12:00 reference range of 45 minutes, at least 60 points wide, after a session of at most 350.
         Map<String, String> p = m("referenceTime", "12:00", "referenceMinutes", "45", "directions", "BOTH", "initialStop", "MIDPOINT",

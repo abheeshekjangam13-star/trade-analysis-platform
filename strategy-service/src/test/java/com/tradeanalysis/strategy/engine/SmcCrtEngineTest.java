@@ -1,0 +1,109 @@
+package com.tradeanalysis.strategy.engine;
+
+import com.tradeanalysis.common.dto.Candle;
+import com.tradeanalysis.common.dto.Interval;
+import com.tradeanalysis.common.dto.PriceSeries;
+import com.tradeanalysis.common.indicator.Params;
+import com.tradeanalysis.strategy.model.NiftyTradeLog;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** SMC + CRT on hand-made 5-minute candles: the whole setup, one trade a day, and a day with no sweep. */
+class SmcCrtEngineTest {
+
+    static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    static final LocalDate DAY = LocalDate.of(2026, 12, 14);
+    static final Instant NOW = DAY.atTime(16, 0).atZone(IST).toInstant();
+
+    static Candle c(LocalTime t, double o, double h, double l, double cl) {
+        return new Candle(DAY.atTime(t).atZone(IST).toInstant(), BigDecimal.valueOf(o), BigDecimal.valueOf(h), BigDecimal.valueOf(l),
+                BigDecimal.valueOf(cl), 0);
+    }
+
+    static Params p(String... kv) {
+        Map<String, String> m = new HashMap<>();
+        m.put("referenceMode", "SMC_CRT");
+        m.put("directions", "CE");
+        m.put("lots", "2");
+        for (int i = 0; i < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return new Params(new HashMap<>(m));
+    }
+
+    /** One minute candles every minute from 09:15 to 15:25 at {@code price}, so an open trade has nothing to hit. */
+    static PriceSeries minutes(double price) {
+        List<Candle> out = new ArrayList<>();
+        for (LocalTime t = LocalTime.of(9, 15); t.isBefore(LocalTime.of(15, 25)); t = t.plusMinutes(1))
+            out.add(c(t, price, price, price, price));
+        return new PriceSeries("NIFTY 50", Interval.MINUTE_1, out);
+    }
+
+    /**
+     * A long setup: the 10:15 range 60–160; a sweep of 60 at 10:15 closing back inside; displacement to 88 at 10:20; a fair
+     * value gap 75–80 between the sweep candle and the candle after the displacement; a retest at 10:30; a close above 80
+     * at 10:35 (entry 81); stop 53 (the sweep's low less 5); target 160.
+     */
+    static List<Candle> longDay() {
+        List<Candle> bars = new ArrayList<>();
+        bars.add(c(LocalTime.of(9, 15), 80, 160, 60, 80));            // the range's wide first candle
+        for (LocalTime t = LocalTime.of(9, 20); t.isBefore(LocalTime.of(10, 15)); t = t.plusMinutes(5))
+            bars.add(c(t, 80, 90, 70, 80));
+        bars.add(c(LocalTime.of(10, 15), 62, 75, 58, 70));            // sweep of the low, closes back inside
+        bars.add(c(LocalTime.of(10, 20), 70, 97, 69.5, 88));          // displacement: body 18 of 27.5, above the average range
+        bars.add(c(LocalTime.of(10, 25), 88, 93, 80, 92));            // after the displacement: gap 75-80
+        bars.add(c(LocalTime.of(10, 30), 92, 92, 78, 77));            // retest into the gap, closes inside
+        bars.add(c(LocalTime.of(10, 35), 77, 83, 77, 81));            // closes back out above the gap: entry 81
+        for (LocalTime t = LocalTime.of(10, 40); t.isBefore(LocalTime.of(15, 30)); t = t.plusMinutes(5))
+            bars.add(c(t, 81, 82, 80.5, 81));
+        return bars;
+    }
+
+    @Test
+    void aFullSetupTradesOnceAtTheCloseOfTheRetestCandle() {
+        PriceSeries s = new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay());
+        var r = new SmcCrtEngine().run(s, minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        NiftyTradeLog t = r.tradeLogs().get(0);
+        assertThat(t.getEntrySpotPrice()).isEqualTo(81.0);
+        assertThat(t.getOptionType()).isEqualTo("CE");
+        assertThat(t.getEntryTimestamp()).isEqualTo(DAY.atTime(10, 35).atZone(IST).toInstant());
+        assertThat(t.getInitialStopLoss()).isEqualTo(53.0);
+        assertThat(r.days()).extracting(NiftyOpeningBreakoutEngine.DayReport::status).containsExactly("TRADED");
+    }
+
+    @Test
+    void noSweepMeansNoTradeAndAReason() {
+        List<Candle> bars = new ArrayList<>(longDay());
+        bars.set(bars.indexOf(bars.stream().filter(x -> x.timestamp().equals(DAY.atTime(10, 15).atZone(IST).toInstant())).findFirst().orElseThrow()),
+                c(LocalTime.of(10, 15), 80, 85, 78, 82));   // no close back out of the range's low
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("No SMC+CRT setup");
+    }
+
+    @Test
+    void aTargetCloserThanTwiceTheRiskIsSkipped() {
+        // Same day, but the far side of the range is only 100 above the bottom, so the reward (19) is under twice the risk (28).
+        List<Candle> bars = new ArrayList<>(longDay());
+        bars.set(0, c(LocalTime.of(9, 15), 80, 100, 60, 80));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("reward");
+    }
+
+    @Test
+    void theSettingsAreChecked() {
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("entryUntil", "15:00")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("entryUntil");
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("targetPoints", "50")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("far side of the range");
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("displacementBody", "0.1")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("displacementBody");
+        SmcCrtEngine.validateParams(p());   // the defaults are fine
+    }
+}

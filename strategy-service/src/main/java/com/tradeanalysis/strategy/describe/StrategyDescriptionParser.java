@@ -32,6 +32,8 @@ public class StrategyDescriptionParser {
     /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */
     private static final String SMA_CROSS = "\\b\\d{1,3}\\s*/\\s*\\d{1,3}\\s*sma\\b|\\bsma\\s*\\(?\\s*\\d{1,3}\\s*/\\s*\\d{1,3}|\\bsma\\s+cross(over|es|ing)?\\b";
     private static final String CUP_HANDLE = "\\bcup\\s*(and|&|-|n)\\s*handle\\b";
+    /** SMC + CRT: liquidity sweep of the 1-hour range, displacement, fair value gap retest (SmcCrtEngine). */
+    private static final String SMC_CRT = "\\bsmc\\s*(\\+|and|&)?\\s*crt\\b";
     /** 2026-11-08, 08-11-2026, 8 Nov 2026 or 8 November 2026. */
     private static final String DATE = "(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}|\\d{1,2}\\s+[a-z]{3,9}\\s+\\d{4})";
     private static final Map<String, Integer> WORDS = Map.of("one", 1, "two", 2, "three", 3, "four", 4, "five", 5,
@@ -98,6 +100,7 @@ public class StrategyDescriptionParser {
         // Likewise an SMA crossover on CE/PE is the intraday SMA_CROSS engine; a cup and handle is always an option engine.
         if (s.find(SMA_CROSS) && s.find("\\b(ce|pe|calls?|puts?|both\\s+sides)\\b")) return "NIFTY_OPENING_BREAKOUT";
         if (s.find(CUP_HANDLE)) return "NIFTY_OPENING_BREAKOUT";
+        if (s.find(SMC_CRT)) return "NIFTY_OPENING_BREAKOUT";
         if (s.find("\\b(sma|simple moving average|moving[- ]average)\\b.*\\bcross") || s.find("\\b\\d+\\s*/\\s*\\d+\\s*(sma|ma)\\b"))
             return "SMA_CROSSOVER";
         if (s.find("\\brsi\\b")) return "RSI_THRESHOLD";
@@ -243,6 +246,23 @@ public class StrategyDescriptionParser {
             s.match("\\bno\\s+wide[- ]day\\s+skip\\b", m -> s.set("maxPrevRangeRatio", "0", m, "No wide-day skip"));
             s.match("\\bwide[- ]day\\s+average\\s+over\\s+" + NUM + "\\s+(days|sessions)\\b", m -> s.setNum("prevRangeDays", m.group(1), 3, 60, m));
             s.builtin(CUP_HANDLE + "(\\s*:\\s*breakout\\s+from\\s+the\\s+morning\\s+rim\\s+after\\s+a\\s+cup\\s+and\\s+a\\s+shallow\\s+handle)?", "Cup and handle");
+        }
+
+        // ── SMC + CRT: sweep of the 1-hour range, displacement, fair value gap retest (SmcCrtEngine) ──
+        if (s.peek(SMC_CRT)) {
+            s.params.put("referenceMode", "SMC_CRT");
+            s.findings.add(new Finding("referenceMode", "SMC_CRT", "SMC + CRT",
+                    "SMC + CRT: a sweep of the 09:15–10:15 range, a displacement and a fair value gap retest"));
+            s.builtin(SMC_CRT + "\\s*:?\\s*sweep\\s+of\\s+the\\s+09:15[\\u2013-]10:15\\s+range,?\\s+then\\s+displacement\\s+and\\s+a\\s+fair\\s+value\\s+gap\\s+retest\\.?", "SMC + CRT");
+            s.builtin("\\bstop\\s+beyond\\s+the\\s+sweep\\.?", "Stop beyond the sweep");
+            s.builtin("\\btarget\\s+the\\s+far\\s+side\\s+of\\s+the\\s+range\\.?", "Target the far side of the range");
+            s.match("\\bentries\\s+until\\s+" + TIME + "\\.?", m -> s.setTime("entryUntil", m.group(1), m));
+            s.match("\\bgap\\s+at\\s+least\\s*" + NUM + "\\s*points?\\b", m -> s.setNum("minGapPoints", m.group(1), 0, 500, m));
+            s.match("\\bdisplacement\\s+body\\s+at\\s+least\\s*" + NUM + "\\s+of\\s+its\\s+range\\b", m -> s.setNum("displacementBody", m.group(1), 0.3, 0.95, m));
+            s.match("\\bdisplacement\\s+range\\s+at\\s+least\\s*" + NUM + "\\s+times\\s+the\\s+average\\b", m -> s.setNum("displacementRange", m.group(1), 0, 5, m));
+            s.match("\\bstop\\s+buffer\\s*" + NUM + "\\s*points?\\s+beyond\\s+the\\s+sweep\\b", m -> s.setNum("stopBufferPoints", m.group(1), 0, 100, m));
+            s.match("\\bmax\\s+risk\\s*" + NUM + "\\s*points?\\b", m -> s.setNum("maxRiskPoints", m.group(1), 5, 500, m));
+            s.match("\\breward\\s+at\\s+least\\s*" + NUM + "\\s+times\\s+the\\s+risk\\b", m -> s.setNum("minRewardRisk", m.group(1), 1, 5, m));
         }
 
         // ── SMA crossover on 5-min candles (EmaCrossEngine, simple averages) ──

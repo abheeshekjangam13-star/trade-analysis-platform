@@ -132,7 +132,7 @@ public class BacktestEngine {
         // Days already simulated by an earlier run are reused; only the rest are simulated (see BacktestDayCache).
         // The EMA / SMA crossover and the cup and handle (its 20 EMA) carry averages across the whole loaded window, so a
         // day depends on where the window starts: they always run in full.
-        boolean cacheable = !EmaCrossEngine.handles(params) && !CupHandleEngine.handles(params);
+        boolean cacheable = !EmaCrossEngine.handles(params) && !CupHandleEngine.handles(params) && !SmcCrtEngine.handles(params);
         String key = cacheable ? dayCache.key(strategy.getId(), symbol, effective) : null;
         Map<LocalDate, BacktestDayCache.Day> stored = cacheable ? dayCache.load(key, tradeFrom, today.minusDays(1)) : Map.of();
         List<LocalDate> sessions = cacheable && !stored.isEmpty() ? sessions(symbol, tradeFrom, today.minusDays(1), timing) : List.of();
@@ -263,6 +263,9 @@ public class BacktestEngine {
         } else if (CupHandleEngine.handles(params)) {   // referenceMode=CUP_HANDLE: break above the rim after cup and handle
             CupHandleEngine.validateParams(params);
             return new CupHandleEngine().run(series, minutes, params, strategyId, to, tradeFrom);
+        } else if (SmcCrtEngine.handles(params)) {   // referenceMode=SMC_CRT: liquidity sweep, displacement, fair value gap retest
+            SmcCrtEngine.validateParams(params);
+            return new SmcCrtEngine().run(series, minutes, params, strategyId, to, tradeFrom);
         }
         return niftyEngine.run(series, minutes, params, strategyId, to, tradeFrom);
     }

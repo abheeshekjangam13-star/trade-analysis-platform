@@ -107,6 +107,21 @@ public final class StrategyDescriber {
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
             }
+            case "SMC_CRT" -> {
+                out.add(idx + " SMC + CRT: sweep of the 09:15\u201310:15 range, then displacement and a fair value gap retest.");
+                if (dirs.equals("CE")) out.add("CE only.");
+                else if (dirs.equals("PE")) out.add("PE only.");
+                else if (dirs.equals("BOTH")) out.add("Both sides.");
+                out.add("Stop beyond the sweep.");
+                out.add("Target the far side of the range.");
+                if (p.containsKey("entryUntil")) out.add("Entries until " + p.get("entryUntil") + ".");
+                if (p.containsKey("minGapPoints")) out.add("Gap at least " + p.get("minGapPoints") + " points.");
+                if (p.containsKey("displacementBody")) out.add("Displacement body at least " + p.get("displacementBody") + " of its range.");
+                if (p.containsKey("displacementRange")) out.add("Displacement range at least " + p.get("displacementRange") + " times the average.");
+                if (p.containsKey("stopBufferPoints")) out.add("Stop buffer " + p.get("stopBufferPoints") + " points beyond the sweep.");
+                if (p.containsKey("maxRiskPoints")) out.add("Max risk " + p.get("maxRiskPoints") + " points.");
+                if (p.containsKey("minRewardRisk")) out.add("Reward at least " + p.get("minRewardRisk") + " times the risk.");
+            }
             case "CUP_HANDLE" -> {
                 out.add(idx + " cup and handle: breakout from the morning rim after a cup and a shallow handle.");
                 if (dirs.equals("CE")) out.add("CE only.");
