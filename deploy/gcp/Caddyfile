@@ -13,6 +13,16 @@
 		-Server
 	}
 
+	# While the platform restarts (an upgrade), the gateway is unreachable and Caddy answers 503 with this page instead of
+	# a raw error. The app shows its upgrade notice for it, and a page visitor sees the same message.
+	handle_errors {
+		@restarting expression {http.error.status_code} in [502, 503, 504]
+		header @restarting Retry-After "60"
+		header @restarting Cache-Control "no-store"
+		header @restarting Content-Type "text/html; charset=utf-8"
+		respond @restarting `<!doctype html><html lang=en><meta charset=utf-8><title>SysGrow: upgrading</title><body style='font-family:system-ui,sans-serif;padding:48px;max-width:560px;margin:auto;color:#1d2433'><h1>We are upgrading our platform</h1><p>Thank you for your patience, just a few more minutes. This page works again on its own.</p></body>` 503
+	}
+
 	# The API (logins, strategies, trading, Razorpay webhook at /api/payments/webhook) goes to the gateway.
 	handle /api/* {
 		reverse_proxy api-gateway:8080
