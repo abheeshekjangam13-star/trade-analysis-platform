@@ -220,4 +220,22 @@ class SmcCrtEngineTest {
         assertThat(r.tradeLogs()).isEmpty();
         assertThat(r.days().get(0).reason()).startsWith("No SMC+CRT setup");
     }
+
+    @Test
+    void aTrailSetOnTheStrategyMovesTheStopOnceThePriceHasRunPastIt() {
+        // The far side is 260, so the target is out of reach. The price climbs 1 point a minute from 81 to 200 (past
+        // 100 points in favour), then falls back to 150. With trailAfterPoints 100 the stop must have moved above 53.
+        List<Candle> bars = replace(longDay(), LocalTime.of(9, 15), c(LocalTime.of(9, 15), 80, 260, 60, 80));
+        List<Candle> mins = new ArrayList<>();
+        double px = 81;
+        for (LocalTime t = LocalTime.of(9, 15); t.isBefore(LocalTime.of(15, 25)); t = t.plusMinutes(1)) {
+            if (!t.isBefore(LocalTime.of(10, 36))) px = t.isBefore(LocalTime.of(12, 40)) ? Math.min(200, px + 1) : Math.max(150, px - 1);
+            mins.add(c(t, px, px + 0.5, px - 0.5, px));
+        }
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), new PriceSeries("NIFTY 50", Interval.MINUTE_1, mins),
+                p("trailAfterPoints", "100", "trailMinutes", "10", "displacementRange", "0.5"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        assertThat(r.tradeLogs().get(0).getExitReason()).isEqualTo("SL_HIT");
+        assertThat(r.tradeLogs().get(0).getFinalStopLoss()).isGreaterThan(53.0);
+    }
 }
