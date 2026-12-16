@@ -238,4 +238,63 @@ class SmcCrtEngineTest {
         assertThat(r.tradeLogs().get(0).getExitReason()).isEqualTo("SL_HIT");
         assertThat(r.tradeLogs().get(0).getFinalStopLoss()).isGreaterThan(53.0);
     }
+
+    @Test
+    void theRetestMustComeBeforeEntryUntil() {
+        // The close back out is at 10:35; with entryUntil 10:33 that candle is too late: no trade.
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p("entryUntil", "10:33"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+    }
+
+    @Test
+    void aDisplacementOutsideTheSixCandleWindowIsNoSetup() {
+        // The only strong candle is at 10:50, seven candles after the 10:15 sweep: outside the window.
+        List<Candle> bars = new ArrayList<>(longDay());
+        bars = replace(bars, LocalTime.of(10, 20), c(LocalTime.of(10, 20), 70, 71, 69.5, 71));
+        bars = replace(bars, LocalTime.of(10, 25), c(LocalTime.of(10, 25), 71, 72, 70.5, 71.5));
+        bars = replace(bars, LocalTime.of(10, 30), c(LocalTime.of(10, 30), 71.5, 72, 71, 71.8));
+        bars = replace(bars, LocalTime.of(10, 35), c(LocalTime.of(10, 35), 71.8, 72, 71.5, 72));
+        bars = replace(bars, LocalTime.of(10, 40), c(LocalTime.of(10, 40), 72, 72.5, 71.8, 72.2));
+        bars = replace(bars, LocalTime.of(10, 45), c(LocalTime.of(10, 45), 72.2, 72.5, 72, 72.3));
+        bars = replace(bars, LocalTime.of(10, 50), c(LocalTime.of(10, 50), 70, 97, 69.5, 88));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("no strong displacement within 6 candles");
+    }
+
+    @Test
+    void aGapBelowMinGapPointsIsNoSetup() {
+        // The gap is 5 points; a required gap of 50 leaves no setup.
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p("minGapPoints", "50"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("fair value gap");
+    }
+
+    @Test
+    void aStopWiderThanMaxRiskIsSkipped() {
+        // The stop is 28 points from entry; a limit of 20 skips it.
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p("maxRiskPoints", "20"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("points away");
+    }
+
+    @Test
+    void bothDirectionsStillTakeTheLongSetup() {
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p("directions", "BOTH"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        assertThat(r.tradeLogs().get(0).getOptionType()).isEqualTo("CE");
+    }
+
+    @Test
+    void aLiveTradeStillOpenIsReportedAsOpenNotClosed() {
+        // Only candles up to 10:46 and no exit yet: the live run keeps the trade open with its current stop.
+        Instant liveNow = DAY.atTime(10, 46).atZone(IST).toInstant();
+        List<Candle> mins = new ArrayList<>();
+        for (LocalTime t = LocalTime.of(9, 15); t.isBefore(LocalTime.of(10, 46)); t = t.plusMinutes(1)) mins.add(c(t, 81, 81, 81, 81));
+        var r = new SmcCrtEngine().runLive(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, mins), p(), 1L, liveNow, null);
+        assertThat(r.openTrades()).hasSize(1);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.openTrades().get(0).getInitialStopLoss()).isEqualTo(53.0);
+    }
 }
