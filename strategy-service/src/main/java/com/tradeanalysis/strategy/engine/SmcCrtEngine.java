@@ -197,7 +197,7 @@ public class SmcCrtEngine {
                                    Settings cfg, String[] why, int slot) {
         boolean any = false;
         for (int j = sweep + 1; j <= Math.min(sweep + DISPLACEMENT_WITHIN, last - 1); j++) {
-            if (!displacement(bars, avgRange, j, call, cfg)) continue;
+            if (!displacement(bars, avgRange, j, call, cfg, sweepRange(bars, sweep, cfg))) continue;
             any = true;
             Setup s = fromDisplacement(bars, sweep, j, last, rh, call, cfg, why, slot);
             if (s != null) return s;
@@ -258,14 +258,21 @@ public class SmcCrtEngine {
     }
 
     /** Whether the candle is a strong candle in the trade's direction, measured against the candles before it. */
-    static boolean displacement(List<Candle> bars, double[] avgRange, int j, boolean call, Settings cfg) {
+    static boolean displacement(List<Candle> bars, double[] avgRange, int j, boolean call, Settings cfg, double sweepRange) {
         Candle c = bars.get(j);
         double range = c.high().doubleValue() - c.low().doubleValue();
         if (range <= 0) return false;
         double body = Math.abs(c.close().doubleValue() - c.open().doubleValue());
         boolean direction = call ? c.close().doubleValue() > c.open().doubleValue() : c.close().doubleValue() < c.open().doubleValue();
         if (!direction || body < cfg.displacementBody() * range) return false;
+        if (cfg.sizeFromSweep()) return sweepRange <= 0 || range >= cfg.displacementRange() * sweepRange;
         return avgRange[j] == 0 || range >= cfg.displacementRange() * avgRange[j];
+    }
+
+    /** The sweep candle's high-low range: the reference for the size test when displacementSizeRef is SWEEP. */
+    static double sweepRange(List<Candle> bars, int sweep, Settings cfg) {
+        if (!cfg.sizeFromSweep()) return 0;
+        return bars.get(sweep).high().doubleValue() - bars.get(sweep).low().doubleValue();
     }
 
     /** The average high-low range of the {@link #AVG_BARS} candles before each candle (0 with too little history). */
@@ -294,7 +301,7 @@ public class SmcCrtEngine {
     private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
     record Settings(Basics basics, double minGapPoints, double displacementBody, double displacementRange,
-                    double stopBufferPoints, double maxRiskPoints, double minRewardRisk, boolean farSideCloseOnly) {
+                    double stopBufferPoints, double maxRiskPoints, double minRewardRisk, boolean farSideCloseOnly, boolean sizeFromSweep) {
 
         static Settings from(Params p) {
             Basics b = Basics.from(p, "SMC+CRT");
@@ -334,7 +341,10 @@ public class SmcCrtEngine {
             String far = p.stringOr("farSideRule", "STRICT").trim().toUpperCase(Locale.ROOT);
             if (!far.equals("STRICT") && !far.equals("CLOSE_BEYOND"))
                 throw new IllegalArgumentException("farSideRule must be STRICT or CLOSE_BEYOND: " + far);
-            return new Settings(withUntil, gap, body, range, buffer, risk, rr, far.equals("CLOSE_BEYOND"));
+            String ref = p.stringOr("displacementSizeRef", "AVERAGE").trim().toUpperCase(Locale.ROOT);
+            if (!ref.equals("AVERAGE") && !ref.equals("SWEEP"))
+                throw new IllegalArgumentException("displacementSizeRef must be AVERAGE or SWEEP: " + ref);
+            return new Settings(withUntil, gap, body, range, buffer, risk, rr, far.equals("CLOSE_BEYOND"), ref.equals("SWEEP"));
         }
     }
 }
