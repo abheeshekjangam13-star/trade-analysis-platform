@@ -329,9 +329,32 @@ class SmcCrtEngineTest {
 
     @Test
     void theApprovedDefaultsAreGapThreeAndSizeOne() {
-        // Option 2 of the product owner's ruling: gap 3, displacement size 1.0 times the average range, body 0.6.
-        SmcCrtEngine.validateParams(p());
-        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p(), 1L, NOW, null);
-        assertThat(r.tradeLogs()).hasSize(1);
+        // Option 2 of the product owner's ruling: gap 3, displacement size 1.0 times the average range, body 0.6, far side on a touch.
+        var cfg = SmcCrtEngine.Settings.from(p());
+        assertThat(cfg.minGapPoints()).isEqualTo(3.0);
+        assertThat(cfg.displacementRange()).isEqualTo(1.0);
+        assertThat(cfg.displacementBody()).isEqualTo(0.6);
+        assertThat(cfg.farSideCloseOnly()).isFalse();
+        assertThat(cfg.sizeFromSweep()).isFalse();
+    }
+
+    @Test
+    void closeBeyondLetsAWickThroughTheFarSideCountAsNotReached() {
+        // The 10:25 candle wicks to 165, through the 160 far side, but closes at 92: STRICT skips it, CLOSE_BEYOND trades.
+        List<Candle> bars = replace(longDay(), LocalTime.of(10, 25), c(LocalTime.of(10, 25), 88, 165, 80, 92));
+        var strict = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(strict.tradeLogs()).isEmpty();
+        var beyond = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p("farSideRule", "CLOSE_BEYOND"), 1L, NOW, null);
+        assertThat(beyond.tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void theSweepCandleSizeReferenceAcceptsAnDisplacementTheAverageRejects() {
+        // The displacement candle is 18.5 points: above the sweep candle's 17, below the 20-candle average (about 26 here).
+        List<Candle> bars = replace(longDay(), LocalTime.of(10, 20), c(LocalTime.of(10, 20), 70, 88.5, 70, 84));
+        var avg = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(avg.tradeLogs()).isEmpty();
+        var sweep = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p("displacementSizeRef", "SWEEP"), 1L, NOW, null);
+        assertThat(sweep.tradeLogs()).hasSize(1);
     }
 }

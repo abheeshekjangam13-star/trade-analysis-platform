@@ -37,7 +37,9 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  *
  * Selected by {@code referenceMode=SMC_CRT}; see {@link BacktestEngine}. Parameters: those of {@link FixedStopTrade.Basics}
  * (directions default BOTH), entryUntil, minGapPoints, displacementBody, displacementRange, stopBufferPoints,
- * maxRiskPoints, minRewardRisk. targetPoints is not used: the target is the range's opposite side.
+ * maxRiskPoints, minRewardRisk, farSideRule (STRICT: a touch of the far side counts; CLOSE_BEYOND: only a close beyond it),
+ * displacementSizeRef (AVERAGE: against the 20-candle average range; SWEEP: against the sweep candle's range).
+ * targetPoints is not used: the target is the range's opposite side.
  */
 @Component
 public class SmcCrtEngine {
