@@ -184,8 +184,8 @@ class SmcCrtEngineTest {
 
     @Test
     void aFarSideTouchBeforeTheSweepMeansNoTrade() {
-        // The 10:15 candle reaches 165, through the 160 far side, without sweeping; the sweep is at 10:20. The setup
-        // would otherwise trade at 81, so only the pre-sweep check makes this no trade.
+        // The 10:15 candle reaches 165, through the 160 far side, without sweeping; the sweep is at 10:20. The reason
+        // asserted below is the pre-sweep one, so the check is what makes this no trade.
         List<Candle> bars = new ArrayList<>();
         for (Candle x : longDay()) if (istTimeOf(x).isBefore(LocalTime.of(10, 15))) bars.add(x);
         bars.add(c(LocalTime.of(10, 15), 85, 165, 84, 85));
