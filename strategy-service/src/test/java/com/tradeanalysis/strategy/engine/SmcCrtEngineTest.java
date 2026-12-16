@@ -306,4 +306,15 @@ class SmcCrtEngineTest {
         assertThat(r.tradeLogs()).isEmpty();
         assertThat(r.openTrades().get(0).getInitialStopLoss()).isEqualTo(53.0);
     }
+
+    @Test
+    void aRetestCandleThatTouchesAndClosesOutIsTheEntry() {
+        // Product ruling: a single candle that touches the gap and closes back out is a valid entry. The 10:30 candle
+        // trades down to the gap (78, inside 75-80) and closes at 82, above its top: entry at 10:30, not 10:35.
+        List<Candle> bars = replace(longDay(), LocalTime.of(10, 30), c(LocalTime.of(10, 30), 92, 92, 78, 82));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(82), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        assertThat(r.tradeLogs().get(0).getEntryTimestamp()).isEqualTo(DAY.atTime(10, 30).atZone(IST).toInstant());
+        assertThat(r.tradeLogs().get(0).getEntrySpotPrice()).isEqualTo(82.0);
+    }
 }
