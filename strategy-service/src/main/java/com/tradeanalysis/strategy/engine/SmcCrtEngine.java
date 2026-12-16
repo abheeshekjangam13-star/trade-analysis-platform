@@ -311,11 +311,11 @@ public class SmcCrtEngine {
                 throw new IllegalArgumentException("entryUntil must be 10:30-14:00 for SMC+CRT: " + until);
             Basics withUntil = new Basics(b.lots(), b.lotSize(), b.underlying(), b.allowCe(), b.allowPe(), 0, 0, until,
                     b.skipDays(), b.costPerTrade(), b.protect());
-            double gap = p.doubleOr("minGapPoints", 5);
+            double gap = p.doubleOr("minGapPoints", 3);
             if (gap < 0 || gap > 500) throw new IllegalArgumentException("minGapPoints must be 0-500: " + gap);
             double body = p.doubleOr("displacementBody", 0.6);
             if (body < 0.3 || body > 0.95) throw new IllegalArgumentException("displacementBody must be 0.3-0.95 of the candle's range: " + body);
-            double range = p.doubleOr("displacementRange", 1.0);
+            double range = p.doubleOr("displacementRange", 0.7);
             if (range < 0 || range > 5) throw new IllegalArgumentException("displacementRange must be 0 (no size test) to 5 times the average range: " + range);
             double buffer = p.doubleOr("stopBufferPoints", 5);
             if (buffer < 0 || buffer > 100) throw new IllegalArgumentException("stopBufferPoints must be 0-100: " + buffer);
