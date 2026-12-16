@@ -156,6 +156,15 @@ class SmcCrtEngineTest {
     }
 
     @Test
+    void rangeAndCupSettingsAreRefusedToo() {
+        for (String key : List.of("minRangePoints", "maxRangePoints", "targetR", "maxPrevRangeRatio", "cupMinPoints")) {
+            assertThatThrownBy(() -> SmcCrtEngine.validateParams(p(key, "60")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(key);
+        }
+        SmcCrtEngine.validateParams(p("initialStop", "MIDPOINT", "minRangePoints", "0", "targetR", "0"));
+    }
+
+    @Test
     void moreSettingsThatThisStrategyDoesNotReadAreRefusedAndOffValuesAreFine() {
         for (String key : List.of("gapFilter", "referenceMinutes", "maxTradesPerDay", "entryFrom", "onlyOn", "breakBufferPoints")) {
             assertThatThrownBy(() -> SmcCrtEngine.validateParams(p(key, "1")))
