@@ -121,6 +121,8 @@ public final class StrategyDescriber {
                 if (p.containsKey("stopBufferPoints")) out.add("Stop buffer " + p.get("stopBufferPoints") + " points beyond the sweep.");
                 if (p.containsKey("maxRiskPoints")) out.add("Max risk " + p.get("maxRiskPoints") + " points.");
                 if (p.containsKey("minRewardRisk")) out.add("Reward at least " + p.get("minRewardRisk") + " times the risk.");
+                if ("CLOSE_BEYOND".equalsIgnoreCase(p.get("farSideRule"))) out.add("Far side counts only on a close beyond it.");
+                if ("SWEEP".equalsIgnoreCase(p.get("displacementSizeRef"))) out.add("Displacement size measured against the sweep candle.");
             }
             case "CUP_HANDLE" -> {
                 out.add(idx + " cup and handle: breakout from the morning rim after a cup and a shallow handle.");

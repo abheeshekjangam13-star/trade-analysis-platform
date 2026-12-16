@@ -263,6 +263,8 @@ public class StrategyDescriptionParser {
             s.match("\\bstop\\s+buffer\\s*" + NUM + "\\s*points?\\s+beyond\\s+the\\s+sweep\\b", m -> s.setNum("stopBufferPoints", m.group(1), 0, 100, m));
             s.match("\\bmax\\s+risk\\s*" + NUM + "\\s*points?\\b", m -> s.setNum("maxRiskPoints", m.group(1), 5, 500, m));
             s.match("\\breward\\s+at\\s+least\\s*" + NUM + "\\s+times\\s+the\\s+risk\\b", m -> s.setNum("minRewardRisk", m.group(1), 1, 5, m));
+            s.match("\\bfar\\s+side\\s+counts\\s+only\\s+on\\s+a\\s+close\\s+beyond\\s+it\\.?", m -> s.set("farSideRule", "CLOSE_BEYOND", m, null));
+            s.match("\\bdisplacement\\s+size\\s+measured\\s+against\\s+the\\s+sweep\\s+candle\\.?", m -> s.set("displacementSizeRef", "SWEEP", m, null));
         }
 
         // ── SMA crossover on 5-min candles (EmaCrossEngine, simple averages) ──

@@ -317,4 +317,21 @@ class SmcCrtEngineTest {
         assertThat(r.tradeLogs().get(0).getEntryTimestamp()).isEqualTo(DAY.atTime(10, 30).atZone(IST).toInstant());
         assertThat(r.tradeLogs().get(0).getEntrySpotPrice()).isEqualTo(82.0);
     }
+
+    @Test
+    void theNewRuleSettingsAcceptTheirValuesAndRefuseOthers() {
+        SmcCrtEngine.validateParams(p("farSideRule", "CLOSE_BEYOND", "displacementSizeRef", "SWEEP"));
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("farSideRule", "MAYBE")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("farSideRule");
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("displacementSizeRef", "CANDLE")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("displacementSizeRef");
+    }
+
+    @Test
+    void theApprovedDefaultsAreGapThreeAndSizeOne() {
+        // Option 2 of the product owner's ruling: gap 3, displacement size 1.0 times the average range, body 0.6.
+        SmcCrtEngine.validateParams(p());
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+    }
 }

@@ -68,6 +68,11 @@ class StrategyDescriberTest {
     static final String B = "NIFTY_OPENING_BREAKOUT";
 
     @Test
+    void smcCrtFarSideAndSizeReferenceRoundTrip() {
+        roundTrip(B, m("referenceMode", "SMC_CRT", "directions", "BOTH", "farSideRule", "CLOSE_BEYOND", "displacementSizeRef", "SWEEP"));
+    }
+
+    @Test
     void smcCrtSettingsRoundTripThroughTheDescription() {
         roundTrip(B, m("referenceMode", "SMC_CRT", "directions", "BOTH", "entryUntil", "13:00", "minGapPoints", "5",
                 "displacementBody", "0.6", "displacementRange", "1", "stopBufferPoints", "5", "maxRiskPoints", "60", "minRewardRisk", "2"));
