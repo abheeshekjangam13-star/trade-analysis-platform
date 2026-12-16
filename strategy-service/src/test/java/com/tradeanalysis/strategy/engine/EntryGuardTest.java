@@ -38,7 +38,7 @@ class EntryGuardTest {
         Candle breakout = bar(9, 25, 24010, 24130, 24005, 24120);
         List<Candle> day = List.of(OPEN, dip, breakout);
         EntryGuard g = guard("skipIfGapFilled", "true");
-        assertThat(g.refusal(day, breakout, true, 24000.0)).startsWith("Gap filled: the index traded 23995.00, at or below the previous close 24000.00");
+        assertThat(g.refusal(day, breakout, true, 24000.0)).startsWith("Gap filled: the index traded 23995.00, at or below yesterday's last price 24000.00");
         assertThat(g.refusal(day, breakout, false, 24000.0)).isNull();   // a PE on a gap-up day: not this rule
         assertThat(g.refusal(day, breakout, true, null)).isNull();       // no previous close: no gap to fill
         // Not filled yet at the breakout: a later fill doesn't count.
@@ -53,7 +53,7 @@ class EntryGuardTest {
         Candle breakdown = bar(9, 25, 23990, 23995, 23880, 23890);
         List<Candle> day = List.of(open, pop, breakdown);
         EntryGuard g = guard("skipIfGapFilled", "true");
-        assertThat(g.refusal(day, breakdown, false, 24000.0)).contains("at or above the previous close 24000.00").contains("PE");
+        assertThat(g.refusal(day, breakdown, false, 24000.0)).contains("at or above yesterday's last price 24000.00").contains("PE");
         assertThat(g.refusal(List.of(open, bar(9, 20, 23920, 23999, 23910, 23990), breakdown), breakdown, false, 24000.0)).isNull();
     }
 

@@ -141,6 +141,33 @@ public final class EntryGuard {
     }
 
     /**
+     * The gap-fill rule (skipIfGapFilled), shared by {@link #refusal} and the Trading page: on a day that opened at
+     * {@code open} beyond {@code prevClose} in {@code call}'s direction (CE: a gap up), the first of {@code candles}
+     * starting before {@code until} whose low (CE) / high (PE) reached the previous close; null when none did, the day
+     * has no such gap, or the rule is off.
+     */
+    private Candle filledBy(List<Candle> candles, boolean call, Double prevClose, double open, Instant until) {
+        if (!gapFilled || prevClose == null) return null;
+        if (call ? !(open > prevClose) : !(open < prevClose)) return null;
+        for (Candle c : candles) {
+            if (until != null && !c.timestamp().isBefore(until)) break;
+            if (call ? c.low().doubleValue() <= prevClose : c.high().doubleValue() >= prevClose) return c;
+        }
+        return null;
+    }
+
+    /**
+     * skipIfGapFilled, for the Trading page: why {@code call}'s side is off for the rest of today because today's gap in
+     * its direction (from the 09:15 {@code open}) has already filled back to the previous close in {@code daySoFar}
+     * (completed candles), or null.
+     */
+    public String gapFilledOff(List<Candle> daySoFar, boolean call, Double prevClose, double open) {
+        if (filledBy(daySoFar, call, prevClose, open, null) == null) return null;
+        return "the gap " + (call ? "up" : "down") + " filled back to yesterday's last price "
+                + NiftyOpeningBreakoutEngine.DaySides.pts(prevClose) + (call ? ", so no CE for the rest of the day" : ", so no PE for the rest of the day");
+    }
+
+    /**
      * Why this breakout entry is refused, or null when it may enter.
      *
      * @param day       today's 5-min candles in time order (from 09:15)
@@ -159,18 +186,11 @@ public final class EntryGuard {
      */
     public String refusal(List<Candle> day, Candle entry, boolean call, Double prevClose, Duration length) {
         Instant close = entry.timestamp().plus(length);
-        if (gapFilled && prevClose != null && !day.isEmpty()) {
-            double open = day.get(0).open().doubleValue();
-            boolean gapUp = open > prevClose, gapDown = open < prevClose;
-            if (call ? gapUp : gapDown) {
-                for (Candle c : day) {
-                    if (!c.timestamp().isBefore(close)) break;
-                    double px = call ? c.low().doubleValue() : c.high().doubleValue();
-                    if (call ? px <= prevClose : px >= prevClose)
-                        return String.format("Gap filled: the index traded %.2f, %s the previous close %.2f, before the %s breakout",
-                                px, call ? "at or below" : "at or above", prevClose, call ? "CE" : "PE");
-                }
-            }
+        Candle fill = day.isEmpty() ? null : filledBy(day, call, prevClose, day.get(0).open().doubleValue(), close);
+        if (fill != null) {
+            double px = call ? fill.low().doubleValue() : fill.high().doubleValue();
+            return String.format("Gap filled: the index traded %.2f, %s yesterday's last price %.2f, before the %s breakout",
+                    px, call ? "at or below" : "at or above", prevClose, call ? "CE" : "PE");
         }
         if (maxSwing > 0) {
             Instant from = close.minus(Duration.ofMinutes(swingMinutes));

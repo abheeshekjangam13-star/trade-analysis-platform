@@ -364,6 +364,35 @@ class StrategyDescriptionParserTest {
     }
 
     @Test
+    void emaPointsGapDropsTheWholeGapFilterRatherThanRunningAtZero() {
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days of 20 points or more.");
+        assertThat(r.parameters()).doesNotContainKeys("gapFilter", "gapPct", "gapPoints");
+        assertThat(r.warnings()).anySatisfy(w -> assertThat(w).contains("points gap was dropped"));
+    }
+
+    @Test
+    void aPointsGapOnAnEmaStrategyWarnsOnce() {
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Only on gap-up days of 20 points or more.");
+        assertThat(r.warnings()).filteredOn(w -> w.contains("gap")).hasSize(1);
+    }
+
+    @Test
+    void aGapFilterIsDroppedForTheSmaCrossoverWithAWarning() {
+        var r = parse("Nifty 50 SMA 20/50 crossover on 5-minute closes. CE only. Only on gap-up days above 0.5%.");
+        assertThat(r.parameters()).doesNotContainKeys("gapFilter", "gapPct");
+        assertThat(r.warnings()).anySatisfy(w -> assertThat(w).contains("\"gapFilter\" is not used by the SMA crossover"));
+    }
+
+    @Test
+    void retestBreakoutSlowEmaStopAndTargetRAreRead() {
+        // The exact sentences StrategyDescriber writes for these settings.
+        var r = parse("Nifty 50 9/21 EMA crossover on 5-minute closes. CE only. Enter on a retest of the fast EMA, then a breakout "
+                + "above the retest candle's high. Retest within 12 candles of the cross. Stop at the slow EMA. Target 2 R.");
+        assertThat(r.parameters()).containsAllEntriesOf(Map.of("referenceMode", "EMA_CROSS", "fastEma", "9", "slowEma", "21",
+                "directions", "CE", "entryMode", "RETEST_BREAKOUT", "retestWindow", "12", "stopMode", "SLOW_EMA", "targetR", "2"));
+    }
+
+    @Test
     void emaCrossoverBuysOptionsAndReadsAStartTime() {
         var r = parse("Nifty 5-min EMA 9/21 crossover, both CE and PE. Buy CE when the 9 EMA crosses above the 21 EMA, PE when it crosses "
                 + "below. No entries before 09:45 and no new entries after 14:00. 1 trade per day. Stop at the low (CE) / high (PE) of the "
@@ -397,6 +426,18 @@ class StrategyDescriptionParserTest {
         // The CPR width ("wider than 0.15%") is a different setting.
         assertThat(parse("Nifty CPR breakout, both CE and PE, CPR wider than 0.15%. Target 80 points. 4 lots.").parameters())
                 .doesNotContainKey("maxRangePoints");
+    }
+
+    @Test
+    void rangeFiltersFromEverydayWording() {
+        var r = parse("Nifty opening range breakout at 12:00, 45 minutes, both sides. Skip ranges under 60 points. "
+                + "Skip if yesterday's range was over 350 points. Target 2R.");
+        assertThat(r.parameters()).containsEntry("minRangePoints", "60").containsEntry("prevRangeMaxPoints", "350")
+                .containsEntry("targetR", "2").doesNotContainKey("maxRangePoints").doesNotContainKey("targetPoints");
+        assertThat(parse("Nifty 15-min opening range breakdown, PE only, opening range at least 50 points.").parameters())
+                .containsEntry("minRangePoints", "50").doesNotContainKey("maxRangePoints");
+        assertThat(parse("Nifty 15-min opening range breakdown, PE only. Skip the day after a day wider than 5000 points.").warnings())
+                .anySatisfy(w -> assertThat(w).contains("prevRangeMaxPoints 5000 is outside"));
     }
 
     @Test

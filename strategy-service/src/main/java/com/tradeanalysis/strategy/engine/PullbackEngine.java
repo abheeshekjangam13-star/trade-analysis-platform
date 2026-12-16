@@ -122,7 +122,7 @@ public class PullbackEngine {
                     : cfg.extension() ? (call ? setup.pullback() + leg : setup.pullback() - leg)
                     : setup.legEnd();
             if (call ? target <= entrySpot : target >= entrySpot) {
-                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "Entry already past the target", 0));
+                days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_TRADE", "Skipped: price was already past the target at entry", 0));
                 continue;
             }
 
@@ -176,17 +176,20 @@ public class PullbackEngine {
             if (call == null) {
                 if (close < orLow && b.allowPe()) { call = false; start = dayHigh; end = lo; }
                 else if (close > orHigh && b.allowCe()) { call = true; start = dayLow; end = hi; }
-                if (call != null) reason = "No pullback into the " + pct(cfg.pullbackMin()) + "–" + pct(cfg.pullbackMax()) + "% zone rolled over before " + b.entryUntil();
+                if (call != null) reason = "No pullback into the " + pct(cfg.pullbackMin()) + "–" + pct(cfg.pullbackMax()) + "% zone turned back before " + b.entryUntil();
                 continue;
             }
             double leg = Math.abs(start - end);
             // 1. Roll-over: a close beyond the pullback candle's far side, with the leg and the retracement in bounds.
             if (pbIdx >= 0 && i > pbIdx) {
-                double retrace = leg == 0 ? 0 : Math.abs(pb - end) / leg;
+                // The rolling candle's own extreme counts too: one that first pushed the pullback past the zone (or the
+                // cancel level) and then closed back is not an entry.
+                double pbNow = call ? Math.min(pb, lo) : Math.max(pb, hi);
+                double retrace = leg == 0 ? 0 : Math.abs(pbNow - end) / leg;
                 Candle pc = day.get(pbIdx);
                 boolean rolled = call ? close > pc.high().doubleValue() : close < pc.low().doubleValue();
                 if (rolled && leg >= cfg.legMinPoints() && retrace >= cfg.pullbackMin() && retrace <= cfg.pullbackMax())
-                    return new Setup(i, call, start, end, pb, retrace, null);
+                    return new Setup(i, call, start, end, pbNow, retrace, null);
             }
             // 2. Otherwise the candle extends the leg (restarting the pullback) or deepens the pullback.
             if (call ? hi > end : lo < end) { end = call ? hi : lo; pb = Double.NaN; pbIdx = -1; continue; }
@@ -203,29 +206,48 @@ public class PullbackEngine {
         return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
     }
 
+    /** Opening-range settings this engine doesn't read, with their names in the strategy form. */
+    private static final Map<String, String> UNUSED = new LinkedHashMap<>(Map.of(
+            "referenceTime", "Reference candle", "trendSma", "Trend filter", "failedBreakoutPoints", "Failed-breakout exit",
+            "narrowRangeDays", "Only after a quiet day"));
+
+    private static String trim(double v) {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
+    }
+
     record Settings(Basics basics, int referenceMinutes, double legMinPoints, double pullbackMin, double pullbackMax,
                     double pullbackCancel, double stopBufferPoints, boolean extension, double targetR) {
         static Settings from(Params p) {
             Basics b = Basics.from(p, "pullback");
             int ref = p.intOr("referenceMinutes", 15);
-            if (ref < 5 || ref > 60 || ref % 5 != 0) throw new IllegalArgumentException("referenceMinutes must be a multiple of 5 from 5 to 60: " + ref);
+            if (ref < 5 || ref > 60 || ref % 5 != 0) throw new IllegalArgumentException("Reference range (minutes) must be a multiple of 5 from 5 to 60, not " + ref);
             double leg = p.doubleOr("legMinPoints", 80);
-            if (leg <= 0 || leg > 3000) throw new IllegalArgumentException("legMinPoints must be above 0 and at most 3000: " + leg);
+            if (leg <= 0 || leg > 3000) throw new IllegalArgumentException("Min leg must be above 0 and at most 3,000 points, not " + trim(leg));
             double min = p.doubleOr("pullbackMin", 0.382), max = p.doubleOr("pullbackMax", 0.618), cancel = p.doubleOr("pullbackCancel", 0.786);
-            if (min <= 0 || min >= max) throw new IllegalArgumentException("pullbackMin must be above 0 and below pullbackMax: " + min);
-            if (max >= cancel) throw new IllegalArgumentException("pullbackMax must be below pullbackCancel: " + max);
-            if (cancel > 1) throw new IllegalArgumentException("pullbackCancel must be at most 1 (the whole leg): " + cancel);
+            if (min <= 0 || min >= max) throw new IllegalArgumentException("Pullback zone from must be above 0 and below Pullback zone to, not " + trim(min));
+            if (max >= cancel) throw new IllegalArgumentException("Pullback zone to must be below Cancel past, not " + trim(max));
+            if (cancel > 1) throw new IllegalArgumentException("Cancel past must be at most 1 (the whole leg), not " + trim(cancel));
             double buffer = p.doubleOr("stopBufferPoints", 5);
-            if (buffer < 0 || buffer > 500) throw new IllegalArgumentException("stopBufferPoints must be 0 to 500: " + buffer);
+            if (buffer < 0 || buffer > 500) throw new IllegalArgumentException("Stop buffer must be 0 to 500 points, not " + trim(buffer));
             String tgt = p.stringOr("pullbackTarget", "LEG_LOW").trim().toUpperCase(Locale.ROOT);
             if (tgt.isEmpty()) tgt = "LEG_LOW";
             if (!Set.of("LEG_LOW", "EXTENSION").contains(tgt))
-                throw new IllegalArgumentException("pullbackTarget must be LEG_LOW (the leg's end) or EXTENSION (a 1:1 repeat of the leg): " + tgt);
+                throw new IllegalArgumentException("Pullback target must be the leg's end (LEG_LOW) or a 1:1 repeat of the leg (EXTENSION), not " + tgt);
             double r = p.doubleOr("targetR", 0);
-            if (r < 0 || r > 20) throw new IllegalArgumentException("targetR must be 0 (off) to 20: " + r);
-            if (r > 0 && b.targetPoints() > 0) throw new IllegalArgumentException("Set targetPoints or targetR, not both");
+            if (r < 0 || r > 20) throw new IllegalArgumentException("Target (× risk) must be 0 (off) to 20, not " + trim(r));
+            if (r > 0 && b.targetPoints() > 0) throw new IllegalArgumentException("Set Target in points or in × risk, not both");
+            if ((r > 0 || b.targetPoints() > 0) && !p.stringOr("pullbackTarget", "").isBlank())
+                throw new IllegalArgumentException("Pullback target is used only without a Target: clear one of them");
+            // Opening-range settings this engine doesn't use: refused rather than silently ignored.
+            if (p.doubleOr("earlyExitPoints", 0) > 0 || !p.stringOr("earlyExitCandles", "").isBlank())
+                throw new IllegalArgumentException(NiftyOpeningBreakoutEngine.EARLY_EXIT_ONLY);
+            for (Map.Entry<String, String> k : UNUSED.entrySet())
+                if (!p.stringOr(k.getKey(), "").isBlank())
+                    throw new IllegalArgumentException(k.getValue() + " (" + k.getKey() + ") isn't used by the pullback strategy: clear it");
+            if (Boolean.parseBoolean(p.stringOr("prevCandleConfirms", "false").trim()))
+                throw new IllegalArgumentException("Yesterday's candle confirms (prevCandleConfirms) isn't used by the pullback strategy: clear it");
             if (!p.stringOr("entryFrom", "").isBlank())
-                throw new IllegalArgumentException("The pullback strategy looks for entries from the end of the opening range: remove entryFrom");
+                throw new IllegalArgumentException("Entry from isn't used by the pullback strategy (it looks for entries from the end of the opening range): clear it");
             return new Settings(b, ref, leg, min, max, cancel, buffer, tgt.equals("EXTENSION"), r);
         }
     }

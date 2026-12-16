@@ -41,6 +41,12 @@ public class StrategyPreviewController {
         this.strategies = strategies; this.marketData = marketData; this.clock = clock;
     }
 
+    /** NSE's official close after 15:30, the price the Trading page shows then (absent in tests and without Kite). */
+    private com.tradeanalysis.strategy.trading.StrategyStatusService status;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void useStatus(com.tradeanalysis.strategy.trading.StrategyStatusService status) { this.status = status; }
+
     @GetMapping("/api/strategies/{id}/preview")
     @Operation(summary = "Estimated capital used, profit at target and loss at stop if this NIFTY strategy trades now "
             + "(maxStopPoints or maxLossAmount in ₹: try a Max SL without saving it)")
@@ -71,7 +77,9 @@ public class StrategyPreviewController {
 
         Instant now = clock.instant();
         Candle last = latest(u.indexSymbol);
-        double spot = last.close().doubleValue();
+        // After the close: NSE's official close, as on the Trading page; else the last 5-minute candle's close.
+        Double official = status == null ? null : status.officialClose(u.indexSymbol, now);
+        double spot = official != null ? official : last.close().doubleValue();
         Candle vixNow = latestOrNull(VIX);
         boolean ivAssumed = vixNow == null;
         double iv = (ivAssumed ? DEFAULT_IV : vixNow.close().doubleValue() / 100) * volatilityFactor(u);
@@ -147,7 +155,7 @@ public class StrategyPreviewController {
             notes.add("Target " + trim(targetR) + "× the risk: the points depend on each day's stop (entry to stop), so the profit at "
                     + "the target isn't known in advance. Set \"Max SL (points)\" to fix the stop and see it.");
         else if (target <= 0) notes.add("No target set: the trade runs until the stop or the 15:20 square-off.");
-        return new Preview(id, capital, round2(spot), last.timestamp(), Math.round(iv * 1000) / 1000.0, ivAssumed, expiry,
+        return new Preview(id, capital, round2(spot), official != null ? now : last.timestamp(), Math.round(iv * 1000) / 1000.0, ivAssumed, expiry,
                 Math.round(years * 365 * 10) / 10.0, cost, legs, notes, maxLossAmount, pointsForAmount,
                 lots, lotSize, maxLots, round(perLot));
     }

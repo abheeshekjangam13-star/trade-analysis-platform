@@ -32,6 +32,8 @@ public class StrategyDescriptionParser {
     /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */
     private static final String SMA_CROSS = "\\b\\d{1,3}\\s*/\\s*\\d{1,3}\\s*sma\\b|\\bsma\\s*\\(?\\s*\\d{1,3}\\s*/\\s*\\d{1,3}|\\bsma\\s+cross(over|es|ing)?\\b";
     private static final String CUP_HANDLE = "\\bcup\\s*(and|&|-|n)\\s*handle\\b";
+    /** SMC + CRT: liquidity sweep of the 1-hour range, displacement, fair value gap retest (SmcCrtEngine). */
+    private static final String SMC_CRT = "\\bsmc\\s*(\\+|and|&)?\\s*crt\\b";
     /** 2026-11-08, 08-11-2026, 8 Nov 2026 or 8 November 2026. */
     private static final String DATE = "(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}|\\d{1,2}\\s+[a-z]{3,9}\\s+\\d{4})";
     private static final Map<String, Integer> WORDS = Map.of("one", 1, "two", 2, "three", 3, "four", 4, "five", 5,
@@ -98,6 +100,7 @@ public class StrategyDescriptionParser {
         // Likewise an SMA crossover on CE/PE is the intraday SMA_CROSS engine; a cup and handle is always an option engine.
         if (s.find(SMA_CROSS) && s.find("\\b(ce|pe|calls?|puts?|both\\s+sides)\\b")) return "NIFTY_OPENING_BREAKOUT";
         if (s.find(CUP_HANDLE)) return "NIFTY_OPENING_BREAKOUT";
+        if (s.find(SMC_CRT)) return "NIFTY_OPENING_BREAKOUT";
         if (s.find("\\b(sma|simple moving average|moving[- ]average)\\b.*\\bcross") || s.find("\\b\\d+\\s*/\\s*\\d+\\s*(sma|ma)\\b"))
             return "SMA_CROSSOVER";
         if (s.find("\\brsi\\b")) return "RSI_THRESHOLD";
@@ -148,6 +151,16 @@ public class StrategyDescriptionParser {
                 m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
         s.match("\\b(?:opening\\s+)?range\\s+(?:of\\s+)?(?:at\\s+most|up\\s+to|no\\s+more\\s+than|<=|≤)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
                 m -> s.setNum("maxRangePoints", m.group(1), 1, 2000, m));
+        // Narrowest range to trade on (minRangePoints): "Skip ranges under 60 points", "opening range at least 60 points".
+        s.match("\\b(?:skip|avoid)\\s+(?:the\\s+)?(?:days?\\s+(?:when|with)\\s+(?:the\\s+|an?\\s+)?)?(?:opening\\s+|reference\\s+)?ranges?\\s+(?:is\\s+)?"
+                        + "(?:under|below|narrower\\s+than|less\\s+than|smaller\\s+than|<)\\s*" + NUM + "\\s*(?:points?|pts?)\\b"
+                        + "|\\b(?:opening\\s+|reference\\s+)?range\\s+(?:of\\s+)?at\\s+least\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("minRangePoints", m.group(1) != null ? m.group(1) : m.group(2), 1, 2000, m));
+        // Widest previous session to trade after (prevRangeMaxPoints): "Skip the day after a session wider than 350 points",
+        // "skip if yesterday's range is over 350 points".
+        s.match("\\bskip\\s+the\\s+day\\s+after\\s+an?\\s+(?:session|day)\\s+(?:wider|bigger|larger)\\s+than\\s*" + NUM + "\\s*(?:points?|pts?)\\b"
+                        + "|\\bskip\\s+(?:the\\s+day\\s+)?(?:if|when)\\s+yesterday['’]?s\\s+range\\s+(?:is\\s+|was\\s+)?(?:over|above|wider\\s+than|more\\s+than)\\s*" + NUM + "\\s*(?:points?|pts?)\\b",
+                m -> s.setNum("prevRangeMaxPoints", m.group(1) != null ? m.group(1) : m.group(2), 1, 3000, m));
 
         // Entry guards (skipIfGapFilled, maxSwingPoints / swingMinutes; see EntryGuard), read before the reference modes:
         // "the gap has filled" is not the gap-fill strategy, and the swing's points and minutes aren't a target or trail.
@@ -235,6 +248,25 @@ public class StrategyDescriptionParser {
             s.builtin(CUP_HANDLE + "(\\s*:\\s*breakout\\s+from\\s+the\\s+morning\\s+rim\\s+after\\s+a\\s+cup\\s+and\\s+a\\s+shallow\\s+handle)?", "Cup and handle");
         }
 
+        // ── SMC + CRT: sweep of the 1-hour range, displacement, fair value gap retest (SmcCrtEngine) ──
+        if (s.peek(SMC_CRT)) {
+            s.params.put("referenceMode", "SMC_CRT");
+            s.findings.add(new Finding("referenceMode", "SMC_CRT", "SMC + CRT",
+                    "SMC + CRT: a sweep of the 09:15–10:15 range, a displacement and a fair value gap retest"));
+            s.builtin(SMC_CRT + "\\s*:?\\s*sweep\\s+of\\s+the\\s+09:15[\\u2013-]10:15\\s+range,?\\s+then\\s+displacement\\s+and\\s+a\\s+fair\\s+value\\s+gap\\s+retest\\.?", "SMC + CRT");
+            s.builtin("\\bstop\\s+beyond\\s+the\\s+sweep\\.?", "Stop beyond the sweep");
+            s.builtin("\\btarget\\s+the\\s+far\\s+side\\s+of\\s+the\\s+range\\.?", "Target the far side of the range");
+            s.match("\\bentries\\s+until\\s+" + TIME + "\\.?", m -> s.setTime("entryUntil", m.group(1), m));
+            s.match("\\bgap\\s+at\\s+least\\s*" + NUM + "\\s*points?\\b", m -> s.setNum("minGapPoints", m.group(1), 0, 500, m));
+            s.match("\\bdisplacement\\s+body\\s+at\\s+least\\s*" + NUM + "\\s+of\\s+its\\s+range\\b", m -> s.setNum("displacementBody", m.group(1), 0.3, 0.95, m));
+            s.match("\\bdisplacement\\s+range\\s+at\\s+least\\s*" + NUM + "\\s+times\\s+the\\s+average\\b", m -> s.setNum("displacementRange", m.group(1), 0, 5, m));
+            s.match("\\bstop\\s+buffer\\s*" + NUM + "\\s*points?\\s+beyond\\s+the\\s+sweep\\b", m -> s.setNum("stopBufferPoints", m.group(1), 0, 100, m));
+            s.match("\\bmax\\s+risk\\s*" + NUM + "\\s*points?\\b", m -> s.setNum("maxRiskPoints", m.group(1), 5, 500, m));
+            s.match("\\breward\\s+at\\s+least\\s*" + NUM + "\\s+times\\s+the\\s+risk\\b", m -> s.setNum("minRewardRisk", m.group(1), 1, 5, m));
+            s.match("\\bfar\\s+side\\s+counts\\s+only\\s+on\\s+a\\s+close\\s+beyond\\s+it\\.?", m -> s.set("farSideRule", "CLOSE_BEYOND", m, null));
+            s.match("\\bdisplacement\\s+size\\s+measured\\s+against\\s+the\\s+sweep\\s+candle\\.?", m -> s.set("displacementSizeRef", "SWEEP", m, null));
+        }
+
         // ── SMA crossover on 5-min candles (EmaCrossEngine, simple averages) ──
         boolean smaCross = !cupHandle && s.peek(SMA_CROSS);
         if (smaCross) {
@@ -265,6 +297,10 @@ public class StrategyDescriptionParser {
                     + "(\\s*\\(?\\s*(ce|pe)\\s*\\)?\\s*(/|or|and)\\s*(the\\s+)?(low|high|lowest\\s+low|highest\\s+high)\\s*\\(?\\s*(ce|pe)\\s*\\)?)?"
                     + "\\s+of\\s+the\\s+last\\s+(?<n>\\d{1,2})\\s+(5[- ]?min(ute)?\\s+)?candles\\b",
                     m -> s.setInt("swingBars", m.group("n"), 1, 20, m));
+            s.match("\\bretest\\b[^.]*?\\bbreakout\\b", m -> s.set("entryMode", "RETEST_BREAKOUT", m, "Retest of the fast EMA, then a breakout above the retest candle's high"));
+            s.match("\\bretest\\s+within\\s+(?<n>\\d{1,2})\\s+candles\\b", m -> s.setInt("retestWindow", m.group("n"), 1, 60, m));
+            s.match("\\bstop\\s+(at|on)\\s+(the\\s+)?(slow\\s+ema|21\\s*ema)\\b", m -> s.set("stopMode", "SLOW_EMA", m, "Stop at the slow EMA"));
+            s.match("\\btarget\\s+" + NUM + "\\s*R\\b", m -> s.setNum("targetR", m.group(1), 0.01, 10, m));
             s.builtin("\\b(ce|pe)\\s+when\\s+it\\s+crosses\\s+(above|below)\\b", "The other side on the opposite cross");
             s.builtin("\\bema\\s+cross(over|es)?\\b|\\bcross(es)?\\s+(above|below)\\s+the\\s+slow\\s+ema\\b", "EMA crossover");
         }
@@ -559,7 +595,21 @@ public class StrategyDescriptionParser {
 
         if (cpr || emaCross || smaCross || cupHandle) {
             // These engines take their stop from the pivot / the last candles / the handle and trade any opening: drop what they ignore.
-            for (String k : List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes"))
+            // The EMA crossover keeps its percentage gap filter (gapFilter, gapPct); the rest it does not read.
+            // A points gap cannot be read as a percentage, so the whole filter goes rather than run at 0%.
+            if (emaCross && s.params.containsKey("gapPoints")) {
+                // Warn only when a filter was actually there to drop; the points setting itself goes either way.
+                if (s.params.remove("gapFilter") != null) {
+                    s.params.remove("gapPct");
+                    s.warnings.add("The EMA crossover gap is a percentage of yesterday's close: the points gap was dropped with its filter");
+                }
+                s.params.remove("gapPoints");
+            }
+            // Only the EMA crossover reads gapFilter and gapPct; the others drop them, with the usual warning.
+            List<String> unused = cpr ? List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")
+                    : emaCross ? List.of("gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes")
+                    : List.of("gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "initialStop", "referenceMinutes");
+            for (String k : unused)
                 if (s.params.remove(k) != null)
                     s.warnings.add("\"" + k + "\" is not used by the " + (cpr ? "CPR" : emaCross ? "EMA crossover" : smaCross ? "SMA crossover" : "cup and handle")
                             + " strategy and was dropped");

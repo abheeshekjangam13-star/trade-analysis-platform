@@ -7,6 +7,18 @@ Format: `YYYY-MM-DD · PO-n · taken | declined | later · <title> — <reason o
 
 ## Decisions
 
+From the product review of the EMA crossover gap filter (6fac64c / 7f82881, round 13; owner took all nine):
+
+- 2026-12-13 · PO-1 · taken · Backtest page says why the gap filter skipped days in the words of the filter the run used (e.g. "their open was a gap-down of 0.2% or more, which this rule leaves out") — feat/ema-gap-ui
+- 2026-12-13 · PO-2 · taken · Done stays usable while backtests re-run (they keep going after close); after a save the notice replaces the form — feat/ema-gap-ui
+- 2026-12-13 · PO-3 · taken · Re-run names the plan for periods it could not run ("730 days needs Premium: see plans") — feat/ema-gap-ui
+- 2026-12-13 · PO-4 · taken · Out-of-date reason shown as text under the run, not only on hover; gap tag tooltips name the strategy's size — feat/ema-gap-ui
+- 2026-12-13 · PO-5 · taken · EMA rule sentence uses "On … days, buys …" / "Except on gap-down days …", no double colon — feat/ema-gap-ui
+- 2026-12-13 · PO-6 · taken · Strategy list rule line wraps on phones (under 600px) instead of being cut — feat/ema-gap-ui
+- 2026-12-13 · PO-7 · taken · Each backtest stores the EMA gap filter and size it ran with (V47); a Gap column on the strategy's runs — feat/ema-gap-filter + feat/ema-gap-ui
+- 2026-12-13 · PO-8 · taken · Rule sentence says "the fast EMA crosses above the slow EMA" instead of "short average" — feat/ema-gap-ui
+- 2026-12-13 · PO-9 · taken · Losing EMA backtests suggest a gap filter — feat/ema-gap-ui
+
 From the PO dashboard review (phone + desktop, 2026-12-10; owner took all ten):
 
 - 2026-12-10 · PO-D1 · taken · Paper trading really stops when a plan ends: new paper entries skipped by the runner and refused by the order service; exits still go out; strategies stay switched on and resume on renewal — fix/paper-after-plan-end

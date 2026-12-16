@@ -72,6 +72,23 @@ class PreviousRangeFiltersTest {
     }
 
     @Test
+    void theRuledOutSideIsReportedForTheTradingPage() {
+        // Both directions, yesterday green: CE stays, PE is off (colour).
+        var s = NiftyOpeningBreakoutEngine.DaySides.of(
+                run(List.of(), GREEN, 23985, Map.of("prevCandleConfirms", "true", "directions", "BOTH", "targetPoints", "30")).sides(), DAY);
+        assertThat(s.ce()).isTrue();
+        assertThat(s.pe()).isFalse();
+        assertThat(s.peOff()).contains("PE needs a red day");
+        // Close position: green closed at 75% of its range, so not in the bottom 33%: PE off, CE stays.
+        var c = NiftyOpeningBreakoutEngine.DaySides.of(
+                run(List.of(), GREEN, 23985, Map.of("prevCloseFraction", "0.33", "directions", "BOTH", "targetPoints", "30")).sides(), DAY);
+        assertThat(c.ce()).isTrue();
+        assertThat(c.peOff()).contains("bottom 33%");
+        // No side filter: nothing reported.
+        assertThat(run(List.of(), GREEN, 23985, Map.of("directions", "BOTH", "targetPoints", "30")).sides()).isEmpty();
+    }
+
+    @Test
     void yesterdaysCloseAndBodyFilters() {
         Map<String, String> close = Map.of("prevCloseFraction", "0.33", "targetPoints", "30");
         assertThat(run(List.of(), RED, 23985, close).tradeLogs()).hasSize(1);

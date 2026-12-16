@@ -86,9 +86,9 @@ class RenewalIntegrationTest {
         JsonNode plans = r.get("plans");
         assertThat(plans).hasSize(2);
         assertThat(plans.get(0).get("username").asText()).isEqualTo("usha");          // soonest first
-        assertThat(plans.get(0).get("pricePaise").asLong()).isEqualTo(249900);
+        assertThat(plans.get(0).get("pricePaise").asLong()).isEqualTo(299900);   // the plan's price now
         assertThat(plans.get(0).get("live").asBoolean()).isFalse();                       // live access but no LIVE strategy
-        assertThat(r.get("expectedPaise").asLong()).isEqualTo(249900);                    // only plans ending within 30 days
+        assertThat(r.get("expectedPaise").asLong()).isEqualTo(299900);                    // only plans ending within 30 days
         assertThat(r.at("/money/earnedThisMonthPaise").asLong()).isEqualTo(249900);
         assertThat(r.at("/money/months")).hasSize(6);
 

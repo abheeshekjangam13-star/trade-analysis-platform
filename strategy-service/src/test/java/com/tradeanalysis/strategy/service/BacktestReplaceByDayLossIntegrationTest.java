@@ -196,4 +196,23 @@ class BacktestReplaceByDayLossIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM backtest_result WHERE id = ?", reportBacktest)).isZero();
         call(delete("/api/portfolios/" + p + "/reports/" + report.get("id").asText()), 404);
     }
+
+    @Test
+    void aBacktestRecordsTheGapSettingItRanWith() throws Exception {
+        cannedBacktest();
+        long ema = call(post("/api/strategies").content("""
+                {"name":"Gap EMA","type":"NIFTY_OPENING_BREAKOUT","description":"d","parameters":{"referenceMode":"EMA_CROSS",
+                 "directions":"CE","fastEma":"9","slowEma":"21","gapFilter":"GAP_UP","gapPct":"0.3"}}"""), 201).get("id").asLong();
+        JsonNode run = backtest(ema, "100000", "6000");
+        assertThat(run.get("gapFilter").asText()).isEqualTo("GAP_UP");
+        assertThat(run.get("gapPct").asDouble()).isEqualTo(0.3);
+        assertThat(jdbc.queryForObject("SELECT gap_filter FROM backtest_result WHERE id = ?", String.class, run.get("id").asLong())).isEqualTo("GAP_UP");
+
+        long opening = call(post("/api/strategies").content("""
+                {"name":"Gap ORB","type":"NIFTY_OPENING_BREAKOUT","description":"d","parameters":{"directions":"CE","gapFilter":"GAP_UP"}}"""), 201)
+                .get("id").asLong();
+        JsonNode orb = backtest(opening, "100000", "6000");
+        assertThat(orb.get("gapFilter") == null || orb.get("gapFilter").isNull()).isTrue();   // only the EMA crossover records it
+    }
 }
+

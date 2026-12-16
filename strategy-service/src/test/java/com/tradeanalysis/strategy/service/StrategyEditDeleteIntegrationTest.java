@@ -161,6 +161,13 @@ class StrategyEditDeleteIntegrationTest {
         call(put("/api/trading/day-loss").content("{\"maxDayLoss\":5000}"), "ravi", 200);
         call(put("/api/trading/strategies/" + s).content("{\"mode\":\"PAPER\"}"), "ravi", 200);
         call(put("/api/strategies/" + s).content("{\"name\":\"Ravi paper renamed\"}"), "ravi", 200);   // renaming is fine
+        // An out-of-date description is rewritten from the settings while trading (a blank description, no parameters).
+        jdbc.update("UPDATE strategy SET description = 'Reference range 60 minutes.' WHERE id = ?", s);
+        JsonNode redescribed = call(put("/api/strategies/" + s).content("{\"description\":\"\"}"), "ravi", 200);
+        assertThat(redescribed.get("description").asText()).isEqualTo(com.tradeanalysis.strategy.describe.StrategyDescriber.describe(
+                redescribed.get("type").asText(), json.convertValue(redescribed.get("parameters"),
+                        new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() {})));
+        assertThat(redescribed.get("parameters")).isEqualTo(clone.get("parameters"));   // settings untouched
         JsonNode locked = call(put("/api/strategies/" + s).content(newParams), "ravi", 409);
         assertThat(locked.get("code").asText()).isEqualTo("TRADING_ON");
         JsonNode trading = call(delete("/api/strategies/" + s), "ravi", 409);
@@ -222,5 +229,22 @@ class StrategyEditDeleteIntegrationTest {
         call(get("/api/backtests/" + bt + "/daily"), "ravi", 404);
         assertThat(call(get(trades), "admin", 200).findValuesAsText("strategyId")).contains(String.valueOf(s));
         call(get("/api/nifty-trades/backtest/" + bt), "admin", 200);
+    }
+
+    @Test
+    void anUnchangedSaveWithALeftoverGapSettingChangesNothing() throws Exception {
+        user("leftover", "GOLD");
+        String ema = "{\"name\":\"leftover ema\",\"type\":\"NIFTY_OPENING_BREAKOUT\",\"parameters\":{\"referenceMode\":\"EMA_CROSS\","
+                + "\"directions\":\"CE\",\"fastEma\":\"9\",\"slowEma\":\"21\",\"lots\":\"2\"}}";
+        long sid = call(post("/api/strategies").content(ema), "leftover", 201).get("id").asLong();
+        // A setting an older version saved and the engine has since retired.
+        jdbc.update("insert into strategy_param (strategy_id, param_key, param_value) values (?, 'maxGapPct', '2')", sid);
+        JsonNode before = call(get("/api/strategies/" + sid), "leftover", 200);
+        Object changedBefore = jdbc.queryForObject("select parameters_changed_at from strategy where id = ?", Object.class, sid);
+        // The edit form sends back what is stored, leftover included.
+        String save = "{\"name\":\"leftover ema\",\"parameters\":" + before.get("parameters") + "}";
+        call(put("/api/strategies/" + sid).content(save), "leftover", 200);
+        Object changedAfter = jdbc.queryForObject("select parameters_changed_at from strategy where id = ?", Object.class, sid);
+        assertThat(changedAfter).isEqualTo(changedBefore);
     }
 }

@@ -62,7 +62,7 @@ class SignupIntegrationTest {
     @Test @Order(1)
     void signUpNeedsEmailAndPhoneAndWaitsForApproval() throws Exception {
         call(post("/api/auth/setup").content("{\"username\":\"admin\",\"password\":\"Secret123\"}"), null, 200);
-        assertThat(call(get("/api/auth/plans"), null, 200).toString()).contains("GOLD", "1499", "2142", "PREMIUM", "2499", "4998", "maxStrategies", "maxBacktestDays");
+        assertThat(call(get("/api/auth/plans"), null, 200).toString()).contains("GOLD", "1999", "PREMIUM", "2999", "maxStrategies", "maxBacktestDays");
 
         call(post("/api/auth/signup").content(signup("ravi", null, "9876543210", "GOLD")), null, 400);
         call(post("/api/auth/signup").content(signup("ravi", "ravi@example.com", null, "GOLD")), null, 400);

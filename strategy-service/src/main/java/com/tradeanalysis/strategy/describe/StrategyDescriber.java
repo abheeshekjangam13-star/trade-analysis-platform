@@ -91,6 +91,12 @@ public final class StrategyDescriber {
                 else if (dirs.equals("PE")) out.add("PE only.");
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
+                if ("RETEST_BREAKOUT".equals(p.get("entryMode"))) {
+                    out.add("Enter on a retest of the fast EMA, then a breakout above the retest candle's high.");
+                    if (p.containsKey("retestWindow")) out.add("Retest within " + p.get("retestWindow") + " candles of the cross.");
+                }
+                if ("SLOW_EMA".equals(p.get("stopMode"))) out.add("Stop at the slow EMA.");
+                gap(p, out);
             }
             case "SMA_CROSS" -> {
                 out.add(idx + (p.containsKey("fastSma") || p.containsKey("slowSma")
@@ -100,6 +106,23 @@ public final class StrategyDescriber {
                 else if (dirs.equals("PE")) out.add("PE only.");
                 else if (dirs.equals("BOTH")) out.add("Both sides.");
                 if (p.containsKey("swingBars")) out.add("Stop at the lowest low of the last " + p.get("swingBars") + " candles.");
+            }
+            case "SMC_CRT" -> {
+                out.add(idx + " SMC + CRT: sweep of the 09:15\u201310:15 range, then displacement and a fair value gap retest.");
+                if (dirs.equals("CE")) out.add("CE only.");
+                else if (dirs.equals("PE")) out.add("PE only.");
+                else if (dirs.equals("BOTH")) out.add("Both sides.");
+                out.add("Stop beyond the sweep.");
+                out.add("Target the far side of the range.");
+                if (p.containsKey("entryUntil")) out.add("Entries until " + p.get("entryUntil") + ".");
+                if (p.containsKey("minGapPoints")) out.add("Gap at least " + p.get("minGapPoints") + " points.");
+                if (p.containsKey("displacementBody")) out.add("Displacement body at least " + p.get("displacementBody") + " of its range.");
+                if (p.containsKey("displacementRange")) out.add("Displacement range at least " + p.get("displacementRange") + " times the average.");
+                if (p.containsKey("stopBufferPoints")) out.add("Stop buffer " + p.get("stopBufferPoints") + " points beyond the sweep.");
+                if (p.containsKey("maxRiskPoints")) out.add("Max risk " + p.get("maxRiskPoints") + " points.");
+                if (p.containsKey("minRewardRisk")) out.add("Reward at least " + p.get("minRewardRisk") + " times the risk.");
+                if ("CLOSE_BEYOND".equalsIgnoreCase(p.get("farSideRule"))) out.add("Far side counts only on a close beyond it.");
+                if ("SWEEP".equalsIgnoreCase(p.get("displacementSizeRef"))) out.add("Displacement size measured against the sweep candle.");
             }
             case "CUP_HANDLE" -> {
                 out.add(idx + " cup and handle: breakout from the morning rim after a cup and a shallow handle.");
@@ -176,6 +199,8 @@ public final class StrategyDescriber {
                 if (p.containsKey("trendSma")) out.add(p.get("trendSma") + "-session trend.");
                 if (p.containsKey("breakoutStrength")) out.add("Breakout strength " + p.get("breakoutStrength") + ".");
                 if (p.containsKey("maxRangePoints")) out.add("Skip ranges over " + p.get("maxRangePoints") + " points.");
+                if (positive(p.get("minRangePoints"))) out.add("Skip ranges under " + p.get("minRangePoints") + " points.");
+                if (positive(p.get("prevRangeMaxPoints"))) out.add("Skip the day after a session wider than " + p.get("prevRangeMaxPoints") + " points.");
                 if (p.containsKey("failedBreakoutPoints")) out.add("Failed breakout exit " + p.get("failedBreakoutPoints") + " points.");
                 if (p.containsKey("onlyOn")) out.add("Only on " + p.get("onlyOn") + ".");
             }
@@ -240,16 +265,24 @@ public final class StrategyDescriber {
     /** The opening-range gap filter, in the words the parser reads (% or points, with the optional maximum). */
     private static void gap(Map<String, String> p, List<String> out) {
         String f = p.getOrDefault("gapFilter", "").toUpperCase(Locale.ROOT);
-        boolean pts = p.containsKey("gapPoints");
-        String size = pts ? p.get("gapPoints") + " points" : p.containsKey("gapPct") ? p.get("gapPct") + "%" : null;
+        boolean ema = "EMA_CROSS".equals(p.get("referenceMode"));
+        // The EMA crossover measures in % only: its points and maximum-gap settings are refused by the engine, so none is described.
+        boolean pts = p.containsKey("gapPoints") && !ema;
+        String given = p.get("gapPct") == null ? "" : p.get("gapPct").trim();
+        // A gap filter with no size reads as 0.2%, the default both the opening-range and the EMA engines use.
+        boolean filtered = !f.isEmpty() && !f.equals("NONE");   // a size with no filter does nothing, so it is not described
+        String size = !filtered ? null : pts ? p.get("gapPoints") + " points" : !given.isEmpty() ? given + "%" : "0.2%";
         switch (f) {
-            case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days above " + size + ".");
-            case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days above " + size + ".");
+            // "of X or more" for every kind: the engine trades a gap of exactly the size (>=), so the words must include it.
+            // Note: opening-range descriptions that said "above X" now say "of X or more" (a wording change, not a rule change).
+            case "GAP_UP" -> out.add(size == null ? "Only on gap-up days." : "Only on gap-up days of " + size + " or more.");
+            case "GAP_DOWN" -> out.add(size == null ? "Only on gap-down days." : "Only on gap-down days of " + size + " or more.");
             case "FLAT" -> out.add(size == null ? "Only on flat opens." : "Only on flat opens within " + size + " of the previous close.");
             case "NOT_GAP_DOWN" -> out.add(size == null ? "Except on gap-down days." : "Except on gap-down days of " + size + " or more.");
-            case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close.");
+            case "ANY_GAP" -> out.add(size == null ? "Only on gap days." : "Opens at least " + size + " away from the previous close" + (ema ? ", either way." : "."));
             default -> { if (size != null) out.add("Gap size " + size + "."); }
         }
+        if (ema) return;
         if (p.containsKey("maxGapPoints")) out.add("Skip gaps above " + p.get("maxGapPoints") + " points.");
         else if (p.containsKey("maxGapPct")) out.add("Skip gaps above " + p.get("maxGapPct") + "%.");
     }
@@ -268,5 +301,10 @@ public final class StrategyDescriber {
     private static String num(double v) {
         String s = String.valueOf(Math.round(v * 100) / 100.0);
         return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
+    }
+
+    /** A number above 0 ("0" or blank switch a filter off). */
+    private static boolean positive(String v) {
+        try { return v != null && Double.parseDouble(v.trim()) > 0; } catch (NumberFormatException e) { return false; }
     }
 }

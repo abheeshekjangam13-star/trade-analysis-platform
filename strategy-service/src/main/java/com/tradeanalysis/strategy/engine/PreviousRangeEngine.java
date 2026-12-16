@@ -100,6 +100,7 @@ public class PreviousRangeEngine {
         List<Signal> signals = new ArrayList<>();
         List<NiftyTradeLog> logs = new ArrayList<>();
         List<NiftyOpeningBreakoutEngine.DayReport> days = new ArrayList<>();
+        List<NiftyOpeningBreakoutEngine.DaySides> sides = new ArrayList<>();
         List<NiftyTradeLog> openTrades = new ArrayList<>();
 
         List<LocalDate> dates = new ArrayList<>(byDay.keySet());
@@ -154,10 +155,11 @@ public class PreviousRangeEngine {
             // Filters on yesterday's daily candle and the trend: each can rule out one side or both.
             boolean ceToday = cfg.allowCe(), peToday = cfg.allowPe();
             List<String> why = new ArrayList<>();
+            String ceOff = null, peOff = null;   // the first reason each side was ruled out, for the Trading page
             double pOpen = prevDay.get(0).open().doubleValue(), pRange = pHigh - pLow;
             if (cfg.prevCandleConfirms()) {
-                if (ceToday && !(pClose > pOpen)) { ceToday = false; why.add("yesterday was not green"); }
-                if (peToday && !(pClose < pOpen)) { peToday = false; why.add("yesterday was not red"); }
+                if (ceToday && !(pClose > pOpen)) { ceToday = false; why.add("yesterday was not green"); ceOff = "yesterday didn't close green (CE needs a green day)"; }
+                if (peToday && !(pClose < pOpen)) { peToday = false; why.add("yesterday was not red"); peOff = "yesterday didn't close red (PE needs a red day)"; }
             }
             if (cfg.prevBodyMinFraction() > 0 && (ceToday || peToday)
                     && (pRange <= 0 || Math.abs(pClose - pOpen) / pRange < cfg.prevBodyMinFraction())) {
@@ -167,8 +169,8 @@ public class PreviousRangeEngine {
             }
             if (cfg.prevCloseFraction() > 0 && (ceToday || peToday)) {
                 double pos = pRange <= 0 ? 0.5 : (pClose - pLow) / pRange;
-                if (ceToday && pos < 1 - cfg.prevCloseFraction()) { ceToday = false; why.add("yesterday didn't close in the top " + pct(cfg.prevCloseFraction()) + " of its range"); }
-                if (peToday && pos > cfg.prevCloseFraction()) { peToday = false; why.add("yesterday didn't close in the bottom " + pct(cfg.prevCloseFraction()) + " of its range"); }
+                if (ceToday && pos < 1 - cfg.prevCloseFraction()) { ceToday = false; why.add("yesterday didn't close in the top " + pct(cfg.prevCloseFraction()) + " of its range"); ceOff = why.get(why.size() - 1) + " (CE needs a close near the high)"; }
+                if (peToday && pos > cfg.prevCloseFraction()) { peToday = false; why.add("yesterday didn't close in the bottom " + pct(cfg.prevCloseFraction()) + " of its range"); peOff = why.get(why.size() - 1) + " (PE needs a close near the low)"; }
             }
             if (cfg.trendSma() > 0 && (ceToday || peToday)) {
                 if (i < cfg.trendSma()) {
@@ -179,8 +181,8 @@ public class PreviousRangeEngine {
                 double avg = 0;
                 for (int k = i - cfg.trendSma(); k < i; k++) avg += lastClose(byDay.get(dates.get(k)));
                 avg /= cfg.trendSma();
-                if (ceToday && !(pClose > avg)) { ceToday = false; why.add(String.format("yesterday's close %.2f is not above the %d-day average %.2f", pClose, cfg.trendSma(), avg)); }
-                if (peToday && !(pClose < avg)) { peToday = false; why.add(String.format("yesterday's close %.2f is not below the %d-day average %.2f", pClose, cfg.trendSma(), avg)); }
+                if (ceToday && !(pClose > avg)) { ceToday = false; why.add(String.format("yesterday's last price %.2f is not above the %d-day average %.2f", pClose, cfg.trendSma(), avg)); ceOff = NiftyOpeningBreakoutEngine.trendOff(true, pClose, cfg.trendSma(), avg); }
+                if (peToday && !(pClose < avg)) { peToday = false; why.add(String.format("yesterday's last price %.2f is not below the %d-day average %.2f", pClose, cfg.trendSma(), avg)); peOff = NiftyOpeningBreakoutEngine.trendOff(false, pClose, cfg.trendSma(), avg); }
             }
             if (!ceToday && !peToday) {
                 String reason = String.join("; ", why);
@@ -188,6 +190,7 @@ public class PreviousRangeEngine {
                         Character.toUpperCase(reason.charAt(0)) + reason.substring(1), 0));
                 continue;
             }
+            if (ceOff != null || peOff != null) sides.add(new NiftyOpeningBreakoutEngine.DaySides(date, ceToday, peToday, ceOff, peOff));
             if (cfg.liquidityLookback() > 0 && i < cfg.liquidityLookback()) {
                 days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "NO_DATA",
                         "Fewer than " + cfg.liquidityLookback() + " previous sessions for the liquidity check", 0));
@@ -273,7 +276,7 @@ public class PreviousRangeEngine {
                     String.format("EXIT %s %d | %s | EntrySpot %.2f | ExitSpot %.2f", side, strike, exit.reason(), entrySpot, exit.price())));
             days.add(new NiftyOpeningBreakoutEngine.DayReport(date, gap, "TRADED", null, 1));
         }
-        return new NiftyOpeningBreakoutEngine.BreakoutResult(signals, logs, days, openTrades);
+        return new NiftyOpeningBreakoutEngine.BreakoutResult(signals, logs, days, openTrades, sides);
     }
 
     private static LocalTime istTime(Candle c) {

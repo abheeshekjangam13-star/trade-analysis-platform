@@ -65,6 +65,20 @@ class PrevSessionFilterTest {
     }
 
     @Test
+    void theRuledOutSideIsReportedForTheTradingPage() {
+        // Both directions, yesterday green: CE stays, PE is off with the reason.
+        var green = run(24050, 24150, 24100, Map.of("prevCandleConfirms", "true", "directions", "BOTH"));
+        var s = NiftyOpeningBreakoutEngine.DaySides.of(green.sides(), DAY);
+        assertThat(s).isNotNull();
+        assertThat(s.ce()).isTrue();
+        assertThat(s.pe()).isFalse();
+        assertThat(s.ceOff()).isNull();
+        assertThat(s.peOff()).contains("PE needs a red day");
+        // No side filter on: nothing reported.
+        assertThat(run(24050, 24150, 24100, Map.of("directions", "BOTH")).sides()).isEmpty();
+    }
+
+    @Test
     void settingsAreChecked() {
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("openVsPrevRange", "UNDER"))))
                 .hasMessageContaining("BELOW, ABOVE, INSIDE or OUTSIDE");

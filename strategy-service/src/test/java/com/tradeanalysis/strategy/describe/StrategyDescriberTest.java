@@ -17,6 +17,46 @@ class StrategyDescriberTest {
         return p;
     }
 
+    @Test
+    void theEmaAnyGapSentenceSaysEitherWay() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "gapFilter", "ANY_GAP", "gapPct", "0.5");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Opens at least 0.5% away from the previous close, either way.");
+    }
+
+    @Test
+    void anEmaGapWithAPointsSettingOfZeroIsStillDescribedInPercent() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", "0.5", "gapPoints", "0");
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p);
+        assertThat(text).contains("Only on gap-up days of 0.5% or more.").doesNotContain("points");
+    }
+
+    @Test
+    void aSizeWithNoFilterIsNotDescribed() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "NONE", "gapPct", "0.5");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).doesNotContain("Gap size");
+    }
+
+    @Test
+    void aFilterWithNoSizeComesBackWithTheDefaultSize() {
+        // Normalisation, not a behaviour change: the text says 0.2%, and reading it back stores that size explicitly.
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP"));
+        assertThat(text).contains("of 0.2% or more");
+    }
+
+    @Test
+    void anOpeningGapFilterWithNoSizeAlsoReadsAsTheDefaultPointTwoPercent() {
+        Map<String, String> p = m("directions", "CE", "gapFilter", "GAP_UP");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days of 0.2% or more.");
+    }
+
+    @Test
+    void anEmaGapFilterWithNoSizeReadsAsTheDefaultPointTwoPercent() {
+        Map<String, String> p = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p)).contains("Only on gap-up days of 0.2% or more.");
+        Map<String, String> blank = m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", " ");
+        assertThat(StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", blank)).contains("of 0.2% or more");
+    }
+
     private void roundTrip(String type, Map<String, String> p) {
         String d = StrategyDescriber.describe(type, p);
         var r = parser.parse(d);
@@ -26,6 +66,34 @@ class StrategyDescriberTest {
     }
 
     static final String B = "NIFTY_OPENING_BREAKOUT";
+
+    @Test
+    void smcCrtFarSideAndSizeReferenceRoundTrip() {
+        roundTrip(B, m("referenceMode", "SMC_CRT", "directions", "BOTH", "farSideRule", "CLOSE_BEYOND", "displacementSizeRef", "SWEEP"));
+    }
+
+    @Test
+    void smcCrtSettingsRoundTripThroughTheDescription() {
+        roundTrip(B, m("referenceMode", "SMC_CRT", "directions", "BOTH", "entryUntil", "13:00", "minGapPoints", "5",
+                "displacementBody", "0.6", "displacementRange", "1", "stopBufferPoints", "5", "maxRiskPoints", "60", "minRewardRisk", "2"));
+        assertThat(StrategyDescriber.describe(B, m("referenceMode", "SMC_CRT", "directions", "CE")))
+                .contains("SMC + CRT: sweep of the 09:15–10:15 range").contains("Stop beyond the sweep.");
+    }
+
+    @Test
+    void rangeFiltersAreDescribedAndReadBack() {
+        // #592's settings: a 12:00 reference range of 45 minutes, at least 60 points wide, after a session of at most 350.
+        Map<String, String> p = m("referenceTime", "12:00", "referenceMinutes", "45", "directions", "BOTH", "initialStop", "MIDPOINT",
+                "minRangePoints", "60", "prevRangeMaxPoints", "350", "failedBreakoutPoints", "20", "maxStopPoints", "60", "lots", "2");
+        String d = StrategyDescriber.describe(B, p);
+        assertThat(d).contains("Reference range 45 minutes.").contains("Skip ranges under 60 points.")
+                .contains("Skip the day after a session wider than 350 points.");
+        roundTrip(B, p);
+        roundTrip(B, m("directions", "PE", "referenceMinutes", "15", "maxRangePoints", "120", "minRangePoints", "40", "targetR", "2"));
+        // 0 switches them off and isn't written.
+        assertThat(StrategyDescriber.describe(B, m("directions", "CE", "minRangePoints", "0", "prevRangeMaxPoints", "0")))
+                .doesNotContain("Skip ranges under").doesNotContain("Skip the day after");
+    }
 
     @Test
     void entryGuards() {
@@ -70,7 +138,7 @@ class StrategyDescriberTest {
                 "referenceTime", "09:15", "trailAfterPoints", "20", "skipMonthEndExpiry", "true"));
         roundTrip(B, m("directions", "PE", "gapFilter", "GAP_DOWN", "gapPct", "0.1", "targetPoints", "80", "maxStopPoints", "40", "lots", "4"));
         roundTrip(B, m("referenceTime", "10:15", "referenceMinutes", "15", "targetPoints", "40", "failedBreakoutPoints", "10",
-                "gapFilter", "GAP_DOWN", "maxGapPct", "2", "skipDays", "THU,TUE", "initialStop", "MIDPOINT", "entryFrom", "10:00"));
+                "gapFilter", "GAP_DOWN", "gapPct", "0.2", "maxGapPct", "2", "skipDays", "THU,TUE", "initialStop", "MIDPOINT", "entryFrom", "10:00"));
         roundTrip(B, m("directions", "PE", "narrowRangeDays", "4", "targetPoints", "40", "maxStopPoints", "100", "trailMinutes", "0",
                 "breakevenOnTrail", "true", "underlying", "NIFTY"));
         roundTrip(B, m("underlying", "BANKNIFTY", "directions", "PE", "referenceMinutes", "15", "initialStop", "OPPOSITE", "maxStopPoints", "250",
@@ -126,6 +194,14 @@ class StrategyDescriberTest {
         roundTrip(B, m("referenceMode", "GAP_FILL", "directions", "CE", "gapFillTarget", "1"));
         roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
                 "breakevenOnTrail", "true", "trailAfterPoints", "20", "trailMinutes", "0", "lots", "4"));
+        roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
+                "entryMode", "RETEST_BREAKOUT", "retestWindow", "12", "stopMode", "SLOW_EMA", "targetR", "2", "lots", "2"));
+        for (String f : List.of("GAP_DOWN", "NOT_GAP_DOWN", "FLAT", "ANY_GAP")) {
+            roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "BOTH", "fastEma", "9", "slowEma", "21", "swingBars", "3",
+                    "entryFrom", "10:00", "gapFilter", f, "gapPct", "0.5", "lots", "2"));
+        }
+        roundTrip(B, m("referenceMode", "EMA_CROSS", "directions", "CE", "fastEma", "9", "slowEma", "21", "swingBars", "3", "entryFrom", "10:00",
+                "gapFilter", "GAP_UP", "gapPct", "0.5", "lots", "2"));
         roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "BOTH", "fastSma", "20", "slowSma", "50", "swingBars", "5", "entryFrom", "09:45",
                 "entryUntil", "13:00", "trailAfterPoints", "60", "trailMinutes", "15", "lots", "2"));
         roundTrip(B, m("referenceMode", "SMA_CROSS", "directions", "PE", "maxStopPoints", "40", "targetPoints", "80"));
@@ -169,7 +245,7 @@ class StrategyDescriberTest {
 
     @Test
     void followThroughExit() {
-        roundTrip(B, m("directions", "CE", "gapFilter", "NOT_GAP_DOWN", "initialStop", "OPPOSITE", "maxStopPoints", "100", "skipDays", "MON",
+        roundTrip(B, m("directions", "CE", "gapFilter", "NOT_GAP_DOWN", "gapPct", "0.2", "initialStop", "OPPOSITE", "maxStopPoints", "100", "skipDays", "MON",
                 "trailAfterPoints", "40", "breakevenOnTrail", "true", "breakevenLockPoints", "10", "followThroughPoints", "15",
                 "followThroughMinutes", "30", "lots", "4"));
         roundTrip(B, m("directions", "BOTH", "targetPoints", "60", "followThroughPoints", "12.5", "followThroughMinutes", "45"));

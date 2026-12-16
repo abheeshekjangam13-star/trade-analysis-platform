@@ -918,6 +918,21 @@ class NiftyOpeningBreakoutEngineTest {
         var up = run(p, uptrend, List.of(), closeOf(9, 35), GAP_DAY);
         assertThat(up.tradeLogs()).isEmpty();
         assertThat(up.days().get(0).reason()).contains("3-day average");
+        // The Trading page's side notes: WITH_GAP on a gap-down day rules out CE (the gap); PE stays.
+        var gapSides = NiftyOpeningBreakoutEngine.DaySides.of(run(p, downtrend, List.of(), closeOf(9, 35), GAP_DAY).sides(), GAP_DAY);
+        assertThat(gapSides.ce()).isFalse();
+        assertThat(gapSides.pe()).isTrue();
+        assertThat(gapSides.ceOff()).isEqualTo("today didn't gap up (CE trades only on a gap-up day)");
+        // Levels read like the app's: Indian digit grouping.
+        assertThat(NiftyOpeningBreakoutEngine.DaySides.pts(25899.6)).isEqualTo("25,900");
+        assertThat(NiftyOpeningBreakoutEngine.DaySides.pts(102500)).isEqualTo("1,02,500");
+        assertThat(NiftyOpeningBreakoutEngine.DaySides.pts(950)).isEqualTo("950");
+        // Both directions in the uptrend: the trend rules out PE; CE stays.
+        var trendSides = NiftyOpeningBreakoutEngine.DaySides.of(
+                run(firstFifteen("trendSma", "3", "directions", "BOTH"), uptrend, List.of(), closeOf(9, 35), GAP_DAY).sides(), GAP_DAY);
+        assertThat(trendSides.ce()).isTrue();
+        assertThat(trendSides.pe()).isFalse();
+        assertThat(trendSides.peOff()).isEqualTo("yesterday's last price 24,000 is not below the 3-day average close 23,833 (PE needs it below)");   // whole points, commas
         assertThat(run(firstFifteen("trendSma", "4"), downtrend, List.of(), closeOf(9, 35), GAP_DAY).days().get(0).status())
                 .isEqualTo("NO_DATA");
         assertThat(NiftyOpeningBreakoutEngine.warmupDays(params("trendSma", "20"))).isEqualTo(38);
