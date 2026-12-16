@@ -210,4 +210,14 @@ class SmcCrtEngineTest {
     }
 
     static LocalTime istTimeOf(Candle x) { return x.timestamp().atZone(IST).toLocalTime(); }
+
+    @Test
+    void aRetestThatTradesThroughTheSweepIsNoTrade() {
+        // The retest candle at 10:30 trades down to 55, through the sweep candle's low of 58: the sweep thesis is broken.
+        List<Candle> bars = replace(longDay(), LocalTime.of(10, 30), c(LocalTime.of(10, 30), 92, 92, 55, 77));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        // Without the check this day trades (stop 50, reward 79 against risk 31): the no-trade outcome is the rule at work.
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).startsWith("No SMC+CRT setup");
+    }
 }

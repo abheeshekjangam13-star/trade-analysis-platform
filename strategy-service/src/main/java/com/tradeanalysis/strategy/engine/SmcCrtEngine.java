@@ -28,7 +28,7 @@ import static com.tradeanalysis.strategy.engine.FixedStopTrade.*;
  * - Entry: price returns into the gap (a candle trades back to it), and a 5-min candle then closes back out of it in the
  *   trade's direction, before entryUntil. The entry is at that candle's close. A close through the far side of the gap
  *   first cancels the setup.
- * - Stop: maxRisk-capped: stopBufferPoints (default 5) beyond the lowest low (highest high for PE) since the sweep. A
+ * - Stop: stopBufferPoints (default 5) beyond the sweep candle's extreme (highest high for PE); a retest trading through it is no trade. A
  *   setup whose stop is further than maxRiskPoints (default 60) from entry is skipped.
  * - Target: the opposite side of the range (the other liquidity). The setup is taken only when that reward is at
  *   least minRewardRisk (default 2) times the risk.
@@ -235,9 +235,11 @@ public class SmcCrtEngine {
         for (int k = sweep; k <= entry; k++) {
             if (H(bars.get(k), call) >= rh) { why[slot] = "the far side of the range was reached before the entry"; return null; }
         }
-        // Stop beyond the lowest point since the sweep; target at the opposite side of the range.
-        double low = Double.MAX_VALUE;
-        for (int k = sweep; k <= entry; k++) low = Math.min(low, L(bars.get(k), call));
+        // Stop beyond the sweep candle's own extreme; a retest that trades through it breaks the sweep: no trade.
+        double low = L(bars.get(sweep), call);
+        for (int k = sweep + 1; k <= entry; k++) {
+            if (L(bars.get(k), call) < low) { why[slot] = "a candle after the sweep traded through the sweep's extreme"; return null; }
+        }
         double entryPx = C(bars.get(entry), call), stopPx = low - cfg.stopBufferPoints();
         double risk = entryPx - stopPx, reward = rh - entryPx;
         if (risk <= 0) { why[slot] = "entry not above the stop"; return null; }
