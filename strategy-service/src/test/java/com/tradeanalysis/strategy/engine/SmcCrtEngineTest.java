@@ -156,6 +156,15 @@ class SmcCrtEngineTest {
     }
 
     @Test
+    void moreSettingsThatThisStrategyDoesNotReadAreRefusedAndOffValuesAreFine() {
+        for (String key : List.of("gapFilter", "referenceMinutes", "maxTradesPerDay", "entryFrom", "onlyOn", "breakBufferPoints")) {
+            assertThatThrownBy(() -> SmcCrtEngine.validateParams(p(key, "1")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(key);
+        }
+        SmcCrtEngine.validateParams(p("gapFilter", "NONE", "trendSma", "0", "maxStopPoints", "0", "prevRangeSweep", "false"));
+    }
+
+    @Test
     void settingsThatThisStrategyDoesNotReadAreRefused() {
         assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("narrowRangeDays", "7")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("narrowRangeDays");

@@ -306,9 +306,14 @@ public class SmcCrtEngine {
             if (risk < 5 || risk > 500) throw new IllegalArgumentException("maxRiskPoints must be 5-500: " + risk);
             double rr = p.doubleOr("minRewardRisk", 2);
             if (rr < 1 || rr > 5) throw new IllegalArgumentException("minRewardRisk must be 1-5: " + rr);
-            for (String key : List.of("narrowRangeDays", "excludeNarrowRangeDays", "prevCandleConfirms", "openVsPrevRange", "prevRangeSweep")) {
-                if (!p.stringOr(key, "").isBlank() && !p.stringOr(key, "").trim().equalsIgnoreCase("false"))
-                    throw new IllegalArgumentException(key + " doesn't apply to the SMC + CRT strategy");
+            // Settings this engine does not read: a value that means "off" (blank, false, 0, NONE) is allowed, anything else is refused.
+            for (String key : List.of("narrowRangeDays", "excludeNarrowRangeDays", "prevCandleConfirms", "openVsPrevRange", "prevRangeSweep",
+                    "gapFilter", "gapPct", "gapPoints", "maxGapPct", "maxGapPoints", "entryFrom", "referenceMinutes", "referenceTime",
+                    "maxTradesPerDay", "onlyOn", "breakoutStrength", "breakBufferPoints", "prevBodyMinFraction", "prevCloseFraction",
+                    "skipIfGapFilled", "maxSwingPoints", "minRvol", "entryCandleMinutes", "followThroughPoints", "vixMin", "vixMax")) {
+                String v = p.stringOr(key, "").trim();
+                boolean off = v.isEmpty() || v.equalsIgnoreCase("false") || v.equalsIgnoreCase("none") || v.equals("0") || v.equals("0.0");
+                if (!off && !key.equals("vixMin") && !key.equals("vixMax")) throw new IllegalArgumentException(key + " doesn't apply to the SMC + CRT strategy");
             }
             if (p.intOr("trendSma", 0) > 0) throw new IllegalArgumentException("trendSma doesn't apply to the SMC + CRT strategy");
             if (p.doubleOr("maxStopPoints", 0) > 0) throw new IllegalArgumentException("maxStopPoints doesn't apply to the SMC + CRT strategy: use maxRiskPoints");
