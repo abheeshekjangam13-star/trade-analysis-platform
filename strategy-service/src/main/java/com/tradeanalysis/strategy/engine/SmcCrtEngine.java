@@ -173,10 +173,16 @@ public class SmcCrtEngine {
                        boolean call, Settings cfg, String[] why, int slot) {
         double rh = call ? rangeHigh : -rangeLow, rl = call ? rangeLow : -rangeHigh;   // the range, read with the side's sign
         LocalTime lastEntry = cfg.basics().entryUntil();
+        // The far side of the range reached after the range and before a sweep: sweeps after it are no trade.
+        int reached = -1;
+        for (int k = rangeEnd + 1; k <= last; k++) {
+            if (H(bars.get(k), call) >= rh) { reached = k; break; }
+        }
         for (int i = rangeEnd + 1; i <= last; i++) {
             Candle sw = bars.get(i);
             LocalTime t = istTime(sw);
             if (!t.isBefore(lastEntry)) break;
+            if (reached >= 0 && i > reached) { why[slot] = "the far side of the range was reached before the sweep"; break; }
             if (!(L(sw, call) < rl && C(sw, call) >= rl)) continue;   // a sweep of the range's low (PE: its high) that closes back inside
             why[slot] = "no displacement and fair value gap after the sweep";
             Setup s = fromSweep(bars, avgRange, i, last, rh, rl, call, cfg, why, slot);

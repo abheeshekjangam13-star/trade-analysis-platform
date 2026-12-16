@@ -164,4 +164,21 @@ class SmcCrtEngineTest {
         assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("maxStopPoints", "50")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxRiskPoints");
     }
+
+    @Test
+    void aWeakFirstDisplacementIsSkippedAndTheNextOneIsTried() {
+        // The first candle is wider, so the range's far side is 220. Displacement 10:20 fails its gap (10:25 does not clear the
+        // sweep); displacement 10:25 then has a gap 97-103, a retest at 10:35, a close back out at 10:40 (entry 104).
+        List<Candle> bars = longDay();
+        bars = replace(bars, LocalTime.of(9, 15), c(LocalTime.of(9, 15), 80, 220, 60, 80));
+        bars = replace(bars, LocalTime.of(10, 25), c(LocalTime.of(10, 25), 72, 93, 71, 92));
+        bars = replace(bars, LocalTime.of(10, 30), c(LocalTime.of(10, 30), 92, 104, 103, 104));
+        bars = replace(bars, LocalTime.of(10, 35), c(LocalTime.of(10, 35), 104, 104, 100, 101));
+        bars = replace(bars, LocalTime.of(10, 40), c(LocalTime.of(10, 40), 101, 105, 100.5, 104));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(104),
+                p("displacementRange", "0.5"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        assertThat(r.tradeLogs().get(0).getEntrySpotPrice()).isEqualTo(104.0);
+        assertThat(r.tradeLogs().get(0).getInitialStopLoss()).isEqualTo(53.0);
+    }
 }
