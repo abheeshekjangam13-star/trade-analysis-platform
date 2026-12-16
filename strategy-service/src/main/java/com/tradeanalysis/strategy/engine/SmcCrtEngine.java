@@ -176,7 +176,7 @@ public class SmcCrtEngine {
         // The far side of the range reached after the range and before a sweep: sweeps after it are no trade.
         int reached = -1;
         for (int k = rangeEnd + 1; k <= last; k++) {
-            if (H(bars.get(k), call) >= rh) { reached = k; break; }
+            if (farSideHit(bars.get(k), call, rh, cfg)) { reached = k; break; }
         }
         for (int i = rangeEnd + 1; i <= last; i++) {
             Candle sw = bars.get(i);
@@ -233,7 +233,7 @@ public class SmcCrtEngine {
         if (entry < 0) { why[slot] = touch < 0 ? "no retest of the fair value gap before " + lastEntry : "no close back out of the fair value gap before " + lastEntry; return null; }
         // The far side of the range must not have been reached yet: a target already traded through is no trade.
         for (int k = sweep; k <= entry; k++) {
-            if (H(bars.get(k), call) >= rh) { why[slot] = "the far side of the range was reached before the entry"; return null; }
+            if (farSideHit(bars.get(k), call, rh, cfg)) { why[slot] = "the far side of the range was reached before the entry"; return null; }
         }
         // Stop beyond the sweep candle's own extreme; a retest that trades through it breaks the sweep: no trade.
         double low = L(bars.get(sweep), call);
@@ -247,6 +247,14 @@ public class SmcCrtEngine {
         if (reward < cfg.minRewardRisk() * risk) { why[slot] = "reward to the range's far side below " + num(cfg.minRewardRisk()) + " times the risk"; return null; }
         double gLow = sign(gapBottom, call), gHigh = sign(gapTop, call);   // the gap as prices, low first
         return new Setup(entry, call, sign(stopPx, call), sign(rh, call), Math.min(gLow, gHigh), Math.max(gLow, gHigh));
+    }
+
+    /**
+     * The far side of the range counts as reached when a candle trades through it (STRICT, the default), or only when a
+     * candle closes beyond it (CLOSE_BEYOND). Prices are read with the side's sign.
+     */
+    static boolean farSideHit(Candle c, boolean call, double rh, Settings cfg) {
+        return cfg.farSideCloseOnly() ? C(c, call) >= rh : H(c, call) >= rh;
     }
 
     /** Whether the candle is a strong candle in the trade's direction, measured against the candles before it. */
@@ -286,7 +294,7 @@ public class SmcCrtEngine {
     private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
     record Settings(Basics basics, double minGapPoints, double displacementBody, double displacementRange,
-                    double stopBufferPoints, double maxRiskPoints, double minRewardRisk) {
+                    double stopBufferPoints, double maxRiskPoints, double minRewardRisk, boolean farSideCloseOnly) {
 
         static Settings from(Params p) {
             Basics b = Basics.from(p, "SMC+CRT");
@@ -323,7 +331,10 @@ public class SmcCrtEngine {
             }
             if (p.intOr("trendSma", 0) > 0) throw new IllegalArgumentException("trendSma doesn't apply to the SMC + CRT strategy");
             if (p.doubleOr("maxStopPoints", 0) > 0) throw new IllegalArgumentException("maxStopPoints doesn't apply to the SMC + CRT strategy: use maxRiskPoints");
-            return new Settings(withUntil, gap, body, range, buffer, risk, rr);
+            String far = p.stringOr("farSideRule", "STRICT").trim().toUpperCase(Locale.ROOT);
+            if (!far.equals("STRICT") && !far.equals("CLOSE_BEYOND"))
+                throw new IllegalArgumentException("farSideRule must be STRICT or CLOSE_BEYOND: " + far);
+            return new Settings(withUntil, gap, body, range, buffer, risk, rr, far.equals("CLOSE_BEYOND"));
         }
     }
 }
