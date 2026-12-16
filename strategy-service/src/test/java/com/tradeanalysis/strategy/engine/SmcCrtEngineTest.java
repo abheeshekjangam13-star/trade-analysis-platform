@@ -106,4 +106,62 @@ class SmcCrtEngineTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("displacementBody");
         SmcCrtEngine.validateParams(p());   // the defaults are fine
     }
+
+    /** The long day mirrored around 300: the same setup on the short side (PE). */
+    static List<Candle> shortDay() {
+        List<Candle> out = new ArrayList<>();
+        for (Candle x : longDay())
+            out.add(new Candle(x.timestamp(), BigDecimal.valueOf(300 - x.open().doubleValue()), BigDecimal.valueOf(300 - x.low().doubleValue()),
+                    BigDecimal.valueOf(300 - x.high().doubleValue()), BigDecimal.valueOf(300 - x.close().doubleValue()), 0));
+        return out;
+    }
+
+    static List<Candle> replace(List<Candle> bars, LocalTime t, Candle with) {
+        List<Candle> out = new ArrayList<>(bars);
+        Instant at = DAY.atTime(t).atZone(IST).toInstant();
+        out.replaceAll(x -> x.timestamp().equals(at) ? with : x);
+        return out;
+    }
+
+    @Test
+    void theShortSideMirrorsTheLongOne() {
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, shortDay()), minutes(219), p("directions", "BOTH"), 1L, NOW, null);
+        assertThat(r.tradeLogs()).hasSize(1);
+        NiftyTradeLog t = r.tradeLogs().get(0);
+        assertThat(t.getOptionType()).isEqualTo("PE");
+        assertThat(t.getEntrySpotPrice()).isEqualTo(219.0);
+        assertThat(t.getInitialStopLoss()).isEqualTo(247.0);
+    }
+
+    @Test
+    void theTargetIsTheFarSideOfTheRangeAndExitsThere() throws Exception {
+        List<Candle> flat = new ArrayList<>();
+        for (LocalTime t = LocalTime.of(9, 15); t.isBefore(LocalTime.of(15, 25)); t = t.plusMinutes(1)) {
+            double px = t.equals(LocalTime.of(10, 40)) ? 165 : 81;   // the 10:40 minute trades through the 160 target
+            flat.add(c(t, 81, Math.max(px, 81), Math.min(px, 81), px == 165 ? 165 : 81));
+        }
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, longDay()),
+                new PriceSeries("NIFTY 50", Interval.MINUTE_1, flat), p(), 1L, NOW, null);
+        NiftyTradeLog t = r.tradeLogs().get(0);
+        assertThat(t.getExitSpotPrice()).isEqualTo(160.0);
+    }
+
+    @Test
+    void aFarSideAlreadyReachedBeforeTheEntryIsNoTrade() {
+        // The 10:25 candle trades up to 165, through the 160 target, before the retest: the trade is skipped.
+        List<Candle> bars = replace(longDay(), LocalTime.of(10, 25), c(LocalTime.of(10, 25), 88, 165, 80, 92));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("far side of the range was reached");
+    }
+
+    @Test
+    void settingsThatThisStrategyDoesNotReadAreRefused() {
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("narrowRangeDays", "7")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("narrowRangeDays");
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("trendSma", "3")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("trendSma");
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(p("maxStopPoints", "50")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxRiskPoints");
+    }
 }

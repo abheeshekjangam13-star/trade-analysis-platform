@@ -189,12 +189,21 @@ public class SmcCrtEngine {
     /** The setup that starts with the sweep at {@code sweep}: displacement, fair value gap, retest, entry, stop, target. */
     private static Setup fromSweep(List<Candle> bars, double[] avgRange, int sweep, int last, double rh, double rl, boolean call,
                                    Settings cfg, String[] why, int slot) {
-        LocalTime lastEntry = cfg.basics().entryUntil();
-        int d = -1;
+        boolean any = false;
         for (int j = sweep + 1; j <= Math.min(sweep + DISPLACEMENT_WITHIN, last - 1); j++) {
-            if (displacement(bars, avgRange, j, call, cfg)) { d = j; break; }
+            if (!displacement(bars, avgRange, j, call, cfg)) continue;
+            any = true;
+            Setup s = fromDisplacement(bars, sweep, j, last, rh, call, cfg, why, slot);
+            if (s != null) return s;
         }
-        if (d < 0) { why[slot] = "no strong displacement within " + DISPLACEMENT_WITHIN + " candles of the sweep"; return null; }
+        if (!any) why[slot] = "no strong displacement within " + DISPLACEMENT_WITHIN + " candles of the sweep";
+        return null;
+    }
+
+    /** The setup for one displacement candle {@code d}: fair value gap, retest, entry, stop and target. */
+    private static Setup fromDisplacement(List<Candle> bars, int sweep, int d, int last, double rh, boolean call,
+                                          Settings cfg, String[] why, int slot) {
+        LocalTime lastEntry = cfg.basics().entryUntil();
         // Fair value gap: the candle before the displacement and the candle after it do not overlap.
         double gapBottom = H(bars.get(d - 1), call), gapTop = L(bars.get(d + 1), call);
         if (gapTop - gapBottom < cfg.minGapPoints()) { why[slot] = "no fair value gap of " + num(cfg.minGapPoints()) + "+ points after the displacement"; return null; }
@@ -216,6 +225,10 @@ public class SmcCrtEngine {
             if (close > gapTop) { entry = k; break; }
         }
         if (entry < 0) { why[slot] = touch < 0 ? "no retest of the fair value gap before " + lastEntry : "no close back out of the fair value gap before " + lastEntry; return null; }
+        // The far side of the range must not have been reached yet: a target already traded through is no trade.
+        for (int k = sweep; k <= entry; k++) {
+            if (H(bars.get(k), call) >= rh) { why[slot] = "the far side of the range was reached before the entry"; return null; }
+        }
         // Stop beyond the lowest point since the sweep; target at the opposite side of the range.
         double low = Double.MAX_VALUE;
         for (int k = sweep; k <= entry; k++) low = Math.min(low, L(bars.get(k), call));
@@ -287,6 +300,12 @@ public class SmcCrtEngine {
             if (risk < 5 || risk > 500) throw new IllegalArgumentException("maxRiskPoints must be 5-500: " + risk);
             double rr = p.doubleOr("minRewardRisk", 2);
             if (rr < 1 || rr > 5) throw new IllegalArgumentException("minRewardRisk must be 1-5: " + rr);
+            for (String key : List.of("narrowRangeDays", "excludeNarrowRangeDays", "prevCandleConfirms", "openVsPrevRange", "prevRangeSweep")) {
+                if (!p.stringOr(key, "").isBlank() && !p.stringOr(key, "").trim().equalsIgnoreCase("false"))
+                    throw new IllegalArgumentException(key + " doesn't apply to the SMC + CRT strategy");
+            }
+            if (p.intOr("trendSma", 0) > 0) throw new IllegalArgumentException("trendSma doesn't apply to the SMC + CRT strategy");
+            if (p.doubleOr("maxStopPoints", 0) > 0) throw new IllegalArgumentException("maxStopPoints doesn't apply to the SMC + CRT strategy: use maxRiskPoints");
             return new Settings(withUntil, gap, body, range, buffer, risk, rr);
         }
     }
