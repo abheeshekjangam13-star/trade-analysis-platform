@@ -181,4 +181,24 @@ class SmcCrtEngineTest {
         assertThat(r.tradeLogs().get(0).getEntrySpotPrice()).isEqualTo(104.0);
         assertThat(r.tradeLogs().get(0).getInitialStopLoss()).isEqualTo(53.0);
     }
+
+    @Test
+    void aFarSideTouchBeforeTheSweepMeansNoTrade() {
+        // The 10:15 candle reaches 165, through the 160 far side, without sweeping; the sweep is at 10:20. The setup
+        // would otherwise trade at 81, so only the pre-sweep check makes this no trade.
+        List<Candle> bars = new ArrayList<>();
+        for (Candle x : longDay()) if (istTimeOf(x).isBefore(LocalTime.of(10, 15))) bars.add(x);
+        bars.add(c(LocalTime.of(10, 15), 85, 165, 84, 85));
+        bars.add(c(LocalTime.of(10, 20), 62, 75, 58, 70));
+        bars.add(c(LocalTime.of(10, 25), 70, 97, 69.5, 88));
+        bars.add(c(LocalTime.of(10, 30), 88, 93, 80, 92));
+        bars.add(c(LocalTime.of(10, 35), 92, 92, 78, 77));
+        bars.add(c(LocalTime.of(10, 40), 77, 83, 77, 81));
+        for (LocalTime t = LocalTime.of(10, 45); t.isBefore(LocalTime.of(15, 30)); t = t.plusMinutes(5)) bars.add(c(t, 81, 82, 80.5, 81));
+        var r = new SmcCrtEngine().run(new PriceSeries("NIFTY 50", Interval.MINUTE_5, bars), minutes(81), p(), 1L, NOW, null);
+        assertThat(r.tradeLogs()).isEmpty();
+        assertThat(r.days().get(0).reason()).contains("far side of the range was reached before the sweep");
+    }
+
+    static LocalTime istTimeOf(Candle x) { return x.timestamp().atZone(IST).toLocalTime(); }
 }
