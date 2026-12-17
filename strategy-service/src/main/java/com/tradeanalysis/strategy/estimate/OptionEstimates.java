@@ -82,11 +82,12 @@ public class OptionEstimates {
     }
 
     /**
-     * Volatility multiplier from NIFTY's India VIX: Bank Nifty has typically been about 1.25 times as volatile. An
-     * estimate (labelled as such), not a quote.
+     * Volatility multiplier from NIFTY's India VIX. Bank Nifty options imply about 1.05 times India VIX on real prices
+     * (28 Oct to 17 Dec 2026, near-ATM), so 1.0 is used; the earlier 1.25 overpriced premiums by about 19%. An estimate
+     * (labelled as such), not a quote.
      */
     public static double volatilityFactor(com.tradeanalysis.common.market.Underlying u) {
-        return u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? 1.25 : 1.0;
+        return u == com.tradeanalysis.common.market.Underlying.BANKNIFTY ? 1.0 : 1.0;
     }
 
     // ── India VIX ────────────────────────────────────────────────────────────

@@ -226,7 +226,7 @@ public class NiftyTradeLog {
         if (exitTimestamp != null) this.estimatedPnl = pnlFor(lots);
     }
 
-    /** Volatility when the day's India VIX isn't known: its usual level, 14%, about 1.25 times that for Bank Nifty. */
+    /** Volatility when the day's India VIX isn't known: its usual level, 14% (Bank Nifty uses the same factor of 1.0 as NIFTY). */
     static double estimateVolatility(com.tradeanalysis.common.market.Underlying u) {
         return com.tradeanalysis.strategy.estimate.OptionEstimates.DEFAULT_IV
                 * com.tradeanalysis.strategy.estimate.OptionEstimates.volatilityFactor(u);
