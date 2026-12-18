@@ -167,6 +167,19 @@ final class UserEmails {
         return t.build();
     }
 
+    /** An admin set this user's strategy limit (null: back to their plan's limit). */
+    static Message strategyLimitChanged(AppUser u, Integer limit, String appUrl) {
+        String now = limit == null ? "your plan's limit (" + u.getEffectivePlan().maxStrategies() + " strategies)"
+                : limit + " strategies";
+        return EmailTemplate.subject("Your strategy limit is now " + (limit == null ? "your plan's limit" : limit + " strategies"))
+                .headline("Your strategy limit has changed")
+                .tone(Tone.INFO)
+                .greeting(name(u))
+                .para("An admin changed how many strategies you can own. You can now have " + now + ".")
+                .action("See your account", appUrl + "/account")
+                .build();
+    }
+
     static Message planExpiring(AppUser u, String appUrl) {
         Plan p = u.getPlan();
         return EmailTemplate.subject("Your " + p + " plan ends on " + DATE.format(u.getPlanExpiresAt()))

@@ -267,7 +267,9 @@ public class UserService {
         if (limit != null && (limit < 1 || limit > 1000))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The strategy limit must be between 1 and 1000, or empty for the plan's limit");
         AppUser u = get(id);
+        Integer before = u.getStrategyLimitOverride();
         u.setStrategyLimitOverride(limit);
+        if (!java.util.Objects.equals(before, limit)) emails.strategyLimitChanged(u, limit);
         return users.save(u);
     }
 

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -37,6 +38,7 @@ class StrategyLimitIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired TokenService tokens;
     @Autowired AppUserRepository users;
+    @Autowired JdbcTemplate jdbc;
 
     private JsonNode call(MockHttpServletRequestBuilder req, String asUser, int expected) throws Exception {
         if (asUser != null)
@@ -68,6 +70,8 @@ class StrategyLimitIntegrationTest {
     void overrideLowersTheLimitForThatUserAndIsEnforced() throws Exception {
         JsonNode set = call(put("/api/users/" + id("ravi") + "/strategy-limit").content("{\"limit\":2}"), "admin", 200);
         assertThat(set.get("strategyLimitOverride").asInt()).isEqualTo(2);
+        // The user is told about the change by email (PO-4).
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_notification WHERE kind = 'STRATEGY_LIMIT_CHANGED'", Integer.class)).isEqualTo(1);
 
         strategy("limit one", 201);
         strategy("limit two", 201);
@@ -89,6 +93,7 @@ class StrategyLimitIntegrationTest {
     void clearingTheOverrideRestoresThePlanLimit() throws Exception {
         JsonNode cleared = call(put("/api/users/" + id("ravi") + "/strategy-limit").content("{\"limit\":null}"), "admin", 200);
         assertThat(cleared.get("strategyLimitOverride").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_notification WHERE kind = 'STRATEGY_LIMIT_CHANGED'", Integer.class)).isEqualTo(2);
 
         strategy("limit three", 201);   // GOLD allows 6 strategies, so the third is fine again
         assertThat(call(get("/api/users/me/usage"), "ravi", 200).get("maxStrategies").asInt()).isEqualTo(6);

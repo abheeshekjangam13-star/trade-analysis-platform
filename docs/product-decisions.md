@@ -68,6 +68,11 @@ From the product review of the capital + max day loss change (dc58fa1 / 186cab4)
 
 - 2026-12-18 · senior-QA finding · taken (user chose) · The per-user strategy limit override applies always, even after the user's paid plan expires; the limit is set by an admin per user. Reason: the admin decides per account (used for BNT user, set to 100).
 
+- 2026-12-18 · PO-1 · taken · Never suggest a plan with fewer strategies than the user has (an admin's lower limit no longer offers a cheaper plan) — rebuild/buy-levels
+- 2026-12-18 · PO-2 · taken · Limit wording names the number, not the plan ("You've reached your limit of 100 strategies"); the plan is named only at the plan's own limit — rebuild/buy-levels
+- 2026-12-18 · PO-3 · taken · Admin user list shows a custom strategy limit next to the plan — rebuild/buy-levels
+- 2026-12-18 · PO-4 · taken · The user gets an email when an admin changes their strategy limit — rebuild/buy-levels
+
 ## Standing product calls (made before the agent existed)
 
 - 2026-12-07 · — · declined · Extra weekday skips / trendSma 50 on Usha's strategies 498–505 — a 2-year test showed

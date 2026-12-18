@@ -80,6 +80,11 @@ public class EmailService {
     public void planChanged(AppUser u, Plan from) { queue(u, EmailNotification.Kind.PLAN_CHANGED, UserEmails.planChanged(u, from, appUrl)); }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void strategyLimitChanged(AppUser u, Integer limit) {
+        queue(u, EmailNotification.Kind.STRATEGY_LIMIT_CHANGED, UserEmails.strategyLimitChanged(u, limit, appUrl));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void passwordChanged(AppUser u, boolean byAdmin) {
         queue(u, EmailNotification.Kind.PASSWORD_CHANGED, UserEmails.passwordChanged(u, byAdmin, appUrl));
     }
