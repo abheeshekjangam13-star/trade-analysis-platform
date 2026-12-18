@@ -130,7 +130,7 @@ class SignupIntegrationTest {
         long sitas = call(post("/api/strategies").content(STRATEGY.formatted("sita strategy 1")), "sita", 201).get("id").asLong();
         call(post("/api/strategies").content(STRATEGY.formatted("sita strategy 2")), "sita", 201);
         JsonNode full = call(post("/api/strategies").content(STRATEGY.formatted("sita strategy 3")), "sita", 403);
-        assertThat(full.get("message").asText()).contains("reached the limit", "FREE", "2 strategies", "Upgrade", "GOLD", "6 strategies");
+        assertThat(full.get("message").asText()).contains("reached your limit", "FREE", "2 strategies", "Upgrade", "GOLD", "6 strategies");
         call(post("/api/strategies/" + sitas + "/clone").content("{\"lots\":2}"), "sita", 403);   // clones count too
         JsonNode tooLong = call(post("/api/backtests?strategyId=" + sitas + "&symbol=NIFTY%2050&lookbackDays=91"), "sita", 403);
         assertThat(tooLong.get("message").asText()).contains("90 days");

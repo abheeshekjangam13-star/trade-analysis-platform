@@ -81,11 +81,15 @@ public class StrategyService {
     private void checkStrategyLimit(Long owner) {
         if (owner == null) return;
         CurrentUser.strategyLimit().ifPresent(limit -> {
-            if (stratRepo.countByCreatedByUserIdAndDeletedAtIsNull(owner) >= limit)
+            if (stratRepo.countByCreatedByUserIdAndDeletedAtIsNull(owner) >= limit) {
+                // Name the plan and offer an upgrade only at the plan's own limit; an admin's limit is named by its number.
+                com.tradeanalysis.strategy.user.Plan plan = CurrentUser.limitedPlan().orElse(null);
+                boolean planLimit = plan != null && limit == plan.maxStrategies();
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
-                        "You've reached the limit of your " + CurrentUser.limitedPlan().map(Object::toString).orElse("")
-                                + " plan: " + limit + " strategies."
-                                + CurrentUser.limitedPlan().map(p -> limit == p.maxStrategies() ? upgradeFor(p) : "").orElse(""));
+                        "You've reached your limit of " + limit + " strategies"
+                                + (planLimit ? " on the " + plan + " plan" : "") + "."
+                                + (planLimit ? upgradeFor(plan) : ""));
+            }
         });
     }
 
