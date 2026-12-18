@@ -66,6 +66,8 @@ From the product review of the capital + max day loss change (dc58fa1 / 186cab4)
 - 2026-12-09 · PO-2 · taken · Label the run's field 'Max day loss for this run', not the live limit — feat/po-day-loss-followups
 - 2026-12-09 · PO-1 · taken · Don't silently delete the previous backtest on re-run (keep runs made before a strategy edit) — feat/po-day-loss-followups
 
+- 2026-12-18 · senior-QA finding · taken (user chose) · The per-user strategy limit override applies always, even after the user's paid plan expires; the limit is set by an admin per user. Reason: the admin decides per account (used for BNT user, set to 100).
+
 ## Standing product calls (made before the agent existed)
 
 - 2026-12-07 · — · declined · Extra weekday skips / trendSma 50 on Usha's strategies 498–505 — a 2-year test showed
