@@ -175,6 +175,11 @@ public class AppUser {
     public Integer getPrepaidDays()         { return prepaidDays; }
     public Integer getStrategyLimitOverride() { return strategyLimitOverride; }
     public void setStrategyLimitOverride(Integer limit) { this.strategyLimitOverride = limit; }
+
+    /** The admin's override while the paid plan is active; null once it has lapsed to Free (the plan's limit applies). */
+    public Integer activeStrategyLimitOverride(Instant now) {
+        return plan != Plan.FREE && effectivePlan(now) == plan ? strategyLimitOverride : null;
+    }
     public Instant getTermsAcceptedAt()     { return termsAcceptedAt; }
     public String getTermsVersion()         { return termsVersion; }
 

@@ -81,7 +81,7 @@ public class UserController {
         Plan p = u.getEffectivePlan();
         boolean admin = u.isAdmin();
         return new Usage(p, admin ? null : p.next(), admin, deletes.strategiesOwned(u.getId()),
-                admin ? -1 : Plan.strategyLimit(p, u.getStrategyLimitOverride()), deletes.used(u.getId()), admin ? -1 : p.maxDeletes(),
+                admin ? -1 : Plan.strategyLimit(p, u.activeStrategyLimitOverride(java.time.Instant.now())), deletes.used(u.getId()), admin ? -1 : p.maxDeletes(),
                 admin || p.editStrategies(), admin ? -1 : p.maxBacktestDays(), admin || p.paperTrading(),
                 admin || p.liveTrading(), !admin && u.getPlan() != Plan.FREE && p == Plan.FREE);
     }

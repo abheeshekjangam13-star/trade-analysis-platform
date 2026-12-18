@@ -70,7 +70,7 @@ public class CurrentUserFilter extends OncePerRequestFilter {
                             response.sendError(403, denied);
                             return;
                         }
-                        CurrentUser.set(user.getId(), user.isAdmin(), plan, user.getStrategyLimitOverride());
+                        CurrentUser.set(user.getId(), user.isAdmin(), plan, user.activeStrategyLimitOverride(java.time.Instant.now()));
                     } catch (ResponseStatusException e) {
                         response.sendError(e.getStatusCode().value(), e.getReason());
                         return;
