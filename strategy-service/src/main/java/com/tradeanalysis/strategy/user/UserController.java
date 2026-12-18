@@ -81,7 +81,7 @@ public class UserController {
         Plan p = u.getEffectivePlan();
         boolean admin = u.isAdmin();
         return new Usage(p, admin ? null : p.next(), admin, deletes.strategiesOwned(u.getId()),
-                admin ? -1 : p.maxStrategies(), deletes.used(u.getId()), admin ? -1 : p.maxDeletes(),
+                admin ? -1 : Plan.strategyLimit(p, u.getStrategyLimitOverride()), deletes.used(u.getId()), admin ? -1 : p.maxDeletes(),
                 admin || p.editStrategies(), admin ? -1 : p.maxBacktestDays(), admin || p.paperTrading(),
                 admin || p.liveTrading(), !admin && u.getPlan() != Plan.FREE && p == Plan.FREE);
     }
@@ -114,6 +114,14 @@ public class UserController {
     @PutMapping("/api/users/{id}/plan")
     @Operation(summary = "ADMIN: change a user's plan and expiry (renewal, upgrade, downgrade)")
     public AppUser changePlan(@PathVariable Long id, @RequestBody PlanChange p) { return svc.changePlan(id, p.plan(), p.expiresAt()); }
+
+    public record StrategyLimitChange(Integer limit) {}
+
+    @PutMapping("/api/users/{id}/strategy-limit")
+    @Operation(summary = "ADMIN: set one user's strategy limit in place of their plan's (null = back to the plan's limit)")
+    public AppUser setStrategyLimit(@PathVariable Long id, @RequestBody StrategyLimitChange c) {
+        return svc.setStrategyLimit(id, c == null ? null : c.limit());
+    }
 
     @GetMapping("/api/users")
     @Operation(summary = "ADMIN: list users")

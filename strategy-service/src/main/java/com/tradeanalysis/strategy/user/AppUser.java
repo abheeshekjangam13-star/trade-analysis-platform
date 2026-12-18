@@ -68,6 +68,9 @@ public class AppUser {
     private Plan prepaidPlan;
     private Integer prepaidDays;
 
+    /** An admin's limit on how many strategies this user may own, in place of their plan's (NULL = the plan's limit). */
+    private Integer strategyLimitOverride;
+
     /** When the user accepted the Terms and Conditions, and which version (see {@link Terms}). */
     private Instant termsAcceptedAt;
     @Column(length = 20)
@@ -170,6 +173,8 @@ public class AppUser {
     public String getReviewNote()           { return reviewNote; }
     public Plan getPrepaidPlan()            { return prepaidPlan; }
     public Integer getPrepaidDays()         { return prepaidDays; }
+    public Integer getStrategyLimitOverride() { return strategyLimitOverride; }
+    public void setStrategyLimitOverride(Integer limit) { this.strategyLimitOverride = limit; }
     public Instant getTermsAcceptedAt()     { return termsAcceptedAt; }
     public String getTermsVersion()         { return termsVersion; }
 

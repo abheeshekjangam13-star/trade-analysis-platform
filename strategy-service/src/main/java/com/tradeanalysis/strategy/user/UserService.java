@@ -260,6 +260,17 @@ public class UserService {
         return u;
     }
 
+    /** Admin: this user's own strategy limit (1 to 1000), or null for their plan's limit. */
+    @Transactional
+    public AppUser setStrategyLimit(Long id, Integer limit) {
+        requireAdmin();
+        if (limit != null && (limit < 1 || limit > 1000))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The strategy limit must be between 1 and 1000, or empty for the plan's limit");
+        AppUser u = get(id);
+        u.setStrategyLimitOverride(limit);
+        return users.save(u);
+    }
+
     /** ADMIN: change an existing user's plan (renewal, upgrade, downgrade). */
     @Transactional
     public AppUser changePlan(Long id, Plan plan, Instant expiresAt) {

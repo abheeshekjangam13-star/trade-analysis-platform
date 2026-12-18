@@ -80,11 +80,12 @@ public class StrategyService {
     /** Refuses a new strategy when the caller already owns as many as their plan allows (admins: no limit). */
     private void checkStrategyLimit(Long owner) {
         if (owner == null) return;
-        CurrentUser.limitedPlan().ifPresent(plan -> {
-            if (stratRepo.countByCreatedByUserIdAndDeletedAtIsNull(owner) >= plan.maxStrategies())
+        CurrentUser.strategyLimit().ifPresent(limit -> {
+            if (stratRepo.countByCreatedByUserIdAndDeletedAtIsNull(owner) >= limit)
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
-                        "You've reached the limit of your " + plan + " plan: " + plan.maxStrategies() + " strategies."
-                                + upgradeFor(plan));
+                        "You've reached the limit of your " + CurrentUser.limitedPlan().map(Object::toString).orElse("")
+                                + " plan: " + limit + " strategies."
+                                + CurrentUser.limitedPlan().map(p -> limit == p.maxStrategies() ? upgradeFor(p) : "").orElse(""));
         });
     }
 

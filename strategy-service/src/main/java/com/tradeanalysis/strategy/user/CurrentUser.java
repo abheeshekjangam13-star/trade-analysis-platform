@@ -5,7 +5,7 @@ import java.util.Optional;
 /** The logged-in user making the current request, if any. Set by {@link CurrentUserFilter}. */
 public final class CurrentUser {
 
-    private record Caller(Long id, boolean admin, Plan plan) {}
+    private record Caller(Long id, boolean admin, Plan plan, Integer strategyLimitOverride) {}
     private static final ThreadLocal<Caller> CALLER = new ThreadLocal<>();
 
     private CurrentUser() {}
@@ -50,7 +50,20 @@ public final class CurrentUser {
         };
     }
 
-    static void set(Long userId, boolean admin, Plan plan) { CALLER.set(new Caller(userId, admin, plan)); }
+    /**
+     * The caller's strategy limit: the admin's override when one is set, else their plan's. Empty when there is no
+     * limit to apply (no user, or an admin).
+     */
+    public static Optional<Integer> strategyLimit() {
+        Caller c = CALLER.get();
+        if (c == null || c.admin() || c.plan() == null) return Optional.empty();
+        return Optional.of(Plan.strategyLimit(c.plan(), c.strategyLimitOverride()));
+    }
+
+    static void set(Long userId, boolean admin, Plan plan, Integer strategyLimitOverride) {
+        CALLER.set(new Caller(userId, admin, plan, strategyLimitOverride));
+    }
+    static void set(Long userId, boolean admin, Plan plan) { set(userId, admin, plan, null); }
     static void set(Long userId, boolean admin)            { set(userId, admin, null); }
     static void set(Long userId)                           { set(userId, false); }
     static void clear()                         { CALLER.remove(); }

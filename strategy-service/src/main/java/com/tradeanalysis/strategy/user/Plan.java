@@ -86,6 +86,11 @@ public enum Plan {
     public String role()           { return role; }
     /** How many strategies a user on this plan may own (clones count; shared master strategies don't). */
     public int maxStrategies()     { return maxStrategies; }
+
+    /** The strategy limit that applies: an admin's per-user override when one is set, else the plan's. */
+    public static int strategyLimit(Plan plan, Integer override) {
+        return override != null ? override : plan.maxStrategies;
+    }
     /** The longest backtest look-back, in days. */
     public int maxBacktestDays()   { return maxBacktestDays; }
     public boolean paperTrading()  { return paperTrading; }
