@@ -40,9 +40,18 @@ public class StrategyStatusService {
     /**
      * A level that would open a trade, the points still to go, and the stop and target the trade would start with if it
      * opened right at the level (null when the rule doesn't fix one in advance, e.g. a breakout-candle stop without a cap).
+     * {@code state}: INSIDE = the baseline is still inside the level and the next candle may start the entry window, so a
+     * close through the level buys; BEFORE_WINDOW = inside, but the next candle starts before entryFrom, so a close through
+     * it would not buy yet; NOT_ARMED = the baseline is already past the level, so the engine needs a close back inside
+     * first; WAITING_REFERENCE = the 09:15 candle hasn't closed; UNKNOWN = entry candles that aren't 5-minute.
+     * {@code baselineAt} / {@code baselineClose}: the candle (its start time, the chart's label) and close used as baseline.
      */
-    public record Trigger(String side, double level, double distance, Double stop, Double target) {
-        public Trigger(String side, double level, double distance) { this(side, level, distance, null, null); }
+    public record Trigger(String side, double level, double distance, Double stop, Double target, String state,
+                          String baselineAt, Double baselineClose) {
+        public static final String INSIDE = "INSIDE", NOT_ARMED = "NOT_ARMED", BEFORE_WINDOW = "BEFORE_WINDOW",
+                WAITING_REFERENCE = "WAITING_REFERENCE", UNKNOWN = "UNKNOWN";
+        public Trigger(String side, double level, double distance, Double stop, Double target, String state) { this(side, level, distance, stop, target, state, null, null); }
+        public Trigger(String side, double level, double distance) { this(side, level, distance, null, null, null); }
     }
     public record Position(String optionType, String tradingsymbol, double entrySpot, Double stop, Double target, Double entryPrice,
                            int quantity, Instant openedAt) {}
@@ -388,7 +397,7 @@ public class StrategyStatusService {
         boolean notYet = e.dayStatus() == null || ("NO_TRADE".equals(e.dayStatus()) && reason != null && NOT_YET.matcher(reason).find());
         if ("SKIPPED".equals(e.dayStatus()) || ("NO_TRADE".equals(e.dayStatus()) && !notYet) || !windowOpen)
             return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY,
-                    !windowOpen && notYet ? "Entry window closed at " + until : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
+                    !windowOpen && notYet ? closedNote(until, e.triggers()) : "No trade today: " + reason, e.spot(), List.of(), null, null, from, until);
         if (e.noSideLeft() && !e.sidesOff().isEmpty())   // e.g. a gap that filled took the only side the filters had left
             return new Status(s.getId(), s.getName(), mode, u, State.NO_TRADE_TODAY, noSideNote(e.sidesOff()),
                     e.spot(), List.of(), null, null, from, until);
@@ -612,9 +621,66 @@ public class StrategyStatusService {
         List<Trigger> out = new ArrayList<>();
         // breakBufferPoints (previous day): the entry close must clear yesterday's high / low by this much; the stop stays put.
         double buf = mode.equals("PREVIOUS_DAY") ? Math.max(0, p.doubleOr("breakBufferPoints", 0)) : 0;
-        if (ce) out.add(trigger(p, mode, true, up + buf, down, pivot, up + buf - s));
-        if (pe) out.add(trigger(p, mode, false, down - buf, up, pivot, s - (down - buf)));
+        Baseline base = baseline(p, mode, bars, today);   // the engine's fresh-cross baseline (null: 09:15 not closed yet)
+        double upLevel = up + buf, downLevel = down - buf;
+        // The engines refuse a close on a candle that starts before entryFrom: the next candle starts 5 minutes after the last one.
+        Instant lastStart = bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(today))
+                .map(Candle::timestamp).max(Comparator.naturalOrder()).orElse(null);
+        boolean beforeWindow = lastStart != null
+                && lastStart.plus(Duration.ofMinutes(5)).atZone(IST).toLocalTime().isBefore(time(p, "entryFrom", LocalTime.of(9, 20)));
+        if (ce) out.add(trigger(p, mode, true, upLevel, down, pivot, upLevel - s, stateFor(p, base, true, upLevel, beforeWindow), base));
+        if (pe) out.add(trigger(p, mode, false, downLevel, up, pivot, s - downLevel, stateFor(p, base, false, downLevel, beforeWindow), base));
         return out;
+    }
+
+    /** The close the engines' fresh-cross check starts from: the 5-min candle that starts at {@code startedAt} (the chart's label) and its close. */
+    record Baseline(Instant startedAt, double close) {}
+
+    /**
+     * The reference candle's close, then each closed 5-min candle after it (the engines walk the same candles). The
+     * opening range uses its referenceTime and referenceMinutes; previous day and CPR always use the 09:15 candle.
+     * Null when the reference candle isn't closed yet.
+     */
+    static Baseline baseline(Params p, String mode, List<Candle> bars, LocalDate today) {
+        boolean openingRange = mode.isEmpty();
+        LocalTime ref = openingRange ? time(p, "referenceTime", LocalTime.of(9, 15)) : LocalTime.of(9, 15);
+        LocalTime end = ref.plusMinutes(openingRange ? p.intOr("referenceMinutes", 5) : 5);
+        List<Candle> day = bars.stream().filter(c -> c.timestamp().atZone(IST).toLocalDate().equals(today))
+                .sorted(Comparator.comparing(Candle::timestamp)).toList();
+        Candle refCandle = null;
+        for (Candle c : day) {
+            LocalTime t = c.timestamp().atZone(IST).toLocalTime();
+            if (!t.isBefore(ref) && t.isBefore(end)) refCandle = c;
+        }
+        if (refCandle == null) return null;
+        Instant startedAt = refCandle.timestamp();
+        double close = refCandle.close().doubleValue();
+        for (Candle c : day) if (c.timestamp().isAfter(refCandle.timestamp())) { startedAt = c.timestamp(); close = c.close().doubleValue(); }
+        return new Baseline(startedAt, close);
+    }
+
+    /** "Entry window closed at 14:00." plus, when a level never armed today, why: "Not armed today: the 09:15 candle closed at 25,500, below 25,533." */
+    static String closedNote(LocalTime until, List<Trigger> triggers) {
+        String closed = "Entry window closed at " + until;
+        Trigger t = triggers.stream().filter(x -> Trigger.NOT_ARMED.equals(x.state()) && x.baselineAt() != null && x.baselineClose() != null)
+                .findFirst().orElse(null);
+        if (t == null) return closed;
+        String past = "CE".equals(t.side()) ? "above" : "below";
+        return closed + ". Not armed today: the " + t.baselineAt() + " candle closed at " + String.format(java.util.Locale.ENGLISH, "%,.0f", t.baselineClose())
+                + ", " + past + " " + String.format(java.util.Locale.ENGLISH, "%,.0f", t.level()) + ".";
+    }
+
+    /**
+     * INSIDE while the baseline is still on the inside of the level (a close through it buys); NOT_ARMED once it is past
+     * it. WAITING_REFERENCE before the reference candle closes; UNKNOWN for entry candles that aren't 5-minute, since the
+     * engine then looks at other candles than these.
+     */
+    static String stateFor(Params p, Baseline base, boolean call, double level, boolean beforeWindow) {
+        if (p.intOr("entryCandleMinutes", 5) != 5) return Trigger.UNKNOWN;
+        if (base == null) return Trigger.WAITING_REFERENCE;
+        boolean inside = call ? base.close() <= level : base.close() >= level;
+        if (!inside) return Trigger.NOT_ARMED;
+        return beforeWindow ? Trigger.BEFORE_WINDOW : Trigger.INSIDE;
     }
 
     /**
@@ -623,7 +689,8 @@ public class StrategyStatusService {
      * unknown until that candle). maxStopPoints pulls the stop to at most that far from entry. Target: targetPoints,
      * or targetR × the initial risk (opening range and previous day).
      */
-    private static Trigger trigger(Params p, String mode, boolean call, double level, double other, Double pivot, double distance) {
+    private static Trigger trigger(Params p, String mode, boolean call, double level, double other, Double pivot, double distance,
+                                   String state, Baseline base) {
         // Plain ifs, not ?: chains: a ?: mixing double and a null Double unboxes the null and throws.
         double cap = p.doubleOr("maxStopPoints", 0);
         Double stop = null;
@@ -649,7 +716,10 @@ public class StrategyStatusService {
         Double roundedStop = null, roundedTarget = null;
         if (stop != null) roundedStop = round(stop);
         if (target != null) roundedTarget = round(target);
-        return new Trigger(call ? "CE" : "PE", round(level), round(distance), roundedStop, roundedTarget);
+        boolean usesBaseline = Trigger.INSIDE.equals(state) || Trigger.NOT_ARMED.equals(state);   // only then is the baseline the reason
+        String baselineAt = usesBaseline ? hhmm(base.startedAt()) : null;
+        Double baselineClose = usesBaseline ? base.close() : null;
+        return new Trigger(call ? "CE" : "PE", round(level), round(distance), roundedStop, roundedTarget, state, baselineAt, baselineClose);
     }
 
     private static double round(double v) { return Double.isNaN(v) ? v : Math.round(v * 100) / 100.0; }
