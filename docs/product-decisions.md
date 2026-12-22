@@ -97,3 +97,4 @@ From the product review of the capital + max day loss change (dc58fa1 / 186cab4)
 - 2026-12-22 · PO round 8 (taken): first-line wording, "shows Armed again" in-app, chart direction, phone hint with cadence, "Last entry candle" wording. Pending the user: the push title verb ("buy back on" vs "buy if 5-min close").
 - Not-armed memory rows: yesterday's rows are purged on the first check of each day.
 - 2026-12-22 · candle label (armed-again alert, card, chart): keep the chart's start-time label (e.g. "the 09:15 candle"); PO's range form ("09:15–09:20") declined, so the push, card and chart name a candle the way its bar is labelled.
+- 2026-12-22 · push title: the user chose "PAPER · NIFTY #499 PE armed again below 25,533" (replaces "buy back on", which reads as closing a short position). Live first line says "would try to buy", since an order can still be refused.

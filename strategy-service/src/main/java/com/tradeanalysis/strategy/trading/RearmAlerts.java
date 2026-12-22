@@ -64,6 +64,8 @@ public class RearmAlerts {
     /** One check at {@code now}: trading days only, users with push on, each user's failure kept to that user. */
     void check(Instant now) {
         LocalDate today = now.atZone(IST).toLocalDate();
+        if (!days.coversYear(today.getYear()))
+            log.warn("REARM no NSE holidays listed for {}: add this year's dates to trading.market-holidays", today.getYear());
         if (!days.isTradingDay(today)) return;
         if (!today.equals(day)) { notArmed.clear(); notArmed.addAll(loadNotArmed(today)); day = today; }
         if (!push.enabled()) return;
@@ -133,6 +135,7 @@ public class RearmAlerts {
 
     /** Records the alert as sent for the day; false when it already was (today, even before a restart). */
     boolean claim(String key, LocalDate today) {
+        if (jdbc == null) return true;   // no database (tests): nothing to dedupe against
         return jdbc.update("INSERT INTO rearm_alert_sent (alert_key, sent_day) VALUES (?, ?) ON CONFLICT DO NOTHING", key, today) == 1;
     }
 
@@ -150,7 +153,7 @@ public class RearmAlerts {
                     + ". No new entries after " + s.entryUntil() + "."
                 : " No new entries after " + s.entryUntil() + ".";
         StringBuilder body = new StringBuilder()
-                .append("A 5-min close ").append(past).append(' ').append(lvl).append(" buys ").append(t.side()).append('.').append(cutoff);
+                .append("A 5-min close ").append(past).append(' ').append(lvl).append(live ? " would try to buy " : " buys ").append(t.side()).append('.').append(cutoff);
         body.append('\n').append(live
                 ? "Live order only if live trading, live access, max day loss and kill switch allow it."
                 : "No real order (paper).");
