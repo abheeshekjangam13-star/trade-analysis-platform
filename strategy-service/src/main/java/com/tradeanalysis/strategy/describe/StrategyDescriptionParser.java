@@ -28,7 +28,9 @@ public class StrategyDescriptionParser {
 
     private static final int F = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     private static final java.util.regex.Pattern NEGATED_BOUNCE = java.util.regex.Pattern.compile(
-            "(?i)\\b(no|without|skip|disable|turn\\s+off|switch\\s+off|not|off)\\s+(the\\s+)?(bounce\\s+filter|hourly\\s+bounce)\\b|\\bbounce\\s+filter\\s*:?\\s*off\\b");
+            "(?i)\\b(no|without|skip|disable|turn\\s+off|switch\\s+off|not|off|don'?t\\s+use|do\\s+not\\s+use|remove)\\s+(the\\s+)?(bounce\\s+filter|hourly\\s+bounce)\\b"
+            + "|\\bbounce\\s+filter\\s*:?\\s*(off|no|none|disabled|removed)\\b"
+            + "|\\b(no|without|not)\\s+(a\\s+|the\\s+)?higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour)\\b");
     private static final String NUM = "(\\d+(?:\\.\\d+)?)";
     private static final String TIME = "(\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?)";
     /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */

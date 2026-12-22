@@ -554,4 +554,41 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Disable bounce filter. 2 lots.").parameters())
                 .doesNotContainKey("bounceHourly");
     }
+
+    @Test
+    void bounceFilterDisabledStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter disabled. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterNoStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter: no. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterRemovedStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter removed. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void dontUseBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Don't use the bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void doNotUseBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Do not use bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void noHigherLowOnTheHourStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. No higher low on the hour. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
 }

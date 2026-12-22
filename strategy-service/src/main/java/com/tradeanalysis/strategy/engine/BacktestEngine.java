@@ -245,6 +245,8 @@ public class BacktestEngine {
      */
     private NiftyOpeningBreakoutEngine.BreakoutResult engineFor(Params params, PriceSeries series, PriceSeries minutes,
                                                                  Long strategyId, Instant to, LocalDate tradeFrom) {
+        if (NiftyOpeningBreakoutEngine.bounceHourly(params)) NiftyOpeningBreakoutEngine.validateParams(params);   // checked for every kind
+
         if (PreviousRangeEngine.handles(params)) {
             PreviousRangeEngine.validateParams(params);
             return previousRangeEngine.run(series, minutes, params, strategyId, to, tradeFrom);
