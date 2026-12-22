@@ -3,12 +3,17 @@ package com.tradeanalysis.strategy.engine;
 import com.tradeanalysis.common.dto.Candle;
 import org.junit.jupiter.api.Test;
 
+import com.tradeanalysis.common.indicator.Params;
+
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static com.tradeanalysis.strategy.engine.Candles.bar;
 import static com.tradeanalysis.strategy.engine.Candles.at;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** bounceHourly: the day is blocked unless the latest completed hour's low is above the hour before it. */
 class BounceFilterTest {
@@ -36,5 +41,36 @@ class BounceFilterTest {
     @Test
     void blocksBeforeTwoHoursHaveCompleted() {
         assertThat(NiftyOpeningBreakoutEngine.bounceBlock(List.of(), at(10, 30))).contains("fewer than two completed hours");
+    }
+
+    @Test
+    void theFilterIsOffWhenNotSet() {
+        assertThatCode(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of()))).doesNotThrowAnyException();
+        assertThat(NiftyOpeningBreakoutEngine.bounceHourly(new Params(Map.of()))).isFalse();
+    }
+
+    @Test
+    void rejectsTheFilterAtTheDefault0915ReferenceCandle() {
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("bounceHourly", "true"))))
+                .hasMessageContaining("11:15");
+    }
+
+    @Test
+    void acceptsTheFilterWithAReferenceCandleAt1245() {
+        assertThatCode(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("bounceHourly", "true", "referenceTime", "12:45"))))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsTheFilterForOtherStrategyKinds() {
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of(
+                "bounceHourly", "true", "referenceTime", "12:45", "referenceMode", "PREVIOUS_DAY"))))
+                .hasMessageContaining("opening-range breakout only");
+    }
+
+    @Test
+    void rejectsAValueThatIsNotTrueOrFalse() {
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("bounceHourly", "maybe"))))
+                .hasMessageContaining("true or false");
     }
 }

@@ -518,4 +518,10 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter. 2 lots.").parameters())
                 .containsEntry("bounceHourly", "true");
     }
+
+    @Test
+    void aNegatedBounceFilterIsNotSwitchedOn() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. No bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
 }

@@ -116,6 +116,18 @@ public class NiftyOpeningBreakoutEngine {
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
+        String bounce = params.stringOr("bounceHourly", "false").trim().toLowerCase(Locale.ROOT);
+        if (!bounce.equals("true") && !bounce.equals("false"))
+            throw new IllegalArgumentException("bounceHourly must be true or false: " + bounce);
+        if (bounce.equals("true") && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
+            throw new IllegalArgumentException("bounceHourly works with the opening-range breakout only");
+        if (bounce.equals("true")) {   // two completed hours from 09:15 must exist before the reference candle
+            String rt = params.stringOr("referenceTime", "").trim();
+            LocalTime ref = rt.isEmpty() ? REF_CANDLE_TIME : LocalTime.parse(rt);
+            if (ref.isBefore(LocalTime.of(11, 15)))
+                throw new IllegalArgumentException("bounceHourly needs the reference candle at 11:15 or later (two completed hours from 09:15): " + ref);
+        }
         String trig = params.stringOr("triggerOnReferenceClose", "false").trim().toLowerCase(Locale.ROOT);
         if (!trig.equals("true") && !trig.equals("false"))
             throw new IllegalArgumentException("triggerOnReferenceClose must be true or false: " + trig);
