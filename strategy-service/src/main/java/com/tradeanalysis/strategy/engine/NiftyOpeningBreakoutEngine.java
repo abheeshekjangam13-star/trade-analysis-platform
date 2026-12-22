@@ -116,6 +116,13 @@ public class NiftyOpeningBreakoutEngine {
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
+        String trig = params.stringOr("triggerOnReferenceClose", "false").trim().toLowerCase(Locale.ROOT);
+        if (!trig.equals("true") && !trig.equals("false"))
+            throw new IllegalArgumentException("triggerOnReferenceClose must be true or false: " + trig);
+        if (trig.equals("true") && !PreviousRangeEngine.handles(params) && !CprEngine.handles(params))
+            throw new IllegalArgumentException("triggerOnReferenceClose works with the previous-day and CPR breakouts only");
+        if (trig.equals("true") && EntryCandles.minutes(params) != 5)
+            throw new IllegalArgumentException("triggerOnReferenceClose works with 5-minute entry candles only (entryCandleMinutes 5)");
         if ((minRangePoints(params) > 0 || prevRangeMaxPoints(params) > 0)   // the range and yesterday's range, opening range only
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))

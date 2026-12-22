@@ -256,4 +256,25 @@ class CprEngineTest {
         CprEngine.validateParams(params("trailAfterPoints", "40", "breakevenOnTrail", "true", "trailMinutes", "0"));
         CprEngine.validateParams(params("trailMinutes", "0"));   // ignored while trailAfterPoints is off
     }
+
+    @Test
+    void theCprReferenceCloseBelowS1IsTheSignalWhenTheOptionIsOn() {
+        // Yesterday's close 24,100: S1 24,000. The 09:15 candle closes 23,990, below S1: a PE at its close.
+        List<Candle> five = new ArrayList<>(yesterday(24100));
+        five.add(c(DAY, 9, 15, 24050, 24060, 23980, 23990));
+        five.add(c(DAY, 9, 20, 23990, 23995, 23970, 23975));
+        var r = run(five, List.of(), params("directions", "PE", "triggerOnReferenceClose", "true"));
+        assertThat(r.tradeLogs()).hasSize(1);
+        assertThat(r.tradeLogs().get(0).getOptionType()).isEqualTo("PE");
+        assertThat(r.tradeLogs().get(0).getEntryTimestamp())
+                .isEqualTo(LocalDateTime.of(DAY, LocalTime.of(9, 15)).atZone(IST).toInstant());
+    }
+
+    @Test
+    void theCprReferenceCloseDoesNothingWhenTheOptionIsOff() {
+        List<Candle> five = new ArrayList<>(yesterday(24100));
+        five.add(c(DAY, 9, 15, 24050, 24060, 23980, 23990));
+        five.add(c(DAY, 9, 20, 23990, 23995, 23970, 23975));
+        assertThat(run(five, List.of(), params("directions", "PE")).tradeLogs()).isEmpty();
+    }
 }

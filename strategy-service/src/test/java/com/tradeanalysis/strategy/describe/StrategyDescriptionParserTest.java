@@ -504,4 +504,12 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Opening range breakout, CE only. Trail on 5-min lows. Target 60 points.").parameters())
                 .containsEntry("trailMinutes", "5").doesNotContainKey("initialStop");
     }
+
+    @Test
+    void theReferenceCloseTriggerRoundTripsThroughTheDescriber() {
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT",
+                Map.of("referenceMode", "PREVIOUS_DAY", "directions", "PE", "triggerOnReferenceClose", "true", "entryUntil", "14:00"));
+        assertThat(text).contains("If the 09:15 candle closes past yesterday's high (CE) or low (PE), buys at 09:20 at market. Ignores Entry from.");
+        assertThat(parse(text).parameters()).containsEntry("triggerOnReferenceClose", "true");
+    }
 }

@@ -140,6 +140,9 @@ public class StrategyDescriptionParser {
                 m -> s.set("openVsPrevRange", m.group(1).toUpperCase(Locale.ROOT), m, "Opens " + m.group(1).toLowerCase(Locale.ROOT) + " the previous session's " + m.group(4).toLowerCase(Locale.ROOT)));
         s.match("\\bonly\\s+after\\s+a\\s+(red|green)\\s+session\\b|\\bonly\\s+after\\s+a\\s+session\\s+in\\s+the\\s+trade'?s\\s+direction\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce\\b",
                 m -> s.set("prevCandleConfirms", "true", m, "The previous session must point the trade's way: red for PE, green for CE"));
+        // Opt-in: the 09:15 candle's close is the signal when it closes past the level (triggerOnReferenceClose).
+        s.match("\\bif\\s+the\\s+09:15\\s+candle\\s+closes\\s+past\\b[^.]*?,?\\s*buys\\s+at\\s+09:20\\b|\\bbuys?\\s+at\\s+the\\s+09:15\\s+candle'?s?\\s+close\\b|\\btrigger\\s+on\\s+the\\s+09:15\\s+candle'?s?\\s+close\\b",
+                m -> s.set("triggerOnReferenceClose", "true", m, "Buys at the 09:15 candle's close when it closes past the level"));
         // Failed sweep of the previous session's extreme (prevRangeSweep): read before the previous-day rules take "high"/"low".
         s.match("\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+(trades|goes)\\s+(above|below)\\s+" + PREV_SESSION + "\\s+(high|low)\\b"
                         + "|\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+sweeps\\s+" + PREV_SESSION + "\\s+range(\\s*:\\s*above\\s+its\\s+high\\s+for\\s+pe\\s*,\\s*below\\s+its\\s+low\\s+for\\s+ce)?",
