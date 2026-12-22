@@ -267,6 +267,7 @@ public class BacktestEngine {
             SmcCrtEngine.validateParams(params);
             return new SmcCrtEngine().run(series, minutes, params, strategyId, to, tradeFrom);
         }
+        NiftyOpeningBreakoutEngine.validateParams(params);   // saved before a rule was added: check it here too
         return niftyEngine.run(series, minutes, params, strategyId, to, tradeFrom);
     }
 

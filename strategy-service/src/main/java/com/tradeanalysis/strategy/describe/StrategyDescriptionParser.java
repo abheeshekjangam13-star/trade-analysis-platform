@@ -27,6 +27,8 @@ public class StrategyDescriptionParser {
                          List<String> warnings, List<String> notUnderstood, String suggestedName) {}
 
     private static final int F = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final java.util.regex.Pattern NEGATED_BOUNCE = java.util.regex.Pattern.compile(
+            "(?i)\\b(no|without|skip|disable|turn\\s+off|switch\\s+off|not|off)\\s+(the\\s+)?(bounce\\s+filter|hourly\\s+bounce)\\b|\\bbounce\\s+filter\\s*:?\\s*off\\b");
     private static final String NUM = "(\\d+(?:\\.\\d+)?)";
     private static final String TIME = "(\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?)";
     /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */
@@ -656,7 +658,7 @@ public class StrategyDescriptionParser {
         // Breakeven, failed breakout, stop cap
         s.match("\\b(move\\s+(the\\s+)?(sl|stop)\\s+to\\s+)?break[- ]?even(\\s+on\\s+trail)?\\b", m -> s.set("breakevenOnTrail", "true", m, null));
         s.match("\\block(ing)?\\s+(in\\s+)?\\+?" + NUM + "\\s*(points?|pts?)", m -> s.setNum("breakevenLockPoints", m.group(3), 0, 1000, m));
-        s.match("(?<!no )(?<!without )\\b(bounce\\s+filter|hourly\\s+bounce|higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour))\\b", m -> s.set("bounceHourly", "true", m, null));
+        s.match("\\b(bounce\\s+filter|hourly\\s+bounce|higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour))\\b", m -> { if (!s.negatedBounce()) s.set("bounceHourly", "true", m, null); });
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?(\\s+(of|at|after))?\\s*" + NUM + "\\s*(points?|pts?)?", m -> s.setNum("failedBreakoutPoints", m.group(5), 1, 1000, m));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?\\b", m -> s.note(m, "Failed-breakout exit: give the points, e.g. \"failed breakout exit 10 points\""));
         // "early exit 20 points against entry" / "early exit window 3 candles": the early exit on adverse candles.
@@ -967,6 +969,11 @@ public class StrategyDescriptionParser {
         }
 
         String text(Matcher m) { return original.substring(m.start(), m.end()).trim(); }
+
+        /** "no / without / skip / disable / turn off … bounce filter", or "bounce filter off": the filter stays off. */
+        boolean negatedBounce() {
+            return NEGATED_BOUNCE.matcher(original).find();
+        }
 
         private void consume(int from, int to) {
             for (int i = from; i < to; i++) { used[i] = true; work.setCharAt(i, ' '); }
