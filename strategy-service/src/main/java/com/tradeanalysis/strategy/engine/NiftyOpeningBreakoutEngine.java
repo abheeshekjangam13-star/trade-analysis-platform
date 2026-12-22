@@ -174,6 +174,32 @@ public class NiftyOpeningBreakoutEngine {
         return Math.max(7, (int) Math.ceil(n * 7 / 5.0) + 10);   // N sessions ≈ 7N/5 calendar days, plus holidays
     }
 
+    /** bounceHourly: on for "true". Skips a day unless the latest completed hour's low is above the previous hour's. */
+    static boolean bounceHourly(Params params) {
+        return "true".equalsIgnoreCase(params.stringOr("bounceHourly", "false"));
+    }
+
+    /**
+     * Why the hourly bounce rule blocks this day at the reference candle, or null if it may trade. Hours run from 09:15 IST
+     * in 60-minute blocks; the latest completed hour is the block before the reference time, the one before it the block
+     * before that. Passes when the latest hour's low is above the earlier hour's low.
+     */
+    static String bounceBlock(List<Candle> dayCandles, Instant refStart) {
+        Instant open = refStart.atZone(IST).toLocalDate().atTime(9, 15).atZone(IST).toInstant();
+        long minutesIn = Duration.between(open, refStart).toMinutes();
+        long completed = minutesIn / 60;
+        if (completed < 2) return "Bounce filter: fewer than two completed hours before the reference candle";
+        Instant lastFrom = open.plus(Duration.ofMinutes(60 * (completed - 1))), lastTo = open.plus(Duration.ofMinutes(60 * completed));
+        Instant prevFrom = open.plus(Duration.ofMinutes(60 * (completed - 2))), prevTo = lastFrom;
+        double lastLow = dayCandles.stream().filter(c -> !c.timestamp().isBefore(lastFrom) && c.timestamp().isBefore(lastTo))
+                .mapToDouble(c -> c.low().doubleValue()).min().orElse(Double.NaN);
+        double prevLow = dayCandles.stream().filter(c -> !c.timestamp().isBefore(prevFrom) && c.timestamp().isBefore(prevTo))
+                .mapToDouble(c -> c.low().doubleValue()).min().orElse(Double.NaN);
+        if (Double.isNaN(lastLow) || Double.isNaN(prevLow)) return "Bounce filter: no candles for the last two hours";
+        if (lastLow > prevLow) return null;
+        return String.format("Bounce filter: hourly low %.2f not above the earlier hour's low %.2f", lastLow, prevLow);
+    }
+
     /** minRangePoints: the narrowest reference range a day may trade on; 0 = off. */
     static double minRangePoints(Params params) {
         double min = params.doubleOr("minRangePoints", 0);
@@ -567,6 +593,14 @@ public class NiftyOpeningBreakoutEngine {
                 if (prevHigh - prevLow > prevMaxRange) {
                     days.add(new DayReport(date, gap, "NO_TRADE", String.format("Yesterday's range %.2f points, wider than the max of %s",
                             prevHigh - prevLow, prevMaxRange == Math.rint(prevMaxRange) ? String.valueOf((long) prevMaxRange) : String.valueOf(prevMaxRange)), 0));
+                    continue;
+                }
+            }
+            // bounceHourly: trade only when the last completed hour's low (hours from 09:15) is above the hour before it.
+            if (bounceHourly(params)) {
+                String bounce = bounceBlock(dayCandles, refCandle.timestamp());
+                if (bounce != null) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", bounce, 0));
                     continue;
                 }
             }

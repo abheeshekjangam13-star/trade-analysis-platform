@@ -656,6 +656,7 @@ public class StrategyDescriptionParser {
         // Breakeven, failed breakout, stop cap
         s.match("\\b(move\\s+(the\\s+)?(sl|stop)\\s+to\\s+)?break[- ]?even(\\s+on\\s+trail)?\\b", m -> s.set("breakevenOnTrail", "true", m, null));
         s.match("\\block(ing)?\\s+(in\\s+)?\\+?" + NUM + "\\s*(points?|pts?)", m -> s.setNum("breakevenLockPoints", m.group(3), 0, 1000, m));
+        s.match("\\b(bounce\\s+filter|hourly\\s+bounce|higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour))\\b", m -> s.set("bounceHourly", "true", m, null));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?(\\s+(of|at|after))?\\s*" + NUM + "\\s*(points?|pts?)?", m -> s.setNum("failedBreakoutPoints", m.group(5), 1, 1000, m));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?\\b", m -> s.note(m, "Failed-breakout exit: give the points, e.g. \"failed breakout exit 10 points\""));
         // "early exit 20 points against entry" / "early exit window 3 candles": the early exit on adverse candles.

@@ -273,4 +273,12 @@ class StrategyDescriberTest {
         assertThat(parser.parse("Nifty 15m ORB, CE one step below the ATM strike, target 60 points").parameters()).doesNotContainKey("strike");
         assertThat(parser.parse("Nifty 15m ORB, strike one step ITM of the ATM strike, target 60 points").parameters()).doesNotContainKey("strike");
     }
+
+    @Test
+    void describesTheBounceFilterAndReadsItBack() {
+        Map<String, String> p = new HashMap<>(Map.of("bounceHourly", "true", "referenceTime", "12:45", "referenceMinutes", "15"));
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p);
+        assertThat(text).contains("Bounce filter");
+        assertThat(new StrategyDescriptionParser().parse(text).parameters()).containsEntry("bounceHourly", "true");
+    }
 }

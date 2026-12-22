@@ -250,6 +250,7 @@ public final class StrategyDescriber {
         if (p.containsKey("trailAfterPoints")) out.add("Trail after " + p.get("trailAfterPoints") + " points.");
         if (p.containsKey("trailAfterR")) out.add("Trail after " + p.get("trailAfterR") + "R.");
         if ("true".equalsIgnoreCase(p.get("breakevenOnTrail"))) out.add("Breakeven on trail.");
+        if ("true".equalsIgnoreCase(p.get("bounceHourly"))) out.add("Bounce filter: trade only when the last completed hour's low is above the hour before it.");
         if (p.containsKey("breakevenLockPoints")) out.add("Locking " + p.get("breakevenLockPoints") + " points.");
         if (p.containsKey("trailMinutes"))
             out.add("0".equals(p.get("trailMinutes")) ? "No candle trail." : "Trail on " + p.get("trailMinutes") + "-minute lows and highs.");

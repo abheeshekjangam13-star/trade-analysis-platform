@@ -512,4 +512,10 @@ class StrategyDescriptionParserTest {
         assertThat(text).contains("If the 09:15 candle closes past yesterday's high (CE) or low (PE), buys at 09:20 at market. Ignores Entry from.");
         assertThat(parse(text).parameters()).containsEntry("triggerOnReferenceClose", "true");
     }
+
+    @Test
+    void readsTheBounceFilterAsOn() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter. 2 lots.").parameters())
+                .containsEntry("bounceHourly", "true");
+    }
 }
