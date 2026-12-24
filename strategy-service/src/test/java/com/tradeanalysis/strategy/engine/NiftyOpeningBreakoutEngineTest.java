@@ -1068,4 +1068,14 @@ class NiftyOpeningBreakoutEngineTest {
         assertThat(run(params("directions", "PE", "minStopPoints", "40"), pe, List.of(), closeOf(9, 20), null)
                 .tradeLogs().get(0).getInitialStopLoss()).isEqualTo(24050.0);
     }
+
+    @Test
+    void minStopPointsPushesACallStopOutBelowTheEntry() {
+        // The CE entry is 24120 and the stop the midpoint 24050, 70 below: an 80-point minimum moves it to 24040; 60 leaves it.
+        List<Candle> ce = List.of(REF, bar(9, 20, 24060, 24130, 24060, 24120));
+        assertThat(run(params("minStopPoints", "80"), ce, List.of(), closeOf(9, 20), null)
+                .tradeLogs().get(0).getInitialStopLoss()).isEqualTo(24040.0);
+        assertThat(run(params("minStopPoints", "60"), ce, List.of(), closeOf(9, 20), null)
+                .tradeLogs().get(0).getInitialStopLoss()).isEqualTo(24050.0);
+    }
 }

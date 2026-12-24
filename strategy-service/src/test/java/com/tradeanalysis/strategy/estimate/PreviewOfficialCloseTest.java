@@ -24,8 +24,12 @@ class PreviewOfficialCloseTest {
     static final Instant AFTER = LocalDate.of(2026, 12, 14).atTime(17, 0).atZone(IST).toInstant();
 
     StrategyPreviewController controller(Double official) {
+        return controllerWith(Map.of("directions", "CE", "lots", "2"), official);
+    }
+
+    StrategyPreviewController controllerWith(Map<String, String> params, Double official) {
         StrategyService strategies = mock(StrategyService.class);
-        when(strategies.get(1L)).thenReturn(new Strategy("s", "d", "NIFTY_OPENING_BREAKOUT", Map.of("directions", "CE", "lots", "2")));
+        when(strategies.get(1L)).thenReturn(new Strategy("s", "d", "NIFTY_OPENING_BREAKOUT", params));
         MarketDataClient md = mock(MarketDataClient.class);
         Instant at = LocalDate.of(2026, 12, 14).atTime(15, 25).atZone(IST).toInstant();
         when(md.getSeries(eq("NIFTY 50"), eq(Interval.MINUTE_5), anyInt())).thenReturn(new PriceSeries("NIFTY 50", Interval.MINUTE_5,
@@ -44,6 +48,18 @@ class PreviewOfficialCloseTest {
         var p = controller(25931.5).preview(1L, 50000, null, null);
         assertThat(p.spot()).isEqualTo(25931.5);
         assertThat(p.spotAt()).isEqualTo(AFTER);   // read now, not at the last candle
+    }
+
+    @Test
+    void aMinimumStopFloorsAMaxSlBelowItOnTheLeg() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2", "minStopPoints", "30"), null).preview(1L, 50000, 10.0, null);
+        assertThat(p.legs().get(0).stopPoints()).isEqualTo(30.0);
+    }
+
+    @Test
+    void aMaxSlAboveTheMinimumIsUnchangedOnTheLeg() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2", "minStopPoints", "30"), null).preview(1L, 50000, 40.0, null);
+        assertThat(p.legs().get(0).stopPoints()).isEqualTo(40.0);
     }
 
     @Test
