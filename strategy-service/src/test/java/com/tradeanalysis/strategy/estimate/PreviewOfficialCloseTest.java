@@ -63,6 +63,12 @@ class PreviewOfficialCloseTest {
     }
 
     @Test
+    void aMaxSlNoteGivesTheCostOfTwoLosingTrades() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2"), null).preview(1L, 50000, 30.0, null);
+        assertThat(p.notes()).anyMatch(n -> n.startsWith("Two losing trades at this stop cost about ₹"));
+    }
+
+    @Test
     void withoutAnOfficialCloseItUsesTheLastCandle() {
         assertThat(controller(null).preview(1L, 50000, null, null).spot()).isEqualTo(25885.85);
     }

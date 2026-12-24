@@ -158,6 +158,10 @@ public class StrategyPreviewController {
                     ? "₹" + trim(capital) + " doesn't cover even 1 lot (about ₹" + trim(round(perLot)) + " today)."
                     : "This strategy trades " + lots + " lots, but ₹" + trim(capital) + " covers only " + maxLots + " at today's premium.");
         if (amountNote != null) notes.add(amountNote);
+        // PO-6: what two losing trades at this stop cost, against the day's loss limit (an estimate; the limit is set on the portfolio).
+        if (stop != null && !legs.isEmpty() && legs.get(0).lossAtStop() != null)
+            notes.add("Two losing trades at this stop cost about ₹" + trim(round2(2 * legs.get(0).lossAtStop()))
+                    + " together (an estimate per trade). Compare it with your max day loss on the portfolio page.");
         notes.add("Estimates at " + index + " " + trim(round2(spot)) + " and " + (ivAssumed ? "an assumed " : "India VIX ")
                 + trim(round2(iv * 100)) + "% volatility, " + expiry + " expiry. Real premiums differ with spreads and skew.");
         notes.add("The option moves less than " + index + ", so a " + (target > 0 ? trim(target) + "-point target" : "target")
