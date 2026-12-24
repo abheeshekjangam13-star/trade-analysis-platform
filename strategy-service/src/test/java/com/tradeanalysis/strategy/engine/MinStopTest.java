@@ -148,6 +148,8 @@ class MinStopTest {
     void aMinimumOutsideZeroToThousandsIsRefused() {
         assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "0.005"))))
                 .hasMessageContaining("between 0.01 and 3000");
+        assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "NaN"))))
+                .hasMessageContaining("not a number");
         assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "3500"))))
                 .hasMessageContaining("between 0.01 and 3000");
         MinStop.validate(raw(Map.of("minStopPoints", "0.5")));

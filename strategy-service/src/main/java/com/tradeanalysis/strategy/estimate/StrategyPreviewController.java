@@ -112,6 +112,9 @@ public class StrategyPreviewController {
         }
 
         // A maximum loss only with a fixed stop (Max SL); otherwise the stop comes from each day's first candle.
+        // A minimum stop distance is a floor: a Max SL below it is pushed out to it, as the engines do.
+        double minStopPts = numOr(p, "minStopPoints", 0);
+        if (minStopPts > 0 && maxStop > 0 && maxStop < minStopPts) maxStop = minStopPts;
         Double stop = maxStop > 0 ? maxStop : null;
         // A target in multiples of the risk (targetR) is in points only when the stop is: R × the Max SL. Otherwise it
         // moves with each day's stop, and the legs carry targetR so the page can say so instead of "no target".

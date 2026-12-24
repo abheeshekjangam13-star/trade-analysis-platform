@@ -12,8 +12,8 @@ public final class MinStop {
     /** Refuses a negative minimum, or one above the stop cap (maxStopPoints), which would override the cap. */
     public static void validate(com.tradeanalysis.common.indicator.Params p) {
         double min = p.doubleOr("minStopPoints", 0), cap = p.doubleOr("maxStopPoints", 0);
-        if (min < 0) throw new IllegalArgumentException("minStopPoints can't be negative: " + min);
-        if (min > 0 && (min < 0.01 || min > 3000))
+        if (Double.isNaN(min) || min < 0) throw new IllegalArgumentException("minStopPoints can't be negative or not a number: " + min);
+        if (min > 0 && !(min >= 0.01 && min <= 3000))
             throw new IllegalArgumentException("minStopPoints must be 0 (off) or between 0.01 and 3000: " + min);
         if (cap > 0 && min > cap) throw new IllegalArgumentException("minStopPoints (" + min + ") can't be more than maxStopPoints (" + cap + ")");
     }
