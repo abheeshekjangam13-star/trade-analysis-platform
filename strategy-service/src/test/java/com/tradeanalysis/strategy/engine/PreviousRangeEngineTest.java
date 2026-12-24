@@ -335,4 +335,102 @@ class PreviousRangeEngineTest {
         var late = new PreviousRangeEngine().run(series, minutes, params(Map.of("entryFrom", "09:25")), 7L, NOW, null);
         assertThat(late.tradeLogs()).isEmpty();
     }
+
+    /** Yesterday 24000-24200. Today's 09:15 candle opens inside and closes at 23990, below the low: the opt-in trigger. */
+    static List<Candle> referenceClosesBelowLow() {
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24050, 24060, 23980, 23990));
+        fiveMin.add(c(DAY, 9, 20, 23990, 23995, 23970, 23975));
+        return fiveMin;
+    }
+
+    @Test
+    void theReferenceCandlesCloseBeyondTheLevelIsTheSignalWhenTheOptionIsOn() {
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, referenceClosesBelowLow());
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        var result = new PreviousRangeEngine().run(series, minutes, params(Map.of("triggerOnReferenceClose", "true")), 7L, NOW, null);
+        assertThat(result.tradeLogs()).hasSize(1);
+        NiftyTradeLog t = result.tradeLogs().get(0);
+        assertThat(t.getOptionType()).isEqualTo("PE");
+        assertThat(t.getEntryTimestamp()).isEqualTo(LocalDateTime.of(DAY, LocalTime.of(9, 15)).atZone(IST).toInstant());
+        assertThat(t.getEntrySpotPrice()).isEqualTo(23990.0);   // the 09:15 candle's close
+    }
+
+    @Test
+    void withTheOptionOffTheReferenceCloseIsNotASignal() {
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, referenceClosesBelowLow());
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        var result = new PreviousRangeEngine().run(series, minutes, params(Map.of()), 7L, NOW, null);
+        assertThat(result.tradeLogs()).isEmpty();
+    }
+
+    @Test
+    void theReferenceCandleIsExemptFromEntryFrom() {
+        // entryFrom 09:30: the 09:15 candle starts before it, but it is the signal, so it still buys.
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, referenceClosesBelowLow());
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        var result = new PreviousRangeEngine().run(series, minutes,
+                params(Map.of("triggerOnReferenceClose", "true", "entryFrom", "09:30")), 7L, NOW, null);
+        assertThat(result.tradeLogs()).hasSize(1);
+    }
+
+    @Test
+    void theOptionMustBeTrueOrFalseAndOnlyForPreviousDayAndCpr() {
+        assertThatThrownBy(() -> PreviousRangeEngine.validateParams(params(Map.of("triggerOnReferenceClose", "maybe"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("true or false");
+        Params openingRange = new Params(new java.util.HashMap<String, Object>(Map.of("triggerOnReferenceClose", "true", "directions", "PE")));
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(openingRange))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("previous-day and CPR");
+    }
+
+    @Test
+    void theCeSideFiresOnTheReferenceCloseAboveTheHighToo() {
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24150, 24250, 24140, 24230));   // closes 24230, above yesterday's high 24200: CE
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        var result = new PreviousRangeEngine().run(series, minutes,
+                params(Map.of("directions", "CE", "triggerOnReferenceClose", "true")), 7L, NOW, null);
+        assertThat(result.tradeLogs()).hasSize(1);
+        assertThat(result.tradeLogs().get(0).getOptionType()).isEqualTo("CE");
+    }
+
+    @Test
+    void theTriggerDoesNotFireBeforeTheReferenceCandleHasClosed() {
+        // At 09:17 the 09:15 candle is still forming: it closes at 09:20, so nothing may be bought yet.
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, referenceClosesBelowLow());
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        Instant at0917 = LocalDateTime.of(DAY, LocalTime.of(9, 17)).atZone(IST).toInstant();
+        var result = new PreviousRangeEngine().run(series, minutes,
+                params(Map.of("triggerOnReferenceClose", "true")), 7L, at0917, null);
+        assertThat(result.tradeLogs()).isEmpty();
+    }
+
+    @Test
+    void theTriggerNeedsFiveMinuteEntryCandles() {
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(params(Map.of(
+                "triggerOnReferenceClose", "true", "entryCandleMinutes", "3"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("5-minute");
+    }
+
+    @Test
+    void theOptionIsValidatedForOpeningRangeStrategiesToo() {
+        Params openingRange = new Params(new java.util.HashMap<String, Object>(Map.of("triggerOnReferenceClose", "maybe", "directions", "PE")));
+        assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(openingRange))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("true or false");
+    }
+
+    @Test
+    void withTheOptionOnAnInsideReferenceCandleLeavesTheNormalCrossToFire() {
+        // The 09:15 candle closes inside the range, so the trigger does not fire: the 09:25 cross below the low still buys.
+        List<Candle> fiveMin = new java.util.ArrayList<>(previousDay());
+        fiveMin.add(c(DAY, 9, 15, 24100, 24120, 24050, 24080));
+        fiveMin.add(c(DAY, 9, 20, 24080, 24090, 24060, 24070));
+        fiveMin.add(c(DAY, 9, 25, 24070, 24075, 23985, 23990));
+        PriceSeries series = new PriceSeries("NIFTY 50", Interval.MINUTE_5, fiveMin);
+        PriceSeries minutes = new PriceSeries("NIFTY 50", Interval.MINUTE_1, List.of());
+        var result = new PreviousRangeEngine().run(series, minutes, params(Map.of("triggerOnReferenceClose", "true")), 7L, NOW, null);
+        assertThat(result.tradeLogs()).hasSize(1);
+        assertThat(result.tradeLogs().get(0).getOptionType()).isEqualTo("PE");
+    }
 }

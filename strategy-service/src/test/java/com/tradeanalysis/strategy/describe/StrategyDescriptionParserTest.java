@@ -504,4 +504,91 @@ class StrategyDescriptionParserTest {
         assertThat(parse("Opening range breakout, CE only. Trail on 5-min lows. Target 60 points.").parameters())
                 .containsEntry("trailMinutes", "5").doesNotContainKey("initialStop");
     }
+
+    @Test
+    void theReferenceCloseTriggerRoundTripsThroughTheDescriber() {
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT",
+                Map.of("referenceMode", "PREVIOUS_DAY", "directions", "PE", "triggerOnReferenceClose", "true", "entryUntil", "14:00"));
+        assertThat(text).contains("If the 09:15 candle closes past yesterday's high (CE) or low (PE), buys at 09:20 at market. Ignores Entry from.");
+        assertThat(parse(text).parameters()).containsEntry("triggerOnReferenceClose", "true");
+    }
+
+    @Test
+    void readsTheBounceFilterAsOn() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter. 2 lots.").parameters())
+                .containsEntry("bounceHourly", "true");
+    }
+
+    @Test
+    void aNegatedBounceFilterIsNotSwitchedOn() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. No bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void turnOffBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Turn off bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void skipBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Skip the bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterOffStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter off. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void withoutBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Without the bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void disableBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Disable bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterDisabledStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter disabled. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterNoStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter: no. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void bounceFilterRemovedStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Bounce filter removed. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void dontUseBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Don't use the bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void doNotUseBounceFilterStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. Do not use bounce filter. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
+    @Test
+    void noHigherLowOnTheHourStaysOff() {
+        assertThat(parse("Bank Nifty opening range breakout. Reference candle at 12:45. No higher low on the hour. 2 lots.").parameters())
+                .doesNotContainKey("bounceHourly");
+    }
+
 }

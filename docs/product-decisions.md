@@ -82,3 +82,21 @@ From the product review of the capital + max day loss change (dc58fa1 / 186cab4)
 - 2026-12-07 · — · declined · RVOL filter on Usha's strategies — index candles have no volume; it only cut winners.
 - 2026-11-14 · — · declined · Live trading for users outside the live-access allowlist — Zerodha's static-IP rule
   (family only) and NSE algo-provider empanelment; everyone else stays on paper.
+
+## 2026-12-22 · Armed-again push alert
+- Alert fires when a not-armed buy level is armed again; once a day per user, strategy, side and level (DB guard, table rearm_alert_sent).
+- Mode first in the title and body; live line names the gates (live trading on, live access, max day loss, kill switch) without claiming the alert checks them.
+- Known gaps accepted: a level never seen NOT ARMED today (e.g. armed when the server first comes up) is not announced; the trade still runs on the close; no "no longer armed" follow-up yet. (A restart no longer loses a seen not-armed level: V51.)
+- Phone hint only for Android (isAndroid); iOS push not verified, so no hint there.
+- Rows in rearm_alert_sent are kept (one per user, strategy, side, level and day): small, not purged yet.
+- The hint is hidden on the browser's push permission alone, not on the server subscription. A dropped subscription with permission still granted shows no hint: accepted for now.
+- 2026-12-22 · armed-again alert, PO round 7 · taken: trigger and cutoff in the first push line; title "PE buy back on below 25,533" (the chart keeps the word "Armed"); shorter live line that keeps the live-trading gate; trimmed in-app not-armed sentence; before-window copy names the first candle that counts; last-candle window derived from each strategy's own cutoff.
+- 2026-12-22 · restart memory of the armed-again alert: approved by the user and built (V51 rearm_not_armed). A restart reloads today's not-armed levels, so a re-arm after a restart is still announced.
+- 2026-12-22 · deploy window: avoid deploys between 09:15 and 14:00 on trading days (a deploy restarts the server and the alert check). Taken as an ops note for the deploy notice.
+- 2026-12-22 · later, not built: a second armed-again push for the same level on the same day (the card line "armed again at 11:20 (alert sent 10:05)" is the candidate); the "no longer armed" push.
+- 2026-12-22 · PO round 8 (taken): first-line wording, "shows Armed again" in-app, chart direction, phone hint with cadence, "Last entry candle" wording. Pending the user: the push title verb ("buy back on" vs "buy if 5-min close").
+- Not-armed memory rows: yesterday's rows are purged on the first check of each day.
+- 2026-12-22 · candle label (armed-again alert, card, chart): keep the chart's start-time label (e.g. "the 09:15 candle"); PO's range form ("09:15–09:20") declined, so the push, card and chart name a candle the way its bar is labelled.
+- 2026-12-22 · push title: the user chose "PAPER · NIFTY #499 PE armed again below 25,533" (replaces "buy back on", which reads as closing a short position). Live first line says "would try to buy", since an order can still be refused.
+- 2026-12-22 · triggerOnReferenceClose (opt-in, default off): for previous-day and CPR strategies the 09:15 candle's close is the signal when it closes past the level; it buys at that close (09:20), exempt from entryFrom. Opening-range strategies reject the setting. Existing strategies and backtests are unchanged until switched on.
+- 2026-12-22 · triggerOnReferenceClose, QA and PO fixes: 5-minute entry candles only; trigger needs the 09:15 candle inside entryUntil and the session; true/false validated in every mode; wording now says the buy is at 09:20 and ignores Entry from; editor checkbox for previous-day and CPR only. Open: status card still shows the baseline state (a trade shows as a trade; a refused trigger shows as not armed); no mid-session switch-on rule yet; no backtest or paper evidence yet.

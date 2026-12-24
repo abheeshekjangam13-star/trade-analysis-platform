@@ -27,6 +27,10 @@ public class StrategyDescriptionParser {
                          List<String> warnings, List<String> notUnderstood, String suggestedName) {}
 
     private static final int F = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final java.util.regex.Pattern NEGATED_BOUNCE = java.util.regex.Pattern.compile(
+            "(?i)\\b(no|without|skip|disable|turn\\s+off|switch\\s+off|not|off|don'?t\\s+use|do\\s+not\\s+use|remove)\\s+(the\\s+)?(bounce\\s+filter|hourly\\s+bounce)\\b"
+            + "|\\bbounce\\s+filter\\s*:?\\s*(off|no|none|disabled|removed)\\b"
+            + "|\\b(no|without|not)\\s+(a\\s+|the\\s+)?higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour)\\b");
     private static final String NUM = "(\\d+(?:\\.\\d+)?)";
     private static final String TIME = "(\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?)";
     /** "9/21 SMA crossover", "SMA crossover", "SMA 9/21 cross". */
@@ -140,6 +144,9 @@ public class StrategyDescriptionParser {
                 m -> s.set("openVsPrevRange", m.group(1).toUpperCase(Locale.ROOT), m, "Opens " + m.group(1).toLowerCase(Locale.ROOT) + " the previous session's " + m.group(4).toLowerCase(Locale.ROOT)));
         s.match("\\bonly\\s+after\\s+a\\s+(red|green)\\s+session\\b|\\bonly\\s+after\\s+a\\s+session\\s+in\\s+the\\s+trade'?s\\s+direction\\s*:\\s*red\\s+for\\s+pe\\s*,\\s*green\\s+for\\s+ce\\b",
                 m -> s.set("prevCandleConfirms", "true", m, "The previous session must point the trade's way: red for PE, green for CE"));
+        // Opt-in: the 09:15 candle's close is the signal when it closes past the level (triggerOnReferenceClose).
+        s.match("\\bif\\s+the\\s+09:15\\s+candle\\s+closes\\s+past\\b[^.]*?,?\\s*buys\\s+at\\s+09:20\\b|\\bbuys?\\s+at\\s+the\\s+09:15\\s+candle'?s?\\s+close\\b|\\btrigger\\s+on\\s+the\\s+09:15\\s+candle'?s?\\s+close\\b",
+                m -> s.set("triggerOnReferenceClose", "true", m, "Buys at the 09:15 candle's close when it closes past the level"));
         // Failed sweep of the previous session's extreme (prevRangeSweep): read before the previous-day rules take "high"/"low".
         s.match("\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+(trades|goes)\\s+(above|below)\\s+" + PREV_SESSION + "\\s+(high|low)\\b"
                         + "|\\bonly\\s+when\\s+the\\s+opening\\s+range\\s+sweeps\\s+" + PREV_SESSION + "\\s+range(\\s*:\\s*above\\s+its\\s+high\\s+for\\s+pe\\s*,\\s*below\\s+its\\s+low\\s+for\\s+ce)?",
@@ -660,6 +667,7 @@ public class StrategyDescriptionParser {
         // Breakeven, failed breakout, stop cap
         s.match("\\b(move\\s+(the\\s+)?(sl|stop)\\s+to\\s+)?break[- ]?even(\\s+on\\s+trail)?\\b", m -> s.set("breakevenOnTrail", "true", m, null));
         s.match("\\block(ing)?\\s+(in\\s+)?\\+?" + NUM + "\\s*(points?|pts?)", m -> s.setNum("breakevenLockPoints", m.group(3), 0, 1000, m));
+        s.match("\\b(bounce\\s+filter|hourly\\s+bounce|higher\\s+(hourly\\s+)?low\\s+(on\\s+the\\s+hour|each\\s+hour))\\b", m -> { if (!s.negatedBounce()) s.set("bounceHourly", "true", m, null); });
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?(\\s+(of|at|after))?\\s*" + NUM + "\\s*(points?|pts?)?", m -> s.setNum("failedBreakoutPoints", m.group(5), 1, 1000, m));
         s.match("\\bfailed[- ]break(out|down)(\\s+exit)?\\b", m -> s.note(m, "Failed-breakout exit: give the points, e.g. \"failed breakout exit 10 points\""));
         // "early exit 20 points against entry" / "early exit window 3 candles": the early exit on adverse candles.
@@ -970,6 +978,11 @@ public class StrategyDescriptionParser {
         }
 
         String text(Matcher m) { return original.substring(m.start(), m.end()).trim(); }
+
+        /** "no / without / skip / disable / turn off … bounce filter", or "bounce filter off": the filter stays off. */
+        boolean negatedBounce() {
+            return NEGATED_BOUNCE.matcher(original).find();
+        }
 
         private void consume(int from, int to) {
             for (int i = from; i < to; i++) { used[i] = true; work.setCharAt(i, ' '); }

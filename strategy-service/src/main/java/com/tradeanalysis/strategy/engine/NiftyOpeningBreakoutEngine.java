@@ -116,6 +116,25 @@ public class NiftyOpeningBreakoutEngine {
         if (EntryCandles.minutes(params) != 5   // entryCandleMinutes: 3 or 5
                 && (GapFillEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
             throw new IllegalArgumentException("entryCandleMinutes works with the opening-range, previous-day and CPR breakouts only");
+        String bounce = params.stringOr("bounceHourly", "false").trim().toLowerCase(Locale.ROOT);
+        if (!bounce.equals("true") && !bounce.equals("false"))
+            throw new IllegalArgumentException("bounceHourly must be true or false: " + bounce);
+        if (bounce.equals("true") && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
+                || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
+            throw new IllegalArgumentException("bounceHourly works with the opening-range breakout only");
+        if (bounce.equals("true")) {   // two completed hours from 09:15 must exist before the reference candle
+            String rt = params.stringOr("referenceTime", "").trim();
+            LocalTime ref = rt.isEmpty() ? REF_CANDLE_TIME : LocalTime.parse(rt);
+            if (ref.isBefore(LocalTime.of(11, 15)))
+                throw new IllegalArgumentException("bounceHourly needs the reference candle at 11:15 or later (two completed hours from 09:15): " + ref);
+        }
+        String trig = params.stringOr("triggerOnReferenceClose", "false").trim().toLowerCase(Locale.ROOT);
+        if (!trig.equals("true") && !trig.equals("false"))
+            throw new IllegalArgumentException("triggerOnReferenceClose must be true or false: " + trig);
+        if (trig.equals("true") && !PreviousRangeEngine.handles(params) && !CprEngine.handles(params))
+            throw new IllegalArgumentException("triggerOnReferenceClose works with the previous-day and CPR breakouts only");
+        if (trig.equals("true") && EntryCandles.minutes(params) != 5)
+            throw new IllegalArgumentException("triggerOnReferenceClose works with 5-minute entry candles only (entryCandleMinutes 5)");
         if ((minRangePoints(params) > 0 || prevRangeMaxPoints(params) > 0)   // the range and yesterday's range, opening range only
                 && (PreviousRangeEngine.handles(params) || GapFillEngine.handles(params)
                 || CprEngine.handles(params) || EmaCrossEngine.handles(params) || PullbackEngine.handles(params) || CupHandleEngine.handles(params) || SmcCrtEngine.handles(params)))
@@ -165,6 +184,32 @@ public class NiftyOpeningBreakoutEngine {
                                 CupHandleEngine.sessionsNeeded(params))));   // CUP_HANDLE maxPrevRangeRatio: prevRangeDays + 1
         if (n == 0) return 7;   // only the previous close is needed
         return Math.max(7, (int) Math.ceil(n * 7 / 5.0) + 10);   // N sessions ≈ 7N/5 calendar days, plus holidays
+    }
+
+    /** bounceHourly: on for "true". Skips a day unless the latest completed hour's low is above the previous hour's. */
+    static boolean bounceHourly(Params params) {
+        return "true".equalsIgnoreCase(params.stringOr("bounceHourly", "false"));
+    }
+
+    /**
+     * Why the hourly bounce rule blocks this day at the reference candle, or null if it may trade. Hours run from 09:15 IST
+     * in 60-minute blocks; the latest completed hour is the block before the reference time, the one before it the block
+     * before that. Passes when the latest hour's low is above the earlier hour's low.
+     */
+    static String bounceBlock(List<Candle> dayCandles, Instant refStart) {
+        Instant open = refStart.atZone(IST).toLocalDate().atTime(9, 15).atZone(IST).toInstant();
+        long minutesIn = Duration.between(open, refStart).toMinutes();
+        long completed = minutesIn / 60;
+        if (completed < 2) return "Bounce filter: fewer than two completed hours before the reference candle";
+        Instant lastFrom = open.plus(Duration.ofMinutes(60 * (completed - 1))), lastTo = open.plus(Duration.ofMinutes(60 * completed));
+        Instant prevFrom = open.plus(Duration.ofMinutes(60 * (completed - 2))), prevTo = lastFrom;
+        double lastLow = dayCandles.stream().filter(c -> !c.timestamp().isBefore(lastFrom) && c.timestamp().isBefore(lastTo))
+                .mapToDouble(c -> c.low().doubleValue()).min().orElse(Double.NaN);
+        double prevLow = dayCandles.stream().filter(c -> !c.timestamp().isBefore(prevFrom) && c.timestamp().isBefore(prevTo))
+                .mapToDouble(c -> c.low().doubleValue()).min().orElse(Double.NaN);
+        if (Double.isNaN(lastLow) || Double.isNaN(prevLow)) return "Bounce filter: no candles for the last two hours";
+        if (lastLow > prevLow) return null;
+        return String.format("Bounce filter: hourly low %.2f not above the earlier hour's low %.2f", lastLow, prevLow);
     }
 
     /** minRangePoints: the narrowest reference range a day may trade on; 0 = off. */
@@ -561,6 +606,14 @@ public class NiftyOpeningBreakoutEngine {
                 if (prevHigh - prevLow > prevMaxRange) {
                     days.add(new DayReport(date, gap, "NO_TRADE", String.format("Yesterday's range %.2f points, wider than the max of %s",
                             prevHigh - prevLow, prevMaxRange == Math.rint(prevMaxRange) ? String.valueOf((long) prevMaxRange) : String.valueOf(prevMaxRange)), 0));
+                    continue;
+                }
+            }
+            // bounceHourly: trade only when the last completed hour's low (hours from 09:15) is above the hour before it.
+            if (bounceHourly(params)) {
+                String bounce = bounceBlock(dayCandles, refCandle.timestamp());
+                if (bounce != null) {
+                    days.add(new DayReport(date, gap, "NO_TRADE", bounce, 0));
                     continue;
                 }
             }

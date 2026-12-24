@@ -1,5 +1,11 @@
 package com.tradeanalysis.strategy.trading;
 
+import static com.tradeanalysis.strategy.trading.StrategyStatusService.Trigger.BEFORE_WINDOW;
+import static com.tradeanalysis.strategy.trading.StrategyStatusService.Trigger.INSIDE;
+import static com.tradeanalysis.strategy.trading.StrategyStatusService.Trigger.NOT_ARMED;
+import static com.tradeanalysis.strategy.trading.StrategyStatusService.Trigger.UNKNOWN;
+import static com.tradeanalysis.strategy.trading.StrategyStatusService.Trigger.WAITING_REFERENCE;
+
 import com.tradeanalysis.common.dto.Candle;
 import com.tradeanalysis.common.indicator.Params;
 import com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine;
@@ -123,11 +129,12 @@ class StrategyStatusServiceTest {
     void triggersCarryTheStopAndTargetTheTradeWouldStartWith() {
         // Previous day: stop on the other side of yesterday's range, pulled to 100 points by the cap; target 50 points.
         var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "maxStopPoints", "100", "targetPoints", "50"), bars, TODAY, 25950.0);
-        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, 26050.0),
-                new StrategyStatusService.Trigger("PE", 25800, 150, 25900.0, 25750.0));
-        // Opening range (09:15 candle 25,920-25,880): midpoint stop; 2R target.
+        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, 26050.0, INSIDE, "09:20", 25950.0),
+                new StrategyStatusService.Trigger("PE", 25800, 150, 25900.0, 25750.0, INSIDE, "09:20", 25950.0));
+        // Opening range (09:15 candle 25,920-25,880): midpoint stop; 2R target. The 09:20 close (25,950) is already past
+        // the 25,920 high, so that CE line is not armed.
         var o = StrategyStatusService.triggers(p("targetR", "2"), bars, TODAY, 25950.0);
-        assertThat(o.get(0)).isEqualTo(new StrategyStatusService.Trigger("CE", 25920, -30, 25900.0, 25960.0));
+        assertThat(o.get(0)).isEqualTo(new StrategyStatusService.Trigger("CE", 25920, -30, 25900.0, 25960.0, NOT_ARMED, "09:20", 25950.0));
         // Breakout-candle stop without a cap: not known until the candle; no stop, no R target.
         var b = StrategyStatusService.triggers(p("initialStop", "BREAKOUT_CANDLE", "targetR", "2"), bars, TODAY, 25950.0);
         assertThat(b.get(0).stop()).isNull();
@@ -140,7 +147,7 @@ class StrategyStatusServiceTest {
     @Test
     void previousDayTriggersAreYesterdaysHighAndLow() {
         var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH"), bars, TODAY, 25950.0);
-        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25800.0, null), new StrategyStatusService.Trigger("PE", 25800, 150, 26000.0, null));   // stop: the other side
+        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25800.0, null, INSIDE, "09:20", 25950.0), new StrategyStatusService.Trigger("PE", 25800, 150, 26000.0, null, INSIDE, "09:20", 25950.0));   // stop: the other side
         // With directions empty the previous-day engine trades PE only, so there is no CE line.
         assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY"), bars, TODAY, 25950.0))
                 .extracting(StrategyStatusService.Trigger::side).containsExactly("PE");
@@ -150,14 +157,120 @@ class StrategyStatusServiceTest {
     void cprTriggersAreR1AndS1AndFollowTheDirections() {
         // P = (26000 + 25800 + 25900) / 3 = 25900; R1 = 2P − L = 26000; S1 = 2P − H = 25800
         var t = StrategyStatusService.triggers(p("referenceMode", "CPR", "directions", "CE"), bars, TODAY, 25950.0);
-        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, null));   // stop: the pivot
+        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, null, INSIDE, "09:20", 25950.0));   // stop: the pivot
     }
 
     @Test
     void openingRangeTriggersWaitForTheRangeToForm() {
         assertThat(StrategyStatusService.triggers(p(), bars, TODAY, 25950.0))
-                .containsExactly(new StrategyStatusService.Trigger("CE", 25920, -30, 25900.0, null), new StrategyStatusService.Trigger("PE", 25880, 70, 25900.0, null));   // stop: the midpoint
+                .containsExactly(new StrategyStatusService.Trigger("CE", 25920, -30, 25900.0, null, NOT_ARMED, "09:20", 25950.0), new StrategyStatusService.Trigger("PE", 25880, 70, 25900.0, null, INSIDE, "09:20", 25950.0));   // stop: the midpoint
         assertThat(StrategyStatusService.triggers(p("referenceMinutes", "15"), bars, TODAY, 25950.0)).isEmpty();   // 09:15-09:30 not complete
+    }
+
+    @Test
+    void aLevelWhoseLastFiveMinuteCloseIsAlreadyPastItIsNotArmed() {
+        // 22 Dec: yesterday's low 25,533. The 09:15 candle closed at 25,500, below it, so the engine has no fresh cross
+        // (it needs a close back above first). Price 25,504 is still under the level, but the PE is not armed.
+        List<Candle> b = List.of(bar(YDAY, 9, 15, 25580, 25600, 25533, 25560), bar(YDAY, 15, 25, 25560, 25600, 25550, 25563),
+                bar(TODAY, 9, 15, 25530, 25579, 25488, 25500));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "PE"), b, TODAY, 25504.0))
+                .containsExactly(new StrategyStatusService.Trigger("PE", 25533, -29, 25600.0, null, NOT_ARMED, "09:15", 25500.0));
+    }
+
+    @Test
+    void aLevelStaysArmedWhileTheLastFiveMinuteCloseIsStillInside() {
+        // The 09:20 candle closed at 25,540, still above the PE level 25,533, so a close below it buys.
+        List<Candle> b = List.of(bar(YDAY, 9, 15, 25580, 25600, 25533, 25560), bar(YDAY, 15, 25, 25560, 25600, 25550, 25563),
+                bar(TODAY, 9, 15, 25530, 25579, 25488, 25500), bar(TODAY, 9, 20, 25500, 25560, 25530, 25540));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "PE"), b, TODAY, 25540.0))
+                .containsExactly(new StrategyStatusService.Trigger("PE", 25533, 7, 25600.0, null, INSIDE, "09:20", 25540.0));
+    }
+
+    @Test
+    void theStateIsUnknownForEntryCandlesThatAreNotFiveMinute() {
+        // With 3-minute entry candles the engine looks at other candles than these, so no state is claimed.
+        List<Candle> b = List.of(bar(YDAY, 9, 15, 25580, 25600, 25533, 25560), bar(YDAY, 15, 25, 25560, 25600, 25550, 25563),
+                bar(TODAY, 9, 15, 25530, 25579, 25488, 25500));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "PE", "entryCandleMinutes", "3"), b, TODAY, 25504.0))
+                .containsExactly(new StrategyStatusService.Trigger("PE", 25533, -29, 25600.0, null, UNKNOWN, null, null));
+    }
+
+    @Test
+    void aCloseExactlyOnTheLevelStillCountsAsInside() {
+        // The engines test <= and >= against the level: a 09:20 close of exactly 26,000 (CE) or 25,800 (PE) is still inside.
+        List<Candle> b = List.of(bar(YDAY, 9, 15, 25850, 26000, 25800, 25950), bar(YDAY, 15, 25, 25950, 25960, 25890, 25900),
+                bar(TODAY, 9, 15, 25900, 25920, 25880, 25910), bar(TODAY, 9, 20, 25910, 26000, 25800, 26000));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH"), b, TODAY, 26000.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 26000, 0, 25800.0, null, INSIDE, "09:20", 26000.0),
+                        new StrategyStatusService.Trigger("PE", 25800, 200, 26000.0, null, INSIDE, "09:20", 26000.0));
+        List<Candle> onLow = List.of(bar(YDAY, 9, 15, 25850, 26000, 25800, 25950), bar(YDAY, 15, 25, 25950, 25960, 25890, 25900),
+                bar(TODAY, 9, 15, 25900, 25920, 25880, 25910), bar(TODAY, 9, 20, 25910, 25920, 25800, 25800));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "PE"), onLow, TODAY, 25800.0))
+                .containsExactly(new StrategyStatusService.Trigger("PE", 25800, 0, 26000.0, null, INSIDE, "09:20", 25800.0));
+    }
+
+    @Test
+    void theBreakBufferIsTheLevelTheStateIsCheckedAgainst() {
+        // breakBufferPoints 10: CE needs a close above 26,010. A 09:20 close of 26,015 is past it, so not armed.
+        List<Candle> b = List.of(bar(YDAY, 9, 15, 25850, 26000, 25800, 25950), bar(YDAY, 15, 25, 25950, 25960, 25890, 25900),
+                bar(TODAY, 9, 15, 25900, 25920, 25880, 25910), bar(TODAY, 9, 20, 25910, 26020, 25900, 26015));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "CE", "breakBufferPoints", "10"), b, TODAY, 26015.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 26010, -5, 25800.0, null, NOT_ARMED, "09:20", 26015.0));
+    }
+
+    @Test
+    void theOpeningRangeBaselineMovesToTheLatestClosedCandleOfTheDay() {
+        // referenceMinutes 15: the range is 09:15-09:30, but the engine keeps walking the day's candles after it, so the
+        // baseline is the latest closed candle: 09:25 while the 09:30 candle is not in yet, 09:30 once it is.
+        List<Candle> b = List.of(bar(TODAY, 9, 15, 25900, 25920, 25880, 25910), bar(TODAY, 9, 20, 25905, 25930, 25900, 25925),
+                bar(TODAY, 9, 25, 25925, 25928, 25890, 25900));
+        assertThat(StrategyStatusService.triggers(p("referenceMinutes", "15"), b, TODAY, 25900.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 25930, 30, 25905.0, null, INSIDE, "09:25", 25900.0),
+                        new StrategyStatusService.Trigger("PE", 25880, 20, 25905.0, null, INSIDE, "09:25", 25900.0));
+        List<Candle> later = new java.util.ArrayList<>(b);
+        later.add(bar(TODAY, 9, 30, 25900, 25910, 25890, 25895));
+        assertThat(StrategyStatusService.triggers(p("referenceMinutes", "15"), later, TODAY, 25895.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 25930, 35, 25905.0, null, INSIDE, "09:30", 25895.0),
+                        new StrategyStatusService.Trigger("PE", 25880, 15, 25905.0, null, INSIDE, "09:30", 25895.0));
+    }
+
+    @Test
+    void referenceTimeOnlyMovesTheOpeningRangeNotPreviousDayOrCpr() {
+        // The previous-day and CPR engines always use the 09:15 candle, so a referenceTime there is ignored.
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "PE", "referenceTime", "10:45"), bars, TODAY, 25950.0))
+                .containsExactly(new StrategyStatusService.Trigger("PE", 25800, 150, 26000.0, null, INSIDE, "09:20", 25950.0));
+    }
+
+    @Test
+    void beforeTheReferenceCandleClosesTheStateIsWaitingNotPastIt() {
+        List<Candle> yesterdayOnly = List.of(bar(YDAY, 9, 15, 25850, 26000, 25800, 25950), bar(YDAY, 15, 25, 25950, 25960, 25890, 25900));
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH"), yesterdayOnly, TODAY, 25850.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 26000, 150, 25800.0, null, WAITING_REFERENCE, null, null),
+                        new StrategyStatusService.Trigger("PE", 25800, 50, 26000.0, null, WAITING_REFERENCE, null, null));
+    }
+
+    @Test
+    void cprWithThreeMinuteEntriesIsUnknownAndClaimsNoBaseline() {
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "CPR", "directions", "CE", "entryCandleMinutes", "3"), bars, TODAY, 25950.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25900.0, null, UNKNOWN, null, null));
+    }
+
+    @Test
+    void theClosedNoteSaysWhyALevelNeverArmed() {
+        var notArmed = new StrategyStatusService.Trigger("PE", 25533, -29, 25600.0, null, NOT_ARMED, "09:15", 25500.0);
+        assertThat(StrategyStatusService.closedNote(java.time.LocalTime.of(14, 0), List.of(notArmed)))
+                .isEqualTo("Entry window closed at 14:00. Not armed today: the 09:15 candle closed at 25,500, below 25,533.");
+        assertThat(StrategyStatusService.closedNote(java.time.LocalTime.of(14, 0), List.of()))
+                .isEqualTo("Entry window closed at 14:00");
+    }
+
+    @Test
+    void aLevelInsideButBeforeTheEntryWindowIsNotYetBuyable() {
+        // entryFrom 09:30: the 09:20 candle closes at 09:25, and the next candle starts at 09:25, before the window.
+        // A close through the level on that candle would not buy, so the state is BEFORE_WINDOW, not INSIDE.
+        assertThat(StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "entryFrom", "09:30"), bars, TODAY, 25950.0))
+                .containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25800.0, null, BEFORE_WINDOW, null, null),
+                        new StrategyStatusService.Trigger("PE", 25800, 150, 26000.0, null, BEFORE_WINDOW, null, null));
     }
 
     @Test
@@ -402,7 +515,12 @@ class StrategyStatusServiceTest {
         // Previous day: the uncapped stops are yesterday's other side, 200 points from the trigger levels (25800 for the
         // CE at 26000, 26000 for the PE at 25800). A 250-point minimum moves them to 25750 and 26050; targets unchanged.
         var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "minStopPoints", "250", "targetPoints", "50"), bars, TODAY, 25950.0);
-        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25750.0, 26050.0),
-                new StrategyStatusService.Trigger("PE", 25800, 150, 26050.0, 25750.0));
+        assertThat(t).hasSize(2);
+        assertThat(t.get(0).level()).isEqualTo(26000);
+        assertThat(t.get(0).stop()).isEqualTo(25750.0);
+        assertThat(t.get(0).target()).isEqualTo(26050.0);
+        assertThat(t.get(1).level()).isEqualTo(25800);
+        assertThat(t.get(1).stop()).isEqualTo(26050.0);
+        assertThat(t.get(1).target()).isEqualTo(25750.0);
     }
 }

@@ -70,6 +70,9 @@ public class PreviousRangeEngine {
     public static void validateParams(Params params) {
         Settings.from(params);
         FixedStopTrade.Protect.from(params);
+        String trig = params.stringOr("triggerOnReferenceClose", "false").trim().toLowerCase(Locale.ROOT);
+        if (!trig.equals("true") && !trig.equals("false"))
+            throw new IllegalArgumentException("triggerOnReferenceClose must be true or false: " + trig);
     }
 
     public NiftyOpeningBreakoutEngine.BreakoutResult run(PriceSeries series, PriceSeries minutes, Params params,
@@ -91,6 +94,8 @@ public class PreviousRangeEngine {
         int entryMinutes = EntryCandles.minutes(params);   // 5, or 3 for 3-minute entry candles
         String from = params.stringOr("entryFrom", "").trim();
         LocalTime entryFrom = from.isEmpty() ? null : LocalTime.parse(from);   // checked by the engine's validateParams
+        // triggerOnReferenceClose (opt-in): the 09:15 candle itself is the signal when it closes beyond the level.
+        boolean refTrigger = "true".equalsIgnoreCase(params.stringOr("triggerOnReferenceClose", "false").trim());
 
         Map<LocalDate, List<Candle>> byDay = series.candles().stream()
                 .collect(Collectors.groupingBy(c -> c.timestamp().atZone(IST).toLocalDate(), TreeMap::new, Collectors.toList()));
@@ -215,7 +220,19 @@ public class PreviousRangeEngine {
             double prevClose = ref.close().doubleValue();
             double upLevel = pHigh + cfg.breakBufferPoints(), downLevel = pLow - cfg.breakBufferPoints();
             String refused = null;   // the last breakout an entry guard refused, for the day report
-            for (Candle c : trading) {
+            LocalTime refTime = istTime(ref);   // the trigger needs the reference candle inside the entry window and the session
+            if (refTrigger && refTime.isBefore(cfg.entryUntil()) && refTime.isBefore(EOD_EXIT_TIME)
+                    && !ref.timestamp().plus(entries.length()).isAfter(now)) {   // the 09:15 candle has closed
+                double refClose = ref.close().doubleValue();
+                boolean up = ceToday && refClose > upLevel;
+                boolean down = peToday && refClose < downLevel;
+                if (up || down) {
+                    String guardWhy = guard.on() ? guard.refusal(entries.guardDay(), ref, up, pClose, entries.length()) : null;
+                    if (guardWhy != null) refused = guardWhy;
+                    else { entryCandle = entries.entry(ref); call = up; }
+                }
+            }
+            for (Candle c : entryCandle == null ? trading : List.<Candle>of()) {
                 if (c.timestamp().plus(entries.length()).isAfter(now)) break;   // still forming
                 LocalTime t = istTime(c);
                 if (!t.isBefore(cfg.entryUntil()) || !t.isBefore(EOD_EXIT_TIME)) break;

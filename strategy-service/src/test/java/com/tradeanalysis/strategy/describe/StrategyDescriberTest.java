@@ -296,4 +296,12 @@ class StrategyDescriberTest {
         var r = parser.parse("Bank Nifty opening range breakout. Reference candle at 09:15. Both sides. Minimum stop 30 points. Square-off at 15:20. 1 lot.");
         assertThat(r.parameters()).containsEntry("minStopPoints", "30");
     }
+
+    @Test
+    void describesTheBounceFilterAndReadsItBack() {
+        Map<String, String> p = new HashMap<>(Map.of("bounceHourly", "true", "referenceTime", "12:45", "referenceMinutes", "15"));
+        String text = StrategyDescriber.describe("NIFTY_OPENING_BREAKOUT", p);
+        assertThat(text).contains("Bounce filter");
+        assertThat(new StrategyDescriptionParser().parse(text).parameters()).containsEntry("bounceHourly", "true");
+    }
 }

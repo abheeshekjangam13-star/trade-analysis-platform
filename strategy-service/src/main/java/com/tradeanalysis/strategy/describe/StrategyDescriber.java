@@ -41,6 +41,8 @@ public final class StrategyDescriber {
                     case "BOTH" -> "Both sides: CE on a 5-minute close above R1, PE below S1, once a day.";
                     default -> "CE on a 5-minute close above R1, PE below S1, once a day.";
                 });
+                if ("true".equalsIgnoreCase(p.get("triggerOnReferenceClose")))
+                    out.add("If the 09:15 candle closes past R1 (CE) or S1 (PE), buys at 09:20 at market. Ignores Entry from. Stop unchanged. Otherwise the usual rule applies.");
                 String min = p.get("minCprWidthPct"), max = p.get("maxCprWidthPct");
                 if (min != null && max != null) out.add("CPR width between " + min + "% and " + max + "%.");
                 else if (min != null) out.add("CPR wider than " + min + "%.");
@@ -58,6 +60,8 @@ public final class StrategyDescriber {
                 boolean ce = dirs.equals("CE"), both = dirs.equals("BOTH");
                 if ("true".equalsIgnoreCase(p.get("prevCandleConfirms")))
                     out.add(both ? "Yesterday's candle must match the side: red for PE, green for CE." : ce ? "Yesterday's candle must be green." : "Yesterday's candle must be red.");
+                if ("true".equalsIgnoreCase(p.get("triggerOnReferenceClose")))
+                    out.add("If the 09:15 candle closes past yesterday's high (CE) or low (PE), buys at 09:20 at market. Ignores Entry from. Stop unchanged. Otherwise the usual rule applies.");
                 if (p.containsKey("prevBodyMinFraction")) out.add("Yesterday's body at least " + pct(p.get("prevBodyMinFraction")) + "% of its range.");
                 if (p.containsKey("prevCloseFraction")) {
                     String f = pct(p.get("prevCloseFraction"));
@@ -247,6 +251,7 @@ public final class StrategyDescriber {
         if (p.containsKey("trailAfterPoints")) out.add("Trail after " + p.get("trailAfterPoints") + " points.");
         if (p.containsKey("trailAfterR")) out.add("Trail after " + p.get("trailAfterR") + "R.");
         if ("true".equalsIgnoreCase(p.get("breakevenOnTrail"))) out.add("Breakeven on trail.");
+        if ("true".equalsIgnoreCase(p.get("bounceHourly"))) out.add("Bounce filter: trade only when the last completed hour's low is above the hour before it.");
         if (p.containsKey("breakevenLockPoints")) out.add("Locking " + p.get("breakevenLockPoints") + " points.");
         if (p.containsKey("trailMinutes"))
             out.add("0".equals(p.get("trailMinutes")) ? "No candle trail." : "Trail on " + p.get("trailMinutes") + "-minute lows and highs.");

@@ -245,6 +245,8 @@ public class BacktestEngine {
      */
     private NiftyOpeningBreakoutEngine.BreakoutResult engineFor(Params params, PriceSeries series, PriceSeries minutes,
                                                                  Long strategyId, Instant to, LocalDate tradeFrom) {
+        if (NiftyOpeningBreakoutEngine.bounceHourly(params)) NiftyOpeningBreakoutEngine.validateParams(params);   // checked for every kind
+
         if (PreviousRangeEngine.handles(params)) {
             PreviousRangeEngine.validateParams(params);
             return previousRangeEngine.run(series, minutes, params, strategyId, to, tradeFrom);
@@ -267,6 +269,7 @@ public class BacktestEngine {
             SmcCrtEngine.validateParams(params);
             return new SmcCrtEngine().run(series, minutes, params, strategyId, to, tradeFrom);
         }
+        NiftyOpeningBreakoutEngine.validateParams(params);   // saved before a rule was added: check it here too
         return niftyEngine.run(series, minutes, params, strategyId, to, tradeFrom);
     }
 
