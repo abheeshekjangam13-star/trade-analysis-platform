@@ -128,7 +128,7 @@ public class StrategyPreviewController {
         if (target <= 0 && targetR > 0 && stop != null) target = Math.round(targetR * stop * 2) / 2.0;
         // The raised stop is named with the figure it came from, and an R target says what it is now (R × the raised stop).
         String raisedNote = raised ? ", stop raised from " + trim(unfloored) + " to the " + trim(minStopPts) + "-point minimum" : "";
-        String targetNote = raised && targetR > 0 && target > 0
+        String targetNote = raised && targetR > 0 && numOr(p, "targetPoints", 0) <= 0
                 ? ". The " + trim(targetR) + "R target is " + trim(targetR) + " × the raised stop (" + trim(target) + " points)" : "";
         String basis = maxStop > 0 ? (pointsForAmount != null ? "Max loss ₹" + trim(maxLossAmount) + " ≈ " + trim(unfloored) + " points" + raisedNote
                 : "Max SL of " + trim(maxStop) + " points" + raisedNote) + targetNote

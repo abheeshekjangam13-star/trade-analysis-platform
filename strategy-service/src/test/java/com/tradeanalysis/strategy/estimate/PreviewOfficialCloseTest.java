@@ -93,4 +93,12 @@ class PreviewOfficialCloseTest {
         assertThat(m.find()).isTrue();
         assertThat(Double.parseDouble(m.group(1))).isCloseTo(2 * worst, org.assertj.core.data.Offset.offset(1.0));
     }
+
+    @Test
+    void aRaisedRupeeMaxSlSaysItsPointsAndTheRaisedStop() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2", "minStopPoints", "300"), null).preview(1L, 50000, null, 5000.0);
+        assertThat(p.legs().get(0).stopBasis()).matches("Max loss ₹5000 ≈ [0-9.]+ points, stop raised from [0-9.]+ to the 300-point minimum.*");
+        assertThat(p.legs().get(0).stopPoints()).isEqualTo(300.0);
+        assertThat(p.notes()).anyMatch(n -> n.contains("Your ₹5000 is about ") && n.contains("the minimum stop is 300 points"));
+    }
 }
