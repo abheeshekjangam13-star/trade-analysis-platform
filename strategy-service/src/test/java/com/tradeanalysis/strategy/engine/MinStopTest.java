@@ -137,4 +137,20 @@ class MinStopTest {
         assertThatThrownBy(() -> SmcCrtEngine.validateParams(raw(Map.of("underlying", "NIFTY", "minStopPoints", "30"))))
                 .hasMessageContaining("minStopPoints doesn't apply to the SMC + CRT");
     }
+
+    @Test
+    void aStopExactlyAtEntryIsPushedOut() {
+        assertThat(MinStop.apply(24000, 24000, true, 30)).isEqualTo(23970);
+        assertThat(MinStop.apply(24000, 24000, false, 30)).isEqualTo(24030);
+    }
+
+    @Test
+    void aMinimumOutsideZeroToThousandsIsRefused() {
+        assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "0.005"))))
+                .hasMessageContaining("between 0.01 and 3000");
+        assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "3500"))))
+                .hasMessageContaining("between 0.01 and 3000");
+        MinStop.validate(raw(Map.of("minStopPoints", "0.5")));
+        MinStop.validate(raw(Map.of("minStopPoints", "0")));
+    }
 }

@@ -66,8 +66,8 @@ final class FixedStopTrade {
 
     /**
      * Settings common to these engines. Parameters: lots (2), underlying, directions CE|PE|BOTH (BOTH), targetPoints
-     * (0 = none), maxStopPoints (0 = no cap), entryUntil (14:00), skipDays (none), costPerTrade (0), and the stop
-     * protection of {@link Protect}.
+     * (0 = none), maxStopPoints (0 = no cap), minStopPoints (0 = off; else the stop is at least this far from entry),
+     * entryUntil (14:00), skipDays (none), costPerTrade (0), and the stop protection of {@link Protect}.
      */
     record Basics(int lots, int lotSize, Underlying underlying, boolean allowCe, boolean allowPe, double targetPoints,
                   double maxStopPoints, LocalTime entryUntil, Set<DayOfWeek> skipDays, double costPerTrade, Protect protect,

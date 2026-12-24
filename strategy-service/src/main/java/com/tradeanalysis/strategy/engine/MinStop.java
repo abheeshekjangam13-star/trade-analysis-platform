@@ -13,12 +13,14 @@ public final class MinStop {
     public static void validate(com.tradeanalysis.common.indicator.Params p) {
         double min = p.doubleOr("minStopPoints", 0), cap = p.doubleOr("maxStopPoints", 0);
         if (min < 0) throw new IllegalArgumentException("minStopPoints can't be negative: " + min);
+        if (min > 0 && (min < 0.01 || min > 3000))
+            throw new IllegalArgumentException("minStopPoints must be 0 (off) or between 0.01 and 3000: " + min);
         if (cap > 0 && min > cap) throw new IllegalArgumentException("minStopPoints (" + min + ") can't be more than maxStopPoints (" + cap + ")");
     }
 
     public static double apply(double entry, double stop, boolean call, double minPoints) {
         if (minPoints <= 0) return stop;
-        if (call) return stop >= entry ? stop : Math.min(stop, entry - minPoints);
-        return stop <= entry ? stop : Math.max(stop, entry + minPoints);
+        if (call) return stop > entry ? stop : Math.min(stop, entry - minPoints);
+        return stop < entry ? stop : Math.max(stop, entry + minPoints);
     }
 }
