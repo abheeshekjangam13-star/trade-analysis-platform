@@ -18,6 +18,11 @@ public final class MinStop {
         if (cap > 0 && min > cap) throw new IllegalArgumentException("minStopPoints (" + min + ") can't be more than maxStopPoints (" + cap + ")");
     }
 
+    /** A stop distance floored at the minimum (the preview's Max SL): a distance below the minimum becomes the minimum. */
+    public static double floorDistance(double distance, double minPoints) {
+        return minPoints > 0 && distance > 0 && distance < minPoints ? minPoints : distance;
+    }
+
     public static double apply(double entry, double stop, boolean call, double minPoints) {
         if (minPoints <= 0) return stop;
         if (call) return stop > entry ? stop : Math.min(stop, entry - minPoints);

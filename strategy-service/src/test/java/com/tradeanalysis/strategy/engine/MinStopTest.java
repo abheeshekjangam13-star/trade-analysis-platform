@@ -155,4 +155,12 @@ class MinStopTest {
         MinStop.validate(raw(Map.of("minStopPoints", "0.5")));
         MinStop.validate(raw(Map.of("minStopPoints", "0")));
     }
+
+    @Test
+    void thePreviewFloorsAMaxStopAtTheMinimumOnlyWhenItIsCloser() {
+        assertThat(MinStop.floorDistance(10, 30)).isEqualTo(30);      // Max SL 10 under a 30-point minimum: 30
+        assertThat(MinStop.floorDistance(40, 30)).isEqualTo(40);      // already further: unchanged
+        assertThat(MinStop.floorDistance(10, 0)).isEqualTo(10);       // no minimum: unchanged
+        assertThat(MinStop.floorDistance(0, 30)).isEqualTo(0);        // no Max SL: no stop to floor
+    }
 }
