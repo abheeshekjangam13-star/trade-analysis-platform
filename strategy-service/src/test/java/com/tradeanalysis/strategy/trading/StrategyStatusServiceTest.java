@@ -396,4 +396,13 @@ class StrategyStatusServiceTest {
         assertThat(StrategyStatusService.maxTradesPerDay(p())).isEqualTo(2);
         assertThat(StrategyStatusService.maxTradesPerDay(p("maxTradesPerDay", "1"))).isEqualTo(1);
     }
+
+    @Test
+    void triggersPushATightStopOutToTheMinimum() {
+        // Previous day: the uncapped stops are yesterday's other side, 200 points from the trigger levels (25800 for the
+        // CE at 26000, 26000 for the PE at 25800). A 250-point minimum moves them to 25750 and 26050; targets unchanged.
+        var t = StrategyStatusService.triggers(p("referenceMode", "PREVIOUS_DAY", "directions", "BOTH", "minStopPoints", "250", "targetPoints", "50"), bars, TODAY, 25950.0);
+        assertThat(t).containsExactly(new StrategyStatusService.Trigger("CE", 26000, 50, 25750.0, 26050.0),
+                new StrategyStatusService.Trigger("PE", 25800, 150, 26050.0, 25750.0));
+    }
 }

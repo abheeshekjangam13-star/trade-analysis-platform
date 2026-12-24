@@ -203,4 +203,11 @@ class CupHandleEngineTest {
         assertThatThrownBy(() -> NiftyOpeningBreakoutEngine.validateParams(new Params(Map.of("referenceMode", "CPR", "maxPrevRangeRatio", "1.2"))))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cup and handle only");
     }
+
+    @Test
+    void minStopPointsPushesATightStopOutToTheMinimum() {
+        // The stop is 102, 9 below the entry at 111: a 15-point minimum moves it to 96; a 5-point minimum leaves it.
+        assertThat(run(cupDay(), List.of(), params("minStopPoints", "15")).tradeLogs().get(0).getInitialStopLoss()).isEqualTo(96.0);
+        assertThat(run(cupDay(), List.of(), params("minStopPoints", "5")).tradeLogs().get(0).getInitialStopLoss()).isEqualTo(102.0);
+    }
 }

@@ -359,5 +359,11 @@ class EmaCrossEngineTest {
         var p = new Params(new java.util.HashMap<>(Map.of("referenceMode", "EMA_CROSS", "fastEma", "9", "slowEma", "21", "gapFilter", "GAP_UP", "gapPct", "abc")));
         assertThatThrownBy(() -> EmaCrossEngine.checkGapSettingsForSave(p)).hasMessageContaining("Gap must be a number");
     }
-}
 
+    @Test
+    void minStopPointsPushesATightStopOutToTheMinimum() {
+        // The swing stop is 97.5, 12.5 below the entry at 110: a 15-point minimum moves it to 95; 10 leaves it.
+        assertThat(run(bars(LocalTime.of(9, 45)), List.of(), params("minStopPoints", "15")).tradeLogs().get(0).getInitialStopLoss()).isEqualTo(95.0);
+        assertThat(run(bars(LocalTime.of(9, 45)), List.of(), params("minStopPoints", "10")).tradeLogs().get(0).getInitialStopLoss()).isEqualTo(97.5);
+    }
+}

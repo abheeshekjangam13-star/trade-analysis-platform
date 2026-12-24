@@ -103,4 +103,13 @@ class GapFillEngineTest {
         assertThatThrownBy(() -> GapFillEngine.validateParams(params("maxGapPct", "0.1"))).isInstanceOf(IllegalArgumentException.class);
         assertThat(GapFillEngine.handles(params())).isTrue();
     }
+
+    @Test
+    void minStopPointsPushesATightStopOutToTheMinimum() {
+        // The entry is 50180 and the stop 50260, 80 above it: a 100-point minimum moves it to 50280; 50 leaves it.
+        var pushed = run(gapUpDay(), List.of(c(DAY, 9, 25, 50180, 50235, 50170, 50230)), params("minStopPoints", "100")).tradeLogs().get(0);
+        assertThat(pushed.getInitialStopLoss()).isEqualTo(50280.0);
+        var kept = run(gapUpDay(), List.of(c(DAY, 9, 25, 50180, 50235, 50170, 50230)), params("minStopPoints", "50")).tradeLogs().get(0);
+        assertThat(kept.getInitialStopLoss()).isEqualTo(50260.0);
+    }
 }

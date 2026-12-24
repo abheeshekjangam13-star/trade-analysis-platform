@@ -129,6 +129,7 @@ public class GapFillEngine {
             }
             double stop = call ? ref.low().doubleValue() : ref.high().doubleValue();
             if (cfg.maxStopPoints() > 0) stop = call ? Math.max(stop, entrySpot - cfg.maxStopPoints()) : Math.min(stop, entrySpot + cfg.maxStopPoints());
+            stop = MinStop.apply(entrySpot, stop, call, cfg.minStopPoints());
             String side = call ? "CE" : "PE";
             int strike = cfg.underlying().strike(call, entrySpot, StrikeChoice.steps(params));
             NiftyTradeLog trade = new NiftyTradeLog(strategyId, series.symbol(), date, 1, call ? "BULLISH" : "BEARISH",
@@ -158,7 +159,7 @@ public class GapFillEngine {
 
     private record Settings(int lots, int lotSize, double minGap, double maxGap, double fillTarget, double maxStopPoints,
                             LocalTime entryUntil, Set<DayOfWeek> skipDays, double costPerTrade, Underlying underlying,
-                            boolean allowCe, boolean allowPe) {
+                            boolean allowCe, boolean allowPe, double minStopPoints) {
         static Settings from(Params p) {
             String dirs = p.stringOr("directions", "BOTH").trim().toUpperCase(Locale.ROOT);
             if (dirs.isEmpty()) dirs = "BOTH";
@@ -177,7 +178,8 @@ public class GapFillEngine {
             try { entryUntil = until.isEmpty() ? DEFAULT_ENTRY_UNTIL : LocalTime.parse(until); }
             catch (DateTimeException e) { throw new IllegalArgumentException("entryUntil must be HH:mm: " + until); }
             return new Settings(p.intOr("lots", 2), u.defaultLotSize, minGap, maxGap, fill, cap, entryUntil,
-                    days(p.stringOr("skipDays", "")), p.doubleOr("costPerTrade", 0), u, !dirs.equals("PE"), !dirs.equals("CE"));
+                    days(p.stringOr("skipDays", "")), p.doubleOr("costPerTrade", 0), u, !dirs.equals("PE"), !dirs.equals("CE"),
+                    p.doubleOr("minStopPoints", 0));
         }
 
         private static Set<DayOfWeek> days(String raw) {

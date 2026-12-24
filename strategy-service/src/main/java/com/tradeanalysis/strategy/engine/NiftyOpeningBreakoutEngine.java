@@ -257,7 +257,7 @@ public class NiftyOpeningBreakoutEngine {
                             Set<DayOfWeek> skipDays, LocalTime referenceTime, StopBasis stopBasis, LocalDate onlyOn,
                             com.tradeanalysis.common.market.Underlying underlying, int referenceMinutes,
                             boolean withGap, double targetR, double trailAfterR, double breakoutStrength, int trendSma,
-                            NarrowRange narrowRange, double earlyExitPoints, int earlyExitCandles) {
+                            NarrowRange narrowRange, double earlyExitPoints, int earlyExitCandles, double minStopPoints) {
         static Settings from(Params p) {
             com.tradeanalysis.common.market.Underlying u = com.tradeanalysis.common.market.Underlying.of(p.stringOr("underlying", ""));
             String dirs = p.stringOr("directions", "BOTH").toUpperCase();
@@ -308,7 +308,7 @@ public class NiftyOpeningBreakoutEngine {
                     parseStop(p.stringOr("initialStop", "MIDPOINT")),
                     parseDate("onlyOn", p.stringOr("onlyOn", "")), u, refMinutes,
                     dirs.equals("WITH_GAP"), targetR, trailAfterR, strength, trendSma, NarrowRange.from(p),
-                    earlyExitPoints, earlyExitCandles);
+                    earlyExitPoints, earlyExitCandles, p.doubleOr("minStopPoints", 0));
         }
 
         private static StopBasis parseStop(String v) {
@@ -691,6 +691,10 @@ public class NiftyOpeningBreakoutEngine {
                         };
                         if (cfg.maxStopPoints() > 0)
                             stop.tightenTo(freshBullish ? spot - cfg.maxStopPoints() : spot + cfg.maxStopPoints());
+                        if (cfg.minStopPoints() > 0) {
+                            double pushed = MinStop.apply(spot, stop.currentStop(), freshBullish, cfg.minStopPoints());
+                            if (pushed != stop.currentStop()) stop.loosenTo(pushed);
+                        }
                         // Initial risk in points; floored at 1 so a breakout candle closing on its extreme still gets a target.
                         double risk = Math.max(1, Math.abs(spot - stop.currentStop()));
                         openTarget = cfg.targetR() > 0 ? cfg.targetR() * risk : cfg.targetPoints();

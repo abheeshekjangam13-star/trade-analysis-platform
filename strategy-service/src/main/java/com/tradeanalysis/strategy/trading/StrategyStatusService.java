@@ -639,6 +639,8 @@ public class StrategyStatusService {
             if (stop == null) stop = capped;
             else stop = call ? Math.max(stop, capped) : Math.min(stop, capped);
         }
+        double minStop = p.doubleOr("minStopPoints", 0);
+        if (stop != null && minStop > 0) stop = com.tradeanalysis.strategy.engine.MinStop.apply(level, stop, call, minStop);
         double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() || mode.equals("PREVIOUS_DAY") || mode.equals("EMA_CROSS") ? p.doubleOr("targetR", 0) : 0;
         Double target = null;
         if (tp > 0) target = call ? level + tp : level - tp;

@@ -312,7 +312,7 @@ public class SmcCrtEngine {
             if (until.isBefore(LocalTime.of(10, 30)) || until.isAfter(LocalTime.of(14, 0)))
                 throw new IllegalArgumentException("entryUntil must be 10:30-14:00 for SMC+CRT: " + until);
             Basics withUntil = new Basics(b.lots(), b.lotSize(), b.underlying(), b.allowCe(), b.allowPe(), 0, 0, until,
-                    b.skipDays(), b.costPerTrade(), b.protect());
+                    b.skipDays(), b.costPerTrade(), b.protect(), b.minStopPoints());
             double gap = p.doubleOr("minGapPoints", 3);
             if (gap < 0 || gap > 500) throw new IllegalArgumentException("minGapPoints must be 0-500: " + gap);
             double body = p.doubleOr("displacementBody", 0.6);

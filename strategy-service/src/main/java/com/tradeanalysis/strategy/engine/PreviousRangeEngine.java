@@ -334,12 +334,13 @@ public class PreviousRangeEngine {
                             double costPerTrade, Underlying underlying, boolean allowCe, boolean allowPe, double maxStopPoints,
                             int narrowRangeDays, int excludeNarrowRangeDays, boolean prevCandleConfirms,
                             double prevBodyMinFraction, double prevCloseFraction, int trendSma, double breakBufferPoints,
-                            double targetR, int liquidityLookback, double liquidityBodyPct) {
+                            double targetR, int liquidityLookback, double liquidityBodyPct, double minStopPoints) {
 
         /** The range stop, moved closer to entry when it is further away than maxStopPoints (CE below entry, PE above). */
         double capStop(boolean call, double entry, double rangeStop) {
-            if (maxStopPoints <= 0) return rangeStop;
-            return call ? Math.max(rangeStop, entry - maxStopPoints) : Math.min(rangeStop, entry + maxStopPoints);
+            double s = rangeStop;
+            if (maxStopPoints > 0) s = call ? Math.max(s, entry - maxStopPoints) : Math.min(s, entry + maxStopPoints);
+            return MinStop.apply(entry, s, call, minStopPoints);
         }
 
         static Settings from(Params p) {
@@ -382,7 +383,7 @@ public class PreviousRangeEngine {
             return new Settings(p.intOr("lots", 2), u.defaultLotSize, target, entryUntil,
                     parseDays(p.stringOr("skipDays", "")), p.doubleOr("costPerTrade", 0), u,
                     !dirs.equals("PE"), !dirs.equals("CE"), cap, nr, nrExclude, confirms.equals("true"),
-                    body, closeIn, trend, buffer, targetR, lookback, bodyPct);
+                    body, closeIn, trend, buffer, targetR, lookback, bodyPct, p.doubleOr("minStopPoints", 0));
         }
 
         /** A 0-1 share setting (0 = off). */

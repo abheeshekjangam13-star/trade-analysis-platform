@@ -70,7 +70,8 @@ final class FixedStopTrade {
      * protection of {@link Protect}.
      */
     record Basics(int lots, int lotSize, Underlying underlying, boolean allowCe, boolean allowPe, double targetPoints,
-                  double maxStopPoints, LocalTime entryUntil, Set<DayOfWeek> skipDays, double costPerTrade, Protect protect) {
+                  double maxStopPoints, LocalTime entryUntil, Set<DayOfWeek> skipDays, double costPerTrade, Protect protect,
+                  double minStopPoints) {
 
         static Basics from(Params p, String strategyName) {
             String dirs = p.stringOr("directions", "BOTH").trim().toUpperCase(Locale.ROOT);
@@ -83,13 +84,17 @@ final class FixedStopTrade {
             Underlying u = Underlying.of(p.stringOr("underlying", ""));
             return new Basics(p.intOr("lots", 2), u.defaultLotSize, u, !dirs.equals("PE"), !dirs.equals("CE"), target, cap,
                     time(p, "entryUntil", DEFAULT_ENTRY_UNTIL), days(p.stringOr("skipDays", "")), p.doubleOr("costPerTrade", 0),
-                    Protect.from(p));
+                    Protect.from(p), p.doubleOr("minStopPoints", 0));
         }
 
-        /** The setup's stop, moved closer to entry when it is further away than maxStopPoints (CE below entry, PE above). */
+        /**
+         * The setup's stop, moved closer to entry when it is further away than maxStopPoints (CE below entry, PE above),
+         * then pushed out to minStopPoints when it is closer than that.
+         */
         double capStop(boolean call, double entry, double stop) {
-            if (maxStopPoints <= 0) return stop;
-            return call ? Math.max(stop, entry - maxStopPoints) : Math.min(stop, entry + maxStopPoints);
+            double s = stop;
+            if (maxStopPoints > 0) s = call ? Math.max(s, entry - maxStopPoints) : Math.min(s, entry + maxStopPoints);
+            return MinStop.apply(entry, s, call, minStopPoints);
         }
     }
 

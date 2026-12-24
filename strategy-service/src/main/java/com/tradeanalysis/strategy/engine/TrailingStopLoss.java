@@ -132,6 +132,12 @@ public final class TrailingStopLoss {
         return this;
     }
 
+    /** Moves the stop further from price (the opposite of {@link #tightenTo}): BULLISH min(stop, level), BEARISH max(stop, level). */
+    public TrailingStopLoss loosenTo(double level) {
+        currentStop = direction == Direction.BULLISH ? Math.min(currentStop, level) : Math.max(currentStop, level);
+        return this;
+    }
+
     /** Like {@link #open(Direction, double, double, Instant, int)} but with an explicit initial stop (e.g. the reference low). */
     public static TrailingStopLoss openAt(Direction direction, double initialStop, Instant entryCandleStart, int trailMinutes) {
         Instant lastMinuteOfBreakout = entryCandleStart.plus(ENTRY_CANDLE).minus(TRAIL_CANDLE);
