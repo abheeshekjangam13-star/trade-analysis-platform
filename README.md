@@ -453,7 +453,7 @@ Strategy parameters (defaults reproduce the rules above):
 | `breakevenLockPoints` | 0 | With `breakevenOnTrail`, put that stop this many points beyond entry in the trade's favour (CE entry + x, PE entry − x), so a trade that comes back still closes in profit. Must be below `trailAfterPoints` |
 | `failedBreakoutPoints` | 0 (off) | Needs `trailAfterPoints`. Before the stop starts trailing, exit at the close of a 5-min candle that closes back inside the reference range by more than this many points (CE: close < refHigh − x, PE: close > refLow + x). Exit reason `FAILED_BREAKOUT` |
 | `maxStopPoints` | 0 (off) | Initial stop is the closer of the reference midpoint and entry ∓ this many points |
-| `minStopPoints` | 0 (off) | Initial stop is at least this many points from entry (pushed out when closer); 0.01–3000, not above `maxStopPoints` |
+| `minStopPoints` | 0 (off) | Initial stop is at least this many points from entry (pushed out when closer); 0.01–3000, not above `maxStopPoints`. Stops are pushed out to this distance; check the backtest before using it. Past results are estimates |
 | `skipDays` | none | Comma-separated weekdays not to trade, e.g. `THU` or `MON,FRIDAY` (case-insensitive, 3-letter or full names). A skipped day still provides the previous close for the next day's gap |
 
 The CE gap-up variant (`bruno/strategies/Create Nifty CE Gap-Up Breakout Strategy.bru`) uses

@@ -114,15 +114,21 @@ public class StrategyPreviewController {
         // A maximum loss only with a fixed stop (Max SL); otherwise the stop comes from each day's first candle.
         // A minimum stop distance is a floor: a Max SL below it is pushed out to it, as the engines do.
         double minStopPts = numOr(p, "minStopPoints", 0);
+        double unfloored = maxStop;
         double flooredStop = com.tradeanalysis.strategy.engine.MinStop.floorDistance(maxStop, minStopPts);
-        if (flooredStop != maxStop && amountNote != null)
-            amountNote += " The stop is raised to the minimum of " + trim(minStopPts) + " points, so the loss at the stop is more than this.";
+        boolean raised = flooredStop != unfloored;
+        // PO-1: the ₹ figure and the points it gives are both stated, so the page does not show a loss below the ₹ asked for.
+        if (raised && pointsForAmount != null && maxLossAmount != null)
+            amountNote += " Your ₹" + trim(maxLossAmount) + " is about " + trim(unfloored) + " points, but the minimum stop is "
+                    + trim(minStopPts) + " points, so the loss at the stop is more than ₹" + trim(maxLossAmount) + ".";
         maxStop = flooredStop;
         Double stop = maxStop > 0 ? maxStop : null;
         // A target in multiples of the risk (targetR) is in points only when the stop is: R × the Max SL. Otherwise it
         // moves with each day's stop, and the legs carry targetR so the page can say so instead of "no target".
         if (target <= 0 && targetR > 0 && stop != null) target = Math.round(targetR * stop * 2) / 2.0;
         String basis = maxStop > 0 ? (pointsForAmount != null ? "Max loss ₹" + trim(maxLossAmount) + " ≈ " + trim(maxStop) + " points"
+                + (raised ? ", raised to the " + trim(minStopPts) + "-point minimum" : "")
+                + (raised && targetR > 0 ? ". The " + trim(targetR) + "R target moves with the stop" : "")
                 : "Max SL of " + trim(maxStop) + " points")
                 : "No fixed stop-loss is set, so the maximum loss isn't known in advance: the stop is placed at the first "
                   + (refMinutes == 5 ? "5-minute candle" : refMinutes + "-minute range") + " each day and can be far away. Set \"Max SL (points)\" on this strategy to cap and see it.";

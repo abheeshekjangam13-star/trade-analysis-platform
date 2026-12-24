@@ -290,4 +290,10 @@ class StrategyDescriberTest {
         roundTrip(B, m("initialStop", "OPPOSITE", "maxStopPoints", "250", "minStopPoints", "0.5", "entryUntil", "14:00",
                 "targetPoints", "250", "underlying", "BANKNIFTY"));
     }
+
+    @Test
+    void commonWordingsOfTheMinimumStopParse() {
+        var r = parser.parse("Bank Nifty opening range breakout. Reference candle at 09:15. Both sides. Minimum stop 30 points. Square-off at 15:20. 1 lot.");
+        assertThat(r.parameters()).containsEntry("minStopPoints", "30");
+    }
 }

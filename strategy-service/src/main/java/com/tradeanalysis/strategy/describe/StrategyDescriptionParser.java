@@ -537,6 +537,11 @@ public class StrategyDescriptionParser {
                 m -> s.setNum("maxStopPoints", m.group(3), 5, 3000, m));
         s.match("\\bstop\\s+at\\s+least\\s+" + NUM + "\\s*(points?|pts?)\\s+from\\s+entry\\b",
                 m -> s.setNum("minStopPoints", m.group(1), 0.01, 3000, m));
+        // Common wordings of the same rule (PO-9).
+        s.match("\\bminimum\\s+stop\\s+(?:of\\s+)?" + NUM + "\\s*(points?|pts?)\\b",
+                m -> s.setNum("minStopPoints", m.group(1), 0.01, 3000, m));
+        s.match("\\bstop\\s+at\\s+least\\s+" + NUM + "\\s*(points?|pts?)\\s+away\\b",
+                m -> s.setNum("minStopPoints", m.group(1), 0.01, 3000, m));
 
         // "Except on gap-down days of 0.1% or more": every day but a gap-down (NOT_GAP_DOWN), read before the gap-down rules.
         s.match("\\b(except|not)\\s+on\\s+gap[- ]?down\\s+days(\\s+of\\s+" + NUM + "\\s*(%|points?|pts?)\\s+or\\s+more)?",
