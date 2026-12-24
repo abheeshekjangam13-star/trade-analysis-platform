@@ -340,6 +340,7 @@ public class SmcCrtEngine {
             }
             if (p.intOr("trendSma", 0) > 0) throw new IllegalArgumentException("trendSma doesn't apply to the SMC + CRT strategy");
             if (p.doubleOr("maxStopPoints", 0) > 0) throw new IllegalArgumentException("maxStopPoints doesn't apply to the SMC + CRT strategy: use maxRiskPoints");
+            if (p.doubleOr("minStopPoints", 0) > 0) throw new IllegalArgumentException("minStopPoints doesn't apply to the SMC + CRT strategy: its stop is set by the sweep");
             String far = p.stringOr("farSideRule", "STRICT").trim().toUpperCase(Locale.ROOT);
             if (!far.equals("STRICT") && !far.equals("CLOSE_BEYOND"))
                 throw new IllegalArgumentException("farSideRule must be STRICT or CLOSE_BEYOND: " + far);

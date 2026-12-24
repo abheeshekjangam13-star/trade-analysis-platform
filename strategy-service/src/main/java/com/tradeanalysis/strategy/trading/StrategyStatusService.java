@@ -640,6 +640,7 @@ public class StrategyStatusService {
             else stop = call ? Math.max(stop, capped) : Math.min(stop, capped);
         }
         double minStop = p.doubleOr("minStopPoints", 0);
+        // Measured from the trigger level; the engines measure from the actual entry, so the live line can differ by a few points.
         if (stop != null && minStop > 0) stop = com.tradeanalysis.strategy.engine.MinStop.apply(level, stop, call, minStop);
         double tp = p.doubleOr("targetPoints", 0), tr = mode.isEmpty() || mode.equals("PREVIOUS_DAY") || mode.equals("EMA_CROSS") ? p.doubleOr("targetR", 0) : 0;
         Double target = null;

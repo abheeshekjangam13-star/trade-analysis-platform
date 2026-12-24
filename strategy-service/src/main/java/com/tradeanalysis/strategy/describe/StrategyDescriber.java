@@ -242,7 +242,7 @@ public final class StrategyDescriber {
         else if (vixMax != null) out.add("Only when India VIX is at most " + vixMax + ".");
 
         if (p.containsKey("maxStopPoints")) out.add("Stop never more than " + p.get("maxStopPoints") + " points from entry.");
-        if (p.containsKey("minStopPoints")) out.add("Stop at least " + p.get("minStopPoints") + " points from entry.");
+        if (p.containsKey("minStopPoints") && aboveZero(p.get("minStopPoints"))) out.add("Stop at least " + p.get("minStopPoints") + " points from entry.");
         if (p.containsKey("earlyExitPoints")) out.add("Early exit when a candle closes " + p.get("earlyExitPoints") + " points against entry within " + p.getOrDefault("earlyExitCandles", "3") + " candles.");
         if (p.containsKey("trailAfterPoints")) out.add("Trail after " + p.get("trailAfterPoints") + " points.");
         if (p.containsKey("trailAfterR")) out.add("Trail after " + p.get("trailAfterR") + "R.");
@@ -307,5 +307,10 @@ public final class StrategyDescriber {
     /** A number above 0 ("0" or blank switch a filter off). */
     private static boolean positive(String v) {
         try { return v != null && Double.parseDouble(v.trim()) > 0; } catch (NumberFormatException e) { return false; }
+    }
+
+    /** True for a setting above zero (0 is "off" and is not described). */
+    private static boolean aboveZero(String raw) {
+        try { return Double.parseDouble(raw.trim()) > 0; } catch (NumberFormatException e) { return false; }
     }
 }

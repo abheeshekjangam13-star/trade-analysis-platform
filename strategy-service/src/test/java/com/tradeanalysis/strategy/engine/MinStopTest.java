@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The minimum stop distance (minStopPoints): a stop placed closer to entry than the minimum is pushed out to the
@@ -108,5 +109,32 @@ class MinStopTest {
                 .run(s.get(0), s.get(1), params(Map.of()), 7L, NOW, null).tradeLogs().get(0);
 
         assertThat(t.getInitialStopLoss()).isEqualTo(23855);   // yesterday's high, untouched
+    }
+
+    // ── validation (QA findings 3, 4) and the SMC + CRT refusal (finding 1) ───
+
+    static Params raw(Map<String, String> kv) {
+        HashMap<String, Object> m = new HashMap<>(kv);
+        return new Params(m);
+    }
+
+    @Test
+    void aNegativeMinimumIsRefused() {
+        assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "-5"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("can't be negative");
+    }
+
+    @Test
+    void aMinimumAboveTheCapIsRefused() {
+        assertThatThrownBy(() -> MinStop.validate(raw(Map.of("minStopPoints", "50", "maxStopPoints", "20"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("can't be more than maxStopPoints");
+        MinStop.validate(raw(Map.of("minStopPoints", "20", "maxStopPoints", "50")));   // below the cap: fine
+        MinStop.validate(raw(Map.of("minStopPoints", "30")));                          // no cap: fine
+    }
+
+    @Test
+    void theSmcCrtStrategyRefusesTheSetting() {
+        assertThatThrownBy(() -> SmcCrtEngine.validateParams(raw(Map.of("underlying", "NIFTY", "minStopPoints", "30"))))
+                .hasMessageContaining("minStopPoints doesn't apply to the SMC + CRT");
     }
 }

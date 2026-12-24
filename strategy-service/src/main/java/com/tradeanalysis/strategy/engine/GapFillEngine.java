@@ -172,6 +172,7 @@ public class GapFillEngine {
             if (fill <= 0 || fill > 1) throw new IllegalArgumentException("gapFillTarget must be above 0 and at most 1 (1 = the full fill): " + fill);
             double cap = p.doubleOr("maxStopPoints", 0);
             if (cap < 0) throw new IllegalArgumentException("maxStopPoints can't be negative: " + cap);
+            MinStop.validate(p);
             Underlying u = Underlying.of(p.stringOr("underlying", ""));
             String until = p.stringOr("entryUntil", "").trim();
             LocalTime entryUntil;

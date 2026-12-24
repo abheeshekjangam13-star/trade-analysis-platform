@@ -281,4 +281,13 @@ class StrategyDescriberTest {
         assertThat(StrategyDescriber.describe(B, m("initialStop", "OPPOSITE", "maxStopPoints", "250", "minStopPoints", "30",
                 "entryUntil", "14:00", "targetPoints", "250", "underlying", "NIFTY"))).contains("Stop at least 30 points from entry.");
     }
+
+    @Test
+    void zeroIsOffAndIsNotSaidAndAFractionRoundTrips() {
+        String zero = StrategyDescriber.describe(B, m("initialStop", "OPPOSITE", "maxStopPoints", "250", "minStopPoints", "0",
+                "entryUntil", "14:00", "targetPoints", "250", "underlying", "NIFTY"));
+        assertThat(zero).doesNotContain("Stop at least");
+        roundTrip(B, m("initialStop", "OPPOSITE", "maxStopPoints", "250", "minStopPoints", "0.5", "entryUntil", "14:00",
+                "targetPoints", "250", "underlying", "BANKNIFTY"));
+    }
 }

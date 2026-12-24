@@ -291,6 +291,7 @@ public class NiftyOpeningBreakoutEngine {
             boolean trailTrigger = p.doubleOr("trailAfterPoints", 0) > 0 || trailAfterR > 0;
             if (trailMinutes == 0 && trailTrigger && !Boolean.parseBoolean(p.stringOr("breakevenOnTrail", "false").trim()))
                 throw new IllegalArgumentException("With trailMinutes 0 (no candle trail), set breakevenOnTrail, or the trail trigger does nothing");
+            MinStop.validate(p);
             // The lot size is the index's own (NIFTY 65, Bank Nifty 30), not a parameter: quantity = lots × lot size.
             return new Settings(p.intOr("lots", 2), u.defaultLotSize,
                     !dirs.equals("PE"), !dirs.equals("CE"),

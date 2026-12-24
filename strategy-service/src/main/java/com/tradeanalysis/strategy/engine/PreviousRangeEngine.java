@@ -352,6 +352,7 @@ public class PreviousRangeEngine {
             String until = p.stringOr("entryUntil", "").trim();
             double cap = p.doubleOr("maxStopPoints", 0);
             if (cap < 0) throw new IllegalArgumentException("maxStopPoints can't be negative: " + cap);
+            MinStop.validate(p);
             LocalTime entryUntil = until.isEmpty() ? DEFAULT_ENTRY_UNTIL : parseTime("entryUntil", until);
             int nr = p.intOr("narrowRangeDays", 0), nrExclude = p.intOr("excludeNarrowRangeDays", 0);
             if (nr != 0 && (nr < 2 || nr > 20))

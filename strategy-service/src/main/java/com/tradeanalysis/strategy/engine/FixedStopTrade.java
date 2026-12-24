@@ -74,6 +74,7 @@ final class FixedStopTrade {
                   double minStopPoints) {
 
         static Basics from(Params p, String strategyName) {
+            MinStop.validate(p);
             String dirs = p.stringOr("directions", "BOTH").trim().toUpperCase(Locale.ROOT);
             if (dirs.isEmpty()) dirs = "BOTH";
             if (!Set.of("CE", "PE", "BOTH").contains(dirs))
