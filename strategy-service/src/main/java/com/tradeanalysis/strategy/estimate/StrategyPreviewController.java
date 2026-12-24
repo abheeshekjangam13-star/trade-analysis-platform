@@ -126,10 +126,12 @@ public class StrategyPreviewController {
         // A target in multiples of the risk (targetR) is in points only when the stop is: R × the Max SL. Otherwise it
         // moves with each day's stop, and the legs carry targetR so the page can say so instead of "no target".
         if (target <= 0 && targetR > 0 && stop != null) target = Math.round(targetR * stop * 2) / 2.0;
-        String basis = maxStop > 0 ? (pointsForAmount != null ? "Max loss ₹" + trim(maxLossAmount) + " ≈ " + trim(maxStop) + " points"
-                + (raised ? ", raised to the " + trim(minStopPts) + "-point minimum" : "")
-                + (raised && targetR > 0 ? ". The " + trim(targetR) + "R target moves with the stop" : "")
-                : "Max SL of " + trim(maxStop) + " points")
+        // The raised stop is named with the figure it came from, and an R target says what it is now (R × the raised stop).
+        String raisedNote = raised ? ", stop raised from " + trim(unfloored) + " to the " + trim(minStopPts) + "-point minimum" : "";
+        String targetNote = raised && targetR > 0 && target > 0
+                ? ". The " + trim(targetR) + "R target is " + trim(targetR) + " × the raised stop (" + trim(target) + " points)" : "";
+        String basis = maxStop > 0 ? (pointsForAmount != null ? "Max loss ₹" + trim(maxLossAmount) + " ≈ " + trim(unfloored) + " points" + raisedNote
+                : "Max SL of " + trim(maxStop) + " points" + raisedNote) + targetNote
                 : "No fixed stop-loss is set, so the maximum loss isn't known in advance: the stop is placed at the first "
                   + (refMinutes == 5 ? "5-minute candle" : refMinutes + "-minute range") + " each day and can be far away. Set \"Max SL (points)\" on this strategy to cap and see it.";
 
@@ -159,8 +161,11 @@ public class StrategyPreviewController {
                     : "This strategy trades " + lots + " lots, but ₹" + trim(capital) + " covers only " + maxLots + " at today's premium.");
         if (amountNote != null) notes.add(amountNote);
         // PO-6: what two losing trades at this stop cost, against the day's loss limit (an estimate; the limit is set on the portfolio).
-        if (stop != null && !legs.isEmpty() && legs.get(0).lossAtStop() != null)
-            notes.add("Two losing trades at this stop cost about ₹" + trim(round2(2 * legs.get(0).lossAtStop()))
+        // The worst leg: with both directions the PE can lose more than the CE.
+        java.util.OptionalDouble worst = legs.stream().map(Leg::lossAtStop).filter(java.util.Objects::nonNull)
+                .mapToDouble(Double::doubleValue).max();
+        if (stop != null && worst.isPresent())
+            notes.add("Two losing trades at this stop cost about ₹" + trim(round2(2 * worst.getAsDouble()))
                     + " together (an estimate per trade). Compare it with your max day loss on the portfolio page.");
         notes.add("Estimates at " + index + " " + trim(round2(spot)) + " and " + (ivAssumed ? "an assumed " : "India VIX ")
                 + trim(round2(iv * 100)) + "% volatility, " + expiry + " expiry. Real premiums differ with spreads and skew.");

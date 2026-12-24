@@ -72,4 +72,25 @@ class PreviewOfficialCloseTest {
     void withoutAnOfficialCloseItUsesTheLastCandle() {
         assertThat(controller(null).preview(1L, 50000, null, null).spot()).isEqualTo(25885.85);
     }
+
+    @Test
+    void aRaisedPointsStopSaysItWasRaisedAndFromWhat() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2", "minStopPoints", "30"), null).preview(1L, 50000, 10.0, null);
+        assertThat(p.legs().get(0).stopBasis()).startsWith("Max SL of 30 points, stop raised from 10 to the 30-point minimum");
+    }
+
+    @Test
+    void anRTargetSaysWhatItIsWhenTheStopIsRaised() {
+        var p = controllerWith(Map.of("directions", "CE", "lots", "2", "minStopPoints", "30", "targetR", "2"), null).preview(1L, 50000, 10.0, null);
+        assertThat(p.legs().get(0).stopBasis()).contains("The 2R target is 2 × the raised stop (60 points)");
+    }
+
+    @Test
+    void theLosingTradeCostUsesTheWorseLegWhenBothSidesAreTraded() {
+        var p = controllerWith(Map.of("directions", "BOTH", "lots", "2"), null).preview(1L, 50000, 30.0, null);
+        double worst = p.legs().stream().mapToDouble(l -> l.lossAtStop()).max().orElseThrow();
+        var m = java.util.regex.Pattern.compile("Two losing trades at this stop cost about ₹([0-9.]+)").matcher(String.join("\n", p.notes()));
+        assertThat(m.find()).isTrue();
+        assertThat(Double.parseDouble(m.group(1))).isCloseTo(2 * worst, org.assertj.core.data.Offset.offset(1.0));
+    }
 }
