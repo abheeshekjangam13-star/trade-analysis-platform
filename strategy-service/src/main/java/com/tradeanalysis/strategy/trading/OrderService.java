@@ -297,17 +297,15 @@ public class OrderService {
     }
 
     /**
-     * Whether today's P&L is not final yet: a closed position whose sell has no P&L (its fill not known), so the day's
-     * loss would count it as zero. A sell the broker rejected or cancelled is not counted: that position is still open
-     * at the broker, which the day-loss check never counted either.
+     * Whether today's P&L is not final yet: a closed position whose sell is still pending at the broker, so its P&L
+     * (and the day's loss) cannot be known yet. Only pending sells count: a sell that completed without a price, or was
+     * rejected or cancelled, would otherwise block new entries for the rest of the day with no way to clear.
      */
     public boolean hasUnpricedExit(TradingMode mode, Long userId) {
         return positions.findByTradeDateAndModeAndStatus(today(), mode, LivePosition.Status.CLOSED).stream()
                 .filter(p -> userId == null || userId.equals(p.getUserId()))
-                .filter(p -> p.getPnl() == null)
-                .anyMatch(p -> p.getExitOrderId() == null
-                        || orders.findById(p.getExitOrderId()).map(x -> x.getStatus() != TradeOrder.Status.REJECTED
-                                && x.getStatus() != TradeOrder.Status.CANCELLED).orElse(true));
+                .filter(p -> p.getPnl() == null && p.getExitOrderId() != null)
+                .anyMatch(p -> orders.findById(p.getExitOrderId()).map(x -> x.getStatus() == TradeOrder.Status.OPEN).orElse(false));
     }
 
     /**
@@ -317,7 +315,7 @@ public class OrderService {
      */
     public String entryDayLossRefusal(TradingMode mode, Long userId) {
         if (hasUnpricedExit(mode, userId))
-            return "today's loss is not final yet: a sell has no fill price yet. No new entries until it is priced (about a minute)";
+            return "today's loss is not final yet: a sell is still pending at the broker. No new entries until it fills or is cancelled";
         return dayLossRefusal(mode, userId);
     }
 
@@ -400,7 +398,8 @@ public class OrderService {
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
-        return entryDayLossRefusal(mode, who);
+        // Only new buys are held back while a sell is pending: a manual sell that closes a position is never blocked
+        return "BUY".equals(r.transactionType()) ? entryDayLossRefusal(mode, who) : dayLossRefusal(mode, who);
     }
 
     private Double paperPrice(OrderRequest r) {
