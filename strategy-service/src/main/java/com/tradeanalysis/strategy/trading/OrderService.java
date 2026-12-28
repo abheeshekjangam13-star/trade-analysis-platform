@@ -147,8 +147,13 @@ public class OrderService {
 
     public TradeOrder cancel(Long id) {
         TradeOrder o = orders.findById(id).orElseThrow(() -> new TradingException(HttpStatus.NOT_FOUND, "Order not found: " + id));
+        o = sync(o);   // the broker's fills first: a fill since the last sync must not be lost
         if (o.getStatus() != TradeOrder.Status.OPEN) throw new TradingException("Order " + id + " is already " + o.getStatus());
-        if (o.getMode() == TradingMode.LIVE && o.getBrokerOrderId() != null) accounts.forOrder(o.getUserId(), o.getBrokerOrderId()).cancelOrder(o.getBrokerOrderId());
+        if (o.getMode() == TradingMode.LIVE && o.getBrokerOrderId() != null) {
+            accounts.forOrder(o.getUserId(), o.getBrokerOrderId()).cancelOrder(o.getBrokerOrderId());
+            o = sync(o);   // the broker's final fill after the cancel; it may have finished the order instead
+            if (o.getStatus() != TradeOrder.Status.OPEN) return o;
+        }
         o.update(TradeOrder.Status.CANCELLED, o.getFilledQuantity(), null, "Cancelled");
         return orders.save(o);
     }
@@ -428,6 +433,11 @@ public class OrderService {
      * products the app trades. A sell beyond the holding is not an exit and gets the loss checks.
      */
     private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
+        if (mode == TradingMode.LIVE)   // a buy filled since the last minute sync counts in the holding
+            for (TradeOrder b : orders.findByModeAndStatus(TradingMode.LIVE, TradeOrder.Status.OPEN))
+                if ("BUY".equals(b.getTransactionType()) && r.tradingsymbol().equals(b.getTradingsymbol())
+                        && r.product().equals(b.getProduct()) && Objects.equals(userId, b.getUserId()))
+                    sync(b);
         return heldQuantity(mode, userId, r.tradingsymbol(), r.product(), placingId) >= r.quantity();
     }
 

@@ -749,6 +749,23 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void cancellingALiveOrderKeepsTheFillTheBrokerReportedAfterTheLastSync() {
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder open = new TradeOrder(TUE, TradingMode.LIVE, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 75, "MIS", "LIMIT", 120.0, null), null);
+        open.placed("K-20", "Sent to Kite");
+        open = orders.save(open);
+        // the DB never saw the 30-share fill (last sync was before it); the broker shows 30 filled, then cancels the rest
+        when(kite.order("K-20")).thenReturn(broker("K-20", "OPEN", "BUY", 30, 120.0, null),
+                broker("K-20", "CANCELLED", "BUY", 30, 120.0, null));
+
+        TradeOrder cancelled = orderService.cancel(open.getId());
+        assertThat(cancelled.getStatus()).isEqualTo(TradeOrder.Status.CANCELLED);
+        assertThat(cancelled.getFilledQuantity()).isEqualTo(30);   // not the stale 0
+        verify(kite).cancelOrder("K-20");
+    }
+
+    @Test
     void aManualSellCancelledAfterAPartialFillCountsItsFilledPartInTheDayLoss() {
         long a = user("runner-a");
         CLOCK.set(at(TUE, 9, 40));
