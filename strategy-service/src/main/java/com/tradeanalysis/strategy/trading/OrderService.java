@@ -398,7 +398,7 @@ public class OrderService {
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
-        // Only new buys are held back while a sell is pending: a manual sell that closes a position is never blocked
+        // Only new buys are held back while a sell is pending. Manual sells still see the max day loss check, as before.
         return "BUY".equals(r.transactionType()) ? entryDayLossRefusal(mode, who) : dayLossRefusal(mode, who);
     }
 
