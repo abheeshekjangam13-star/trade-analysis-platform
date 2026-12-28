@@ -724,6 +724,27 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aRefusedStopExitIsRetriedAndAfterThreeRefusalsTheUserIsAlertedAndNothingMoreIsSold() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-10");
+        prices(100.0, 24110);
+        when(kite.order("K-10")).thenReturn(broker("K-10", "COMPLETE", "BUY", 130, 120.0, null));
+        when(kite.placeOrder(any())).thenReturn("K-11", "K-12", "K-13", "K-14");
+        for (String id : List.of("K-11", "K-12", "K-13", "K-14"))
+            when(kite.order(id)).thenReturn(broker(id, "REJECTED", "SELL", 0, 0, "Margin shortfall"));
+
+        assertThat(runner.exitOnTouch(p.getId(), 24110, "SL_HIT")).contains("SELL 130 NIFTY26N0324150CE (SL_HIT)");   // refusal 1
+        runner.retryRejectedExits();   // refusal 2: retried
+        runner.retryRejectedExits();   // refusal 3: retried
+        runner.retryRejectedExits();   // three refusals: the user is alerted, no more sells
+        runner.retryRejectedExits();   // and only once
+
+        verify(kite, times(3)).placeOrder(any());
+        LivePosition after = positions.findById(p.getId()).orElseThrow();
+        assertThat(after.getMessage()).startsWith(LiveStrategyRunner.EXIT_GAVE_UP);
+    }
+
+    @Test
     void anExitTheBrokerRejectsIsShownOnThePosition() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-2");

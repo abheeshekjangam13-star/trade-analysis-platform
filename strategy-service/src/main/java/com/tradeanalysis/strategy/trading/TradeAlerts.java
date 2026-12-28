@@ -66,6 +66,18 @@ public class TradeAlerts {
         }
     }
 
+    /** The broker refused the exit of a live position {@code attempts} times in a row: it is still held, the user must act. */
+    public void exitFailed(LivePosition p, long attempts) {
+        try {
+            push.notify(p.getUserId(), new Alert("⚠️ Exit failed at the broker",
+                    p.getTradingsymbol() + " · the broker refused the exit " + attempts + " times. The position is still open at the broker: sell it yourself."
+                            + strategySuffix(p.getStrategyId()),
+                    "/trading", "exitfail-" + p.getId(), TRADE_TTL));
+        } catch (RuntimeException e) {
+            log.warn("ALERT exit-failed position {} not sent: {}", p.getId(), e.getMessage());
+        }
+    }
+
     /** After a strategy position is closed: target hit, stop loss hit, day loss limit, kill switch, stopped, … */
     public void positionClosed(LivePosition p) {
         try {

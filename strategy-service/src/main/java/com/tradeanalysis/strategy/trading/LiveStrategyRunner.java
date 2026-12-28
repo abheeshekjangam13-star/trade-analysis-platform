@@ -107,6 +107,7 @@ public class LiveStrategyRunner {
     private void syncOrders() {
         try { orderService.syncLiveOrders(); } catch (RuntimeException e) { log.warn("LIVE_SYNC_FAILED {}", e.getMessage()); }
         refreshLivePrices();
+        try { retryRejectedExits(); } catch (RuntimeException e) { log.error("EXIT_RETRY_FAILED {}", e.getMessage(), e); }
     }
 
     /** Runs every PAPER/LIVE strategy once now (engine once per strategy, positions per user); a line per user and strategy. */
@@ -628,6 +629,43 @@ public class LiveStrategyRunner {
     }
 
     static final String EXIT_REJECTED = "Exit order rejected by the broker";
+    /** A live exit the broker refused this many times in a row is not retried again: the user is alerted. */
+    static final int EXIT_ATTEMPTS = 3;
+    static final String EXIT_GAVE_UP = "Exit refused by the broker 3 times: the position is still open at the broker";
+
+    /**
+     * From the minute run: a live position whose exit the broker refused is sold again, while the user still holds the
+     * quantity and fewer than {@link #EXIT_ATTEMPTS} sells were refused. After the last refusal the user is alerted once.
+     */
+    void retryRejectedExits() {
+        synchronized (positionLock) {
+            LocalDate today = LocalDate.now(clock.withZone(IST));
+            for (LivePosition p : positions.findByTradeDateOrderByOpenedAtDesc(today)) {
+                if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) continue;
+                TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
+                if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) continue;
+                if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), null) < p.getQuantity()) continue;   // not held: nothing to sell
+                long refused = orders.findByTradeDateAndMode(today, p.getMode()).stream()
+                        .filter(o -> "SELL".equals(o.getTransactionType()) && o.getStatus() == TradeOrder.Status.REJECTED)
+                        .filter(o -> Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId()))
+                        .filter(o -> p.getTradingsymbol().equals(o.getTradingsymbol()))
+                        .count();
+                if (refused >= EXIT_ATTEMPTS) {
+                    if (!String.valueOf(p.getMessage()).startsWith(EXIT_GAVE_UP)) {
+                        p.note(EXIT_GAVE_UP + ". Sell it yourself.");
+                        positions.save(p);
+                        alerts.exitFailed(p, refused);
+                        log.error("EXIT_GAVE_UP position={} strategy={} user={} {} after {} refusals", p.getId(), p.getStrategyId(),
+                                p.getUserId(), p.getTradingsymbol(), refused);
+                    }
+                    continue;
+                }
+                log.warn("EXIT_RETRY position={} strategy={} user={} {}: refusal {} of {}", p.getId(), p.getStrategyId(), p.getUserId(),
+                        p.getTradingsymbol(), refused, EXIT_ATTEMPTS);
+                exit(p, null, p.getExitReason(), null, "STRATEGY", paramsOf(p.getStrategyId()));
+            }
+        }
+    }
 
     /** A strategy's parameters (for its charges per trade), or null when it can't be loaded. */
     private Params paramsOf(Long strategyId) {

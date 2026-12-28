@@ -425,10 +425,19 @@ public class OrderService {
      * products the app trades. A sell beyond the holding is not an exit and gets the loss checks.
      */
     private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
+        return heldQuantity(mode, userId, r.tradingsymbol(), placingId) >= r.quantity();
+    }
+
+    /**
+     * The user's holding of a symbol today in this mode: buys filled so far minus sells (an open sell reserves its whole
+     * quantity; a finished one releases only what it sold). Intraday only. {@code excludeId}: an order already saved
+     * that is not part of the holding (the order being placed), or null.
+     */
+    public int heldQuantity(TradingMode mode, Long userId, String symbol, Long excludeId) {
         int held = 0;
         for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
-            if (o.getId().equals(placingId)) continue;   // the order being placed is already saved: it is not part of the holding
-            if (!r.tradingsymbol().equals(o.getTradingsymbol())) continue;
+            if (o.getId().equals(excludeId)) continue;
+            if (!symbol.equals(o.getTradingsymbol())) continue;
             if (!Objects.equals(userId, o.getUserId())) continue;
             if ("BUY".equals(o.getTransactionType())) {
                 held += o.getFilledQuantity();   // filled so far, complete or still open (a partial fill)
@@ -438,7 +447,7 @@ public class OrderService {
                 held -= o.getFilledQuantity();   // completed, or cancelled/rejected after a partial fill: only what sold
             }
         }
-        return held >= r.quantity();
+        return held;
     }
 
     private Double paperPrice(OrderRequest r) {
