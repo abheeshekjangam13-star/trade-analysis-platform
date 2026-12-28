@@ -395,11 +395,27 @@ public class OrderService {
         if (r.quantity() > c.getMaxQuantityPerOrder())
             return "Quantity " + r.quantity() + " is above the limit of " + c.getMaxQuantityPerOrder() + " per order";
         if (ordersToday(mode, who) >= c.getMaxOrdersPerDay()) return "Daily limit of " + c.getMaxOrdersPerDay() + " " + mode + " orders reached";
+        // A sell that closes a position the user holds today always goes out: the loss limits never block an exit.
+        if ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, who)) return null;
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
-        // Only new buys are held back while a sell is pending. Manual sells still see the max day loss check, as before.
+        // Only new buys are held back while a sell is pending.
         return "BUY".equals(r.transactionType()) ? entryDayLossRefusal(mode, who) : dayLossRefusal(mode, who);
+    }
+
+    /**
+     * Whether a SELL only closes what the user holds in this symbol today: completed buys minus completed sells of it
+     * (intraday, the products the app trades). A sell beyond the holding is not an exit and gets the loss checks.
+     */
+    private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId) {
+        int held = 0;
+        for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
+            if (o.getStatus() != TradeOrder.Status.COMPLETE || !r.tradingsymbol().equals(o.getTradingsymbol())) continue;
+            if (userId != null && !userId.equals(o.getUserId())) continue;
+            held += "BUY".equals(o.getTransactionType()) ? o.getFilledQuantity() : -o.getFilledQuantity();
+        }
+        return held >= r.quantity();
     }
 
     private Double paperPrice(OrderRequest r) {

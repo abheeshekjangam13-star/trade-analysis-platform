@@ -589,6 +589,30 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aManualSellThatClosesAHeldPositionGoesOutEvenAtTheDayLossLimitButAnUnheldSellDoesNot() {
+        long a = user("runner-a");
+        jdbc.update("UPDATE app_user SET max_day_loss = 3000 WHERE id = ?", a);
+        CLOCK.set(at(TUE, 9, 40));
+        OrderRequest buy = new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "MARKET", null, null);
+        TradeOrder held = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null, buy, a);
+        held.placed("P-1", "Filled");
+        held.update(TradeOrder.Status.COMPLETE, 130, 120.0, null);
+        orders.save(held);
+        jdbc.update("INSERT INTO live_position (strategy_id, user_id, trade_date, mode, option_type, tradingsymbol, quantity, entry_candle, entry_spot, status, pnl, opened_at, closed_at) "
+                + "VALUES (56, ?, ?, 'PAPER', 'CE', 'X', 130, ?, 24000, 'CLOSED', -3900, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", a, TUE, at(TUE, 9, 0));
+        assertThat(orderService.entryDayLossRefusal(TradingMode.PAPER, a)).contains("max day loss");   // a new buy is refused
+
+        TradeOrder closing = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(closing.getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);   // closes the held 130: goes out
+
+        TradeOrder refused = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150PE", "SELL", 130, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(refused.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // nothing held: an ordinary sell, refused at the limit
+        assertThat(refused.getMessage()).contains("max day loss");
+    }
+
+    @Test
     void anExitTheBrokerRejectsIsShownOnThePosition() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-2");
