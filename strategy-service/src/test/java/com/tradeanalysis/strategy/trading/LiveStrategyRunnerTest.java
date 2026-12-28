@@ -700,6 +700,30 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aManualExitGoesOutWhileTheKillSwitchIsOnButANewSellDoesNot() {
+        long a = user("runner-a");
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder held = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "MARKET", null, null), a);
+        held.placed("P-9", "Filled");
+        held.update(TradeOrder.Status.COMPLETE, 130, 120.0, null);
+        orders.save(held);
+        jdbc.update("UPDATE trading_control SET kill_switch = TRUE");
+        try {
+            TradeOrder exit = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null),
+                    TradingMode.PAPER, "MANUAL", null, a, false);
+            assertThat(exit.getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);   // closes the held 130 while the kill switch is on: goes out
+
+            TradeOrder fresh = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150PE", "SELL", 130, "MIS", "MARKET", null, null),
+                    TradingMode.PAPER, "MANUAL", null, a, false);
+            assertThat(fresh.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // nothing held: a new sell is refused by the kill switch
+            assertThat(fresh.getMessage()).contains("Kill switch");
+        } finally {
+            jdbc.update("UPDATE trading_control SET kill_switch = FALSE");
+        }
+    }
+
+    @Test
     void anExitTheBrokerRejectsIsShownOnThePosition() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-2");

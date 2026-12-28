@@ -210,7 +210,11 @@ public class OrderService {
                 .mapToDouble(p -> p.getPnl() == null ? 0 : p.getPnl()).sum();
         Map<String, double[]> bySymbol = new HashMap<>();   // buyQty, buyValue, sellQty, sellValue
         for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
-            if (!"MANUAL".equals(o.getSource()) || o.getStatus() != TradeOrder.Status.COMPLETE || o.getAveragePrice() == null) continue;
+            // A manual order that was partly filled and then cancelled or rejected still counts for what it filled
+            boolean partlyFilled = (o.getStatus() == TradeOrder.Status.CANCELLED || o.getStatus() == TradeOrder.Status.REJECTED)
+                    && o.getFilledQuantity() > 0;
+            if (!"MANUAL".equals(o.getSource()) || !(o.getStatus() == TradeOrder.Status.COMPLETE || partlyFilled)
+                    || o.getAveragePrice() == null) continue;
             if (userId != null && !userId.equals(o.getUserId())) continue;
             double[] a = bySymbol.computeIfAbsent(o.getTradingsymbol(), k -> new double[4]);
             int i = "BUY".equals(o.getTransactionType()) ? 0 : 2;
@@ -395,6 +399,9 @@ public class OrderService {
     private String refusal(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
         Long who = userId;
         TradingControl c = controls.get();
+        // A sell that closes a position the user holds today is an exit: it skips the kill switch, access, quantity, daily
+        // order and loss checks below. (Billing and the plan are still checked where the order is placed.)
+        if ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, who, placingId)) return null;
         if (c.isKillSwitch()) return "Kill switch is on: no new orders";
         if (mode == TradingMode.LIVE) {
             String access = accessRefusal(userId);
@@ -405,8 +412,6 @@ public class OrderService {
         if (r.quantity() > c.getMaxQuantityPerOrder())
             return "Quantity " + r.quantity() + " is above the limit of " + c.getMaxQuantityPerOrder() + " per order";
         if (ordersToday(mode, who) >= c.getMaxOrdersPerDay()) return "Daily limit of " + c.getMaxOrdersPerDay() + " " + mode + " orders reached";
-        // A sell that closes a position the user holds today always goes out: the loss limits never block an exit.
-        if ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, who, placingId)) return null;
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
