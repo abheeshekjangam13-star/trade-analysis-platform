@@ -784,6 +784,21 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aRefusedExitOfAPartlyFilledEntryIsStillRetried() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-30");
+        prices(100.0, 24110);
+        when(kite.order("K-30")).thenReturn(broker("K-30", "COMPLETE", "BUY", 75, 120.0, null));   // only 75 of the 130 filled
+        when(kite.placeOrder(any())).thenReturn("K-31", "K-32");
+        when(kite.order("K-31")).thenReturn(broker("K-31", "REJECTED", "SELL", 0, 0, "Margin shortfall"));
+        when(kite.order("K-32")).thenReturn(broker("K-32", "REJECTED", "SELL", 0, 0, "Margin shortfall"));
+
+        runner.exitOnTouch(p.getId(), 24110, "SL_HIT");   // sells the 75 that filled: refused
+        runner.retryRejectedExits();                        // the 75 are still held: retried, not skipped
+        verify(kite, times(2)).placeOrder(any());
+    }
+
+    @Test
     void aRefusedStopExitIsRetriedAndAfterThreeRefusalsTheUserIsAlertedAndNothingMoreIsSold() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-10");

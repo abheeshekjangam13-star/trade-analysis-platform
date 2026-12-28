@@ -616,7 +616,8 @@ public class LiveStrategyRunner {
                         ? orders.findById(p.getExitOrderId()).orElse(null) : null;
                 if (exit != null) {
                     if (p.getExitPrice() == null) p.exitPrice(exit.getAveragePrice());
-                    if (exit.getStatus() == TradeOrder.Status.REJECTED && !String.valueOf(p.getMessage()).startsWith(EXIT_REJECTED)) {
+                    String note = String.valueOf(p.getMessage());
+                    if (exit.getStatus() == TradeOrder.Status.REJECTED && !note.startsWith(EXIT_REJECTED) && !note.startsWith(EXIT_GAVE_UP)) {
                         p.note(EXIT_REJECTED + (exit.getMessage() == null ? "" : ": " + exit.getMessage()) + ". Check the position at the broker.");
                         log.error("EXIT_REJECTED position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                                 p.getTradingsymbol(), exit.getMessage());
@@ -638,19 +639,35 @@ public class LiveStrategyRunner {
      * quantity and fewer than {@link #EXIT_ATTEMPTS} sells were refused. After the last refusal the user is alerted once.
      */
     void retryRejectedExits() {
+        if (!marketOpen(clock.instant())) return;   // refusals outside the session are not retried (or counted)
         synchronized (positionLock) {
             LocalDate today = LocalDate.now(clock.withZone(IST));
             for (LivePosition p : positions.findByTradeDateOrderByOpenedAtDesc(today)) {
-                if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) continue;
+                try {
+                    retryRejectedExit(p, today);
+                } catch (RuntimeException e) {   // one position's failure must not stop the others this minute
+                    log.error("EXIT_RETRY_FAILED position={} {}: {}", p.getId(), p.getTradingsymbol(), e.getMessage(), e);
+                }
+            }
+        }
+    }
+
+    private void retryRejectedExit(LivePosition p, LocalDate today) {
+        {
+            {
+                if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) return;
                 TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
-                if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) continue;
+                if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) return;
                 TradeOrder entry = p.getEntryOrderId() == null ? null : orders.findById(p.getEntryOrderId()).orElse(null);
                 String product = entry == null ? "MIS" : entry.getProduct();
-                if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), product, null) < p.getQuantity()) continue;   // not held: nothing to sell
+                // the refused sell's own quantity: a partly filled entry sold less than the position's requested lots
+                if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), product, null) < last.getQuantity()) return;   // not held: nothing to sell
+                // only this position's refusals: sells made since it opened, not an earlier position's on the same contract
                 long refused = orders.findByTradeDateAndMode(today, p.getMode()).stream()
                         .filter(o -> "SELL".equals(o.getTransactionType()) && o.getStatus() == TradeOrder.Status.REJECTED)
                         .filter(o -> Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId()))
                         .filter(o -> p.getTradingsymbol().equals(o.getTradingsymbol()))
+                        .filter(o -> o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt()))
                         .count();
                 if (refused >= EXIT_ATTEMPTS) {
                     if (!String.valueOf(p.getMessage()).startsWith(EXIT_GAVE_UP)) {
@@ -660,7 +677,7 @@ public class LiveStrategyRunner {
                         log.error("EXIT_GAVE_UP position={} strategy={} user={} {} after {} refusals", p.getId(), p.getStrategyId(),
                                 p.getUserId(), p.getTradingsymbol(), refused);
                     }
-                    continue;
+                    return;
                 }
                 log.warn("EXIT_RETRY position={} strategy={} user={} {}: refusal {} of {}", p.getId(), p.getStrategyId(), p.getUserId(),
                         p.getTradingsymbol(), refused, EXIT_ATTEMPTS);
