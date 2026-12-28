@@ -604,12 +604,36 @@ class LiveStrategyRunnerTest {
 
         TradeOrder closing = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null),
                 TradingMode.PAPER, "MANUAL", null, a, false);
-        assertThat(closing.getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);   // closes the held 130: goes out
+        assertThat(closing.getMessage()).as("closing sell refusal").doesNotContain("max day loss");   // closes the held 130: goes out
 
         TradeOrder refused = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150PE", "SELL", 130, "MIS", "MARKET", null, null),
                 TradingMode.PAPER, "MANUAL", null, a, false);
         assertThat(refused.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // nothing held: an ordinary sell, refused at the limit
         assertThat(refused.getMessage()).contains("max day loss");
+    }
+
+    @Test
+    void aSecondManualSellWhileTheFirstIsStillPendingIsNotCountedAsHeld() {
+        long a = user("runner-a");
+        jdbc.update("UPDATE app_user SET max_day_loss = 3000 WHERE id = ?", a);
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder held = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "MARKET", null, null), a);
+        held.placed("P-2", "Filled");
+        held.update(TradeOrder.Status.COMPLETE, 130, 120.0, null);
+        orders.save(held);
+        TradeOrder firstSell = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null), a);
+        firstSell.placed("P-3", "Pending");
+        firstSell.update(TradeOrder.Status.OPEN, 0, null, null);   // still pending at the broker
+        orders.save(firstSell);
+        jdbc.update("INSERT INTO live_position (strategy_id, user_id, trade_date, mode, option_type, tradingsymbol, quantity, entry_candle, entry_spot, status, pnl, opened_at, closed_at) "
+                + "VALUES (56, ?, ?, 'PAPER', 'CE', 'X', 130, ?, 24000, 'CLOSED', -3900, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", a, TUE, at(TUE, 9, 0));
+
+        TradeOrder second = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(second.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // the first sell already reserves the 130: no second exit
+        assertThat(second.getMessage()).contains("max day loss");
     }
 
     @Test

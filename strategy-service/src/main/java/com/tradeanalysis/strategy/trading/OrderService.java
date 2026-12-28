@@ -105,7 +105,7 @@ public class OrderService {
         com.tradeanalysis.strategy.compliance.AlgoIds.Resolved algo = algoIds.resolve(strategyId);
         order.audit(mode == TradingMode.LIVE ? algo.algoId() : null, algo.strategySnapshot());
         order = orders.save(order);
-        String refusal = reducing ? null : refusal(r, mode, userId);
+        String refusal = reducing ? null : refusal(r, mode, userId, order.getId());
         if (refusal == null && !reducing && mode == TradingMode.LIVE) refusal = planRefusal(r, userId, strategyId);
         // A plan without paper trading (Free, e.g. after a paid plan ended) takes no new paper entries; exits still go out
         if (refusal == null && !reducing && mode == TradingMode.PAPER) refusal = paperPlanRefusal(userId);
@@ -382,7 +382,7 @@ public class OrderService {
     }
 
     /** Limits count each user's own orders and P&L (each user trades live on their own Kite account). */
-    private String refusal(OrderRequest r, TradingMode mode, Long userId) {
+    private String refusal(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
         Long who = userId;
         TradingControl c = controls.get();
         if (c.isKillSwitch()) return "Kill switch is on: no new orders";
@@ -396,7 +396,7 @@ public class OrderService {
             return "Quantity " + r.quantity() + " is above the limit of " + c.getMaxQuantityPerOrder() + " per order";
         if (ordersToday(mode, who) >= c.getMaxOrdersPerDay()) return "Daily limit of " + c.getMaxOrdersPerDay() + " " + mode + " orders reached";
         // A sell that closes a position the user holds today always goes out: the loss limits never block an exit.
-        if ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, who)) return null;
+        if ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, who, placingId)) return null;
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
@@ -408,12 +408,20 @@ public class OrderService {
      * Whether a SELL only closes what the user holds in this symbol today: completed buys minus completed sells of it
      * (intraday, the products the app trades). A sell beyond the holding is not an exit and gets the loss checks.
      */
-    private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId) {
+    private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
         int held = 0;
         for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
-            if (o.getStatus() != TradeOrder.Status.COMPLETE || !r.tradingsymbol().equals(o.getTradingsymbol())) continue;
+            if (o.getId().equals(placingId)) continue;   // the order being placed is already saved: it is not part of the holding
+            if (!r.tradingsymbol().equals(o.getTradingsymbol())) continue;
             if (userId != null && !userId.equals(o.getUserId())) continue;
-            held += "BUY".equals(o.getTransactionType()) ? o.getFilledQuantity() : -o.getFilledQuantity();
+            boolean buy = "BUY".equals(o.getTransactionType());
+            if (buy) {
+                held += o.getFilledQuantity();   // filled so far, complete or still open (a partial fill)
+            } else if (o.getStatus() == TradeOrder.Status.COMPLETE) {
+                held -= o.getFilledQuantity();
+            } else if (o.getStatus() == TradeOrder.Status.OPEN) {
+                held -= o.getQuantity();         // a pending sell already reserves its whole quantity
+            }
         }
         return held >= r.quantity();
     }
