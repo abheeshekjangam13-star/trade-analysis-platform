@@ -495,7 +495,7 @@ public class LiveStrategyRunner {
             msg = p.getMessage() + (msg == null || msg.isBlank() ? "" : " · " + msg);
         p.closed(o, exitSpot, reason, pnl(p, o, estimate, params), msg == null || msg.length() <= 512 ? msg : msg.substring(0, 512));
         positions.save(p);
-        alerts.positionClosed(p);
+        if (o.getStatus() != TradeOrder.Status.REJECTED) alerts.positionClosed(p);   // a refused exit leaves the position open: the refusal is alerted instead
         String did = "SELL " + qty + " " + p.getTradingsymbol() + " (" + reason + ")";
         String pair = pairStop(p);
         return pair == null ? did : did + "; " + pair;
@@ -660,7 +660,11 @@ public class LiveStrategyRunner {
                 if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) return;
                 TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
                 if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) return;
-                if (last.getBrokerOrderId() == null) {
+                // Not placed (the broker turned it down): safe to send again. Otherwise it may have been placed (a timeout or
+                // error): a resend could be a second sell, so the user checks the broker instead.
+                boolean notPlaced = last.getBrokerOrderId() != null
+                        || String.valueOf(last.getMessage()).startsWith(OrderService.BROKER_REFUSED);
+                if (!notPlaced) {
                     // The broker never confirmed this sell (a timeout or error after sending it): it may have been placed.
                     // A resend could be a second sell, so nothing is sent again: the user checks the broker.
                     if (!String.valueOf(p.getMessage()).startsWith(EXIT_UNCERTAIN)) {

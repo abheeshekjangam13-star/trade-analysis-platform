@@ -204,6 +204,8 @@ public class KiteRestApi implements KiteApi {
             Map<?, ?> body = request.apply(http).header("Authorization", creds.authHeader()).retrieve().body(Map.class);
             return body == null ? null : body.get("data");
         } catch (RestClientResponseException e) {
+            // a 4xx answer means the request was refused, not placed; a 5xx may have been handled
+            if (e.getStatusCode().is4xxClientError()) throw new BrokerRefusal(kiteMessage(e));
             throw new TradingException(kiteMessage(e));
         }
     }

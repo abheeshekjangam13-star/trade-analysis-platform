@@ -799,6 +799,23 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aSellTheBrokerTurnsDownRightAwayIsRetriedAndGivesUpAfterThreeRefusals() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-50");
+        prices(100.0, 24110);
+        when(kite.order("K-50")).thenReturn(broker("K-50", "COMPLETE", "BUY", 130, 120.0, null));
+        when(kite.placeOrder(any())).thenThrow(new BrokerRefusal("Kite: Margin shortfall"));   // 4xx: not placed
+
+        runner.exitOnTouch(p.getId(), 24110, "SL_HIT");   // refusal 1
+        runner.retryRejectedExits();                        // refusal 2: retried, not treated as unconfirmed
+        runner.retryRejectedExits();                        // refusal 3: retried
+        runner.retryRejectedExits();                        // three refusals: gives up, no more sells
+
+        verify(kite, times(3)).placeOrder(any());
+        assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).startsWith(LiveStrategyRunner.EXIT_GAVE_UP);
+    }
+
+    @Test
     void aRefusedExitOfAPartlyFilledEntryIsStillRetried() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-30");

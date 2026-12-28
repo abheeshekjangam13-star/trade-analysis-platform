@@ -81,7 +81,10 @@ public class OrderService {
         return allowed ? null : c.getLiveRestrictedMessage();
     }
 
-    public static final String NO_ALGO_ID = "No exchange Algo ID is set for this strategy type: an admin sets it on the Trading page (Compliance)";
+    /** Start of a rejected order's message when the broker turned it down with a client error (not placed). */
+    public static final String BROKER_REFUSED = "Refused by the broker: ";
+
+    public static final String NO_ALGO_ID ="No exchange Algo ID is set for this strategy type: an admin sets it on the Trading page (Compliance)";
 
     public static final String LIVE_OFF = "Live trading is turned off by the admin (Trading page): no new live orders";
 
@@ -138,8 +141,10 @@ public class OrderService {
                     catch (RuntimeException e) { log.error("BILLING charge failed order={} user={}: {}", order.getId(), userId, e.getMessage(), e); }
                 }
                 log.info("ORDER_LIVE id={} kite={} {} {} x{}", order.getId(), id, r.transactionType(), r.tradingsymbol(), r.quantity());
+            } catch (BrokerRefusal e) {
+                order.reject(BROKER_REFUSED + e.getMessage());   // the broker turned it down: it was not placed
             } catch (RuntimeException e) {
-                order.reject(e.getMessage());
+                order.reject(e.getMessage());                    // timeout or server error: it may have been placed
             }
         }
         return orders.save(order);
