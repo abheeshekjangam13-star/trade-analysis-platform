@@ -551,6 +551,44 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void anExitSellThatFillsAtOnceIsPricedRightAwayNotAtTheNextMinuteSync() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-4");
+        prices(100.0, 24110);
+        when(kite.order("K-4")).thenReturn(broker("K-4", "COMPLETE", "BUY", 130, 120.0, null));
+        when(kite.placeOrder(any())).thenReturn("K-5");
+        when(kite.order("K-5")).thenReturn(broker("K-5", "COMPLETE", "SELL", 130, 100.0, null));
+
+        assertThat(runner.exitOnTouch(p.getId(), 24110, "SL_HIT")).contains("SELL 130 NIFTY26N0324150CE (SL_HIT)");
+        p = positions.findById(p.getId()).orElseThrow();
+        assertThat(p.getExitPrice()).isEqualTo(100.0);
+        assertThat(p.getPnl()).isEqualTo((100.0 - 120.0) * 130 - 85);   // set at the exit, no minute sync needed
+        assertThat(orderService.hasUnpricedExit(TradingMode.LIVE, null)).isFalse();
+    }
+
+    @Test
+    void aSellWithoutAFillPriceBlocksNewEntriesUntilItIsPriced() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-6");
+        prices(100.0, 24110);
+        when(kite.order("K-6")).thenReturn(broker("K-6", "COMPLETE", "BUY", 130, 120.0, null));
+        when(kite.placeOrder(any())).thenReturn("K-7");
+        when(kite.order("K-7")).thenReturn(broker("K-7", "OPEN", "SELL", 0, 0, null));   // not filled yet
+
+        assertThat(runner.exitOnTouch(p.getId(), 24110, "SL_HIT")).contains("SELL 130 NIFTY26N0324150CE (SL_HIT)");
+        assertThat(positions.findById(p.getId()).orElseThrow().getPnl()).isNull();
+        assertThat(orderService.hasUnpricedExit(TradingMode.LIVE, null)).isTrue();
+        assertThat(orderService.entryDayLossRefusal(TradingMode.LIVE, null)).contains("not final yet");
+
+        when(kite.order("K-7")).thenReturn(broker("K-7", "COMPLETE", "SELL", 130, 100.0, null));
+        orderService.syncLiveOrders();
+        runner.refreshLivePrices();
+        assertThat(positions.findById(p.getId()).orElseThrow().getPnl()).isEqualTo((100.0 - 120.0) * 130 - 85);
+        assertThat(orderService.hasUnpricedExit(TradingMode.LIVE, null)).isFalse();
+        assertThat(orderService.entryDayLossRefusal(TradingMode.LIVE, null)).isNull();
+    }
+
+    @Test
     void anExitTheBrokerRejectsIsShownOnThePosition() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-2");

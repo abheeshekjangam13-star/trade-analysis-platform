@@ -349,7 +349,7 @@ public class LiveStrategyRunner {
                 // An ended plan: skip quietly rather than record (and alert) a refused paper order every day
                 if (cfg.getMode() == TradingMode.PAPER && orderService.paperPlanRefusal(cfg.getUserId()) != null) { did.add("entry blocked: plan has no paper trading"); continue; }
                 if (cfg.getMode() == TradingMode.LIVE && orderService.livePlanRefusal(cfg.getUserId()) != null) { did.add("entry skipped quietly: plan does not allow live"); continue; }
-                String dayLoss = orderService.dayLossRefusal(cfg.getMode(), cfg.getUserId());
+                String dayLoss = orderService.entryDayLossRefusal(cfg.getMode(), cfg.getUserId());
                 if (dayLoss != null) { did.add("entry blocked: " + dayLoss); continue; }
                 String vix = vixRefusal(params, today, now);
                 if (vix != null) { did.add("entry blocked: " + vix); continue; }
@@ -485,6 +485,9 @@ public class LiveStrategyRunner {
         OrderRequest req = marketable(p.getTradingsymbol(), "SELL", qty, entry == null ? "MIS" : entry.getProduct(), tick, p.getMode());
         if (req == null) req = new OrderRequest("NFO", p.getTradingsymbol(), "SELL", qty, entry == null ? "MIS" : entry.getProduct(), "MARKET", null, null);
         TradeOrder o = orderService.place(req, p.getMode(), source, p.getStrategyId(), p.getUserId(), true);
+        // Ask the broker for the sell's fill now, so the position's P&L is set at once. Otherwise it waits for the minute
+        // sync, and today's loss (the entry check) counts it as zero in the meantime.
+        o = orderService.sync(o);
         if (entry != null) p.entryPrice(entry.getAveragePrice());
         String msg = o.getMessage();
         if (PairStop.REASON.equals(reason) && p.getMessage() != null && p.getMessage().startsWith(PAIR_NOTE))   // say why

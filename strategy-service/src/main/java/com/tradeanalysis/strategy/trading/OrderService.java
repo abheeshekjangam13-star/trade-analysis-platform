@@ -297,6 +297,31 @@ public class OrderService {
     }
 
     /**
+     * Whether today's P&L is not final yet: a closed position whose sell has no P&L (its fill not known), so the day's
+     * loss would count it as zero. A sell the broker rejected or cancelled is not counted: that position is still open
+     * at the broker, which the day-loss check never counted either.
+     */
+    public boolean hasUnpricedExit(TradingMode mode, Long userId) {
+        return positions.findByTradeDateAndModeAndStatus(today(), mode, LivePosition.Status.CLOSED).stream()
+                .filter(p -> userId == null || userId.equals(p.getUserId()))
+                .filter(p -> p.getPnl() == null)
+                .anyMatch(p -> p.getExitOrderId() == null
+                        || orders.findById(p.getExitOrderId()).map(x -> x.getStatus() != TradeOrder.Status.REJECTED
+                                && x.getStatus() != TradeOrder.Status.CANCELLED).orElse(true));
+    }
+
+    /**
+     * Why a NEW entry is refused on the user's day loss: the same check as {@link #dayLossRefusal(TradingMode, Long)},
+     * but also refused while a sell is not yet priced (today's loss not final). Exits never use this: a forced exit must
+     * not be blocked by it.
+     */
+    public String entryDayLossRefusal(TradingMode mode, Long userId) {
+        if (hasUnpricedExit(mode, userId))
+            return "today's loss is not final yet: a sell has no fill price yet. No new entries until it is priced (about a minute)";
+        return dayLossRefusal(mode, userId);
+    }
+
+    /**
      * The same check with option prices the caller already has (keyed "NFO:symbol", e.g. from {@link QuoteCache}), so
      * the exit watcher can run it every few seconds without a Kite call of its own.
      */
@@ -375,7 +400,7 @@ public class OrderService {
         double realized = realizedToday(mode, who);
         if (realized <= -c.getDailyLossLimit())
             return String.format("Daily loss limit reached (realized %.0f, limit %.0f)", realized, c.getDailyLossLimit());
-        return dayLossRefusal(mode, who);
+        return entryDayLossRefusal(mode, who);
     }
 
     private Double paperPrice(OrderRequest r) {
