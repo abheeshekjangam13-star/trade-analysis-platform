@@ -296,6 +296,13 @@ public class OrderService {
         return dayLossText(dayPnl(mode, userId), limit);
     }
 
+    /** Whether the day's loss limit already closed one of the user's positions today (in this mode). */
+    public boolean maxDayLossHitToday(TradingMode mode, Long userId) {
+        return positions.findByTradeDateAndModeAndStatus(today(), mode, LivePosition.Status.CLOSED).stream()
+                .filter(p -> Objects.equals(userId, p.getUserId()))
+                .anyMatch(p -> "MAX_DAY_LOSS".equals(p.getExitReason()));
+    }
+
     /**
      * Whether today's P&L is not final yet: a closed position whose sell is still pending at the broker, so its P&L
      * (and the day's loss) cannot be known yet. Only pending sells count: a sell that completed without a price, or was
@@ -314,6 +321,9 @@ public class OrderService {
      * not be blocked by it.
      */
     public String entryDayLossRefusal(TradingMode mode, Long userId) {
+        // Latched: once the day's loss limit closed a position, no new entries until tomorrow, even if P&L recovers
+        if (maxDayLossHitToday(mode, userId))
+            return "your max day loss was reached today: no new entries until tomorrow";
         if (hasUnpricedExit(mode, userId))
             return "today's loss is not final yet: a sell is still pending at the broker. No new entries until it fills or is cancelled";
         return dayLossRefusal(mode, userId);
@@ -405,22 +415,22 @@ public class OrderService {
     }
 
     /**
-     * Whether a SELL only closes what the user holds in this symbol today: completed buys minus completed sells of it
-     * (intraday, the products the app trades). A sell beyond the holding is not an exit and gets the loss checks.
+     * Whether a SELL only closes what the user holds in this symbol today: buys filled so far (complete or open) minus
+     * sells (an open sell reserves its whole quantity; a finished one releases only what it sold). Intraday only, the
+     * products the app trades. A sell beyond the holding is not an exit and gets the loss checks.
      */
     private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
         int held = 0;
         for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
             if (o.getId().equals(placingId)) continue;   // the order being placed is already saved: it is not part of the holding
             if (!r.tradingsymbol().equals(o.getTradingsymbol())) continue;
-            if (userId != null && !userId.equals(o.getUserId())) continue;
-            boolean buy = "BUY".equals(o.getTransactionType());
-            if (buy) {
+            if (!Objects.equals(userId, o.getUserId())) continue;
+            if ("BUY".equals(o.getTransactionType())) {
                 held += o.getFilledQuantity();   // filled so far, complete or still open (a partial fill)
-            } else if (o.getStatus() == TradeOrder.Status.COMPLETE) {
-                held -= o.getFilledQuantity();
             } else if (o.getStatus() == TradeOrder.Status.OPEN) {
-                held -= o.getQuantity();         // a pending sell already reserves its whole quantity
+                held -= o.getQuantity();         // a pending sell reserves its whole quantity
+            } else {
+                held -= o.getFilledQuantity();   // completed, or cancelled/rejected after a partial fill: only what sold
             }
         }
         return held >= r.quantity();

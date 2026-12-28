@@ -637,6 +637,69 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aSellCancelledAfterAPartialFillReleasesOnlyTheShareThatSold() {
+        long a = user("runner-a");
+        jdbc.update("UPDATE app_user SET max_day_loss = 3000 WHERE id = ?", a);
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder held = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 75, "MIS", "MARKET", null, null), a);
+        held.placed("P-6", "Filled");
+        held.update(TradeOrder.Status.COMPLETE, 75, 120.0, null);
+        orders.save(held);
+        TradeOrder partSold = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 75, "MIS", "MARKET", null, null), a);
+        partSold.placed("P-7", "Cancelled");
+        partSold.update(TradeOrder.Status.CANCELLED, 30, 100.0, null);   // 30 sold, the rest cancelled
+        orders.save(partSold);
+        jdbc.update("INSERT INTO live_position (strategy_id, user_id, trade_date, mode, option_type, tradingsymbol, quantity, entry_candle, entry_spot, status, pnl, opened_at, closed_at) "
+                + "VALUES (56, ?, ?, 'PAPER', 'CE', 'X', 75, ?, 24000, 'CLOSED', -3900, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", a, TUE, at(TUE, 9, 0));
+
+        // 75 − 30 = 45 still held: a sell of 75 is more than the holding, so it gets the loss checks and is refused
+        TradeOrder beyond = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 75, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(beyond.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);
+        assertThat(beyond.getMessage()).contains("max day loss");
+
+        // the 45 that is still held is an exit: it goes out
+        TradeOrder exit = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 45, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(exit.getStatus()).isNotEqualTo(TradeOrder.Status.REJECTED);
+    }
+
+    @Test
+    void anotherUsersHoldingDoesNotMakeASellOfOursAnExit() {
+        long a = user("runner-a");
+        long b = user("runner-b");
+        jdbc.update("UPDATE app_user SET max_day_loss = 3000 WHERE id = ?", a);
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder bHolds = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "MARKET", null, null), b);
+        bHolds.placed("P-8", "Filled");
+        bHolds.update(TradeOrder.Status.COMPLETE, 130, 120.0, null);
+        orders.save(bHolds);
+        jdbc.update("INSERT INTO live_position (strategy_id, user_id, trade_date, mode, option_type, tradingsymbol, quantity, entry_candle, entry_spot, status, pnl, opened_at, closed_at) "
+                + "VALUES (56, ?, ?, 'PAPER', 'CE', 'X', 130, ?, 24000, 'CLOSED', -3900, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", a, TUE, at(TUE, 9, 0));
+
+        TradeOrder sell = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null),
+                TradingMode.PAPER, "MANUAL", null, a, false);
+        assertThat(sell.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // user b's 130 is not a's holding
+        assertThat(sell.getMessage()).contains("max day loss");
+    }
+
+    @Test
+    void onceTheDayLossLimitClosedAPositionNoNewEntriesUntilTomorrowEvenIfPnlRecovers() {
+        long a = user("runner-a");
+        CLOCK.set(at(TUE, 9, 40));
+        jdbc.update("INSERT INTO live_position (strategy_id, user_id, trade_date, mode, option_type, tradingsymbol, quantity, entry_candle, entry_spot, status, pnl, exit_reason, opened_at, closed_at) "
+                + "VALUES (56, ?, ?, 'PAPER', 'CE', 'X', 130, ?, 24000, 'CLOSED', 1000, 'MAX_DAY_LOSS', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", a, TUE, at(TUE, 9, 0));
+        // the P&L is now above the limit again (+1,000), but the limit was reached earlier today: still no new entries
+        assertThat(orderService.entryDayLossRefusal(TradingMode.PAPER, a)).contains("until tomorrow");
+        // another user is not affected
+        long b = user("runner-b");
+        assertThat(orderService.entryDayLossRefusal(TradingMode.PAPER, b)).isNull();
+    }
+
+    @Test
     void anExitTheBrokerRejectsIsShownOnThePosition() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-2");
