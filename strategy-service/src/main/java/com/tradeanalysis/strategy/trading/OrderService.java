@@ -105,6 +105,9 @@ public class OrderService {
         com.tradeanalysis.strategy.compliance.AlgoIds.Resolved algo = algoIds.resolve(strategyId);
         order.audit(mode == TradingMode.LIVE ? algo.algoId() : null, algo.strategySnapshot());
         order = orders.save(order);
+        // An exit: a runner's exit, or a manual sell that closes a holding (see refusal). Exits are never refused by the
+        // live switch or the algo ID; the plan and billing checks still apply to a manual exit, as decided.
+        boolean exit = reducing || ("SELL".equals(r.transactionType()) && reducesHolding(r, mode, userId, order.getId()));
         String refusal = reducing ? null : refusal(r, mode, userId, order.getId());
         if (refusal == null && !reducing && mode == TradingMode.LIVE) refusal = planRefusal(r, userId, strategyId);
         // A plan without paper trading (Free, e.g. after a paid plan ended) takes no new paper entries; exits still go out
@@ -112,9 +115,9 @@ public class OrderService {
         // Live trading needs credit first: included orders or credits for the next order (exits are never charged).
         if (refusal == null && !reducing && mode == TradingMode.LIVE) refusal = billing.refusal(userId);
         // Off stops new live risk only: orders that close a position (exits, kill switch) still go out.
-        if (refusal == null && !reducing && mode == TradingMode.LIVE && !liveEnabled()) refusal = LIVE_OFF;
+        if (refusal == null && !exit && mode == TradingMode.LIVE && !liveEnabled()) refusal = LIVE_OFF;
         // An admin can require an exchange Algo ID on every new live entry (exits always go out).
-        if (refusal == null && !reducing && mode == TradingMode.LIVE && algo.algoId() == null && compliance.get().algoIdRequired())
+        if (refusal == null && !exit && mode == TradingMode.LIVE && algo.algoId() == null && compliance.get().algoIdRequired())
             refusal = NO_ALGO_ID;
         if (refusal != null) {
             order.reject(refusal);
@@ -425,7 +428,7 @@ public class OrderService {
      * products the app trades. A sell beyond the holding is not an exit and gets the loss checks.
      */
     private boolean reducesHolding(OrderRequest r, TradingMode mode, Long userId, Long placingId) {
-        return heldQuantity(mode, userId, r.tradingsymbol(), placingId) >= r.quantity();
+        return heldQuantity(mode, userId, r.tradingsymbol(), r.product(), placingId) >= r.quantity();
     }
 
     /**
@@ -433,11 +436,12 @@ public class OrderService {
      * quantity; a finished one releases only what it sold). Intraday only. {@code excludeId}: an order already saved
      * that is not part of the holding (the order being placed), or null.
      */
-    public int heldQuantity(TradingMode mode, Long userId, String symbol, Long excludeId) {
+    public int heldQuantity(TradingMode mode, Long userId, String symbol, String product, Long excludeId) {
         int held = 0;
         for (TradeOrder o : orders.findByTradeDateAndMode(today(), mode)) {
             if (o.getId().equals(excludeId)) continue;
             if (!symbol.equals(o.getTradingsymbol())) continue;
+            if (!product.equals(o.getProduct())) continue;   // an NRML or CNC position is not the MIS holding: never mixed
             if (!Objects.equals(userId, o.getUserId())) continue;
             if ("BUY".equals(o.getTransactionType())) {
                 held += o.getFilledQuantity();   // filled so far, complete or still open (a partial fill)

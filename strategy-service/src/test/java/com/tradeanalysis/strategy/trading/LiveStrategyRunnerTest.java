@@ -724,6 +724,49 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aSellThatIsLargerOrInAnotherProductThanTheHoldingIsNotAnExitWhileTheKillSwitchIsOn() {
+        long a = user("runner-a");
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder held = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "MARKET", null, null), a);
+        held.placed("P-10", "Filled");
+        held.update(TradeOrder.Status.COMPLETE, 130, 120.0, null);
+        orders.save(held);
+        jdbc.update("UPDATE trading_control SET kill_switch = TRUE");
+        try {
+            TradeOrder more = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 131, "MIS", "MARKET", null, null),
+                    TradingMode.PAPER, "MANUAL", null, a, false);
+            assertThat(more.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // 131 against a held 130 opens a short: refused
+            assertThat(more.getMessage()).contains("Kill switch");
+
+            TradeOrder nrml = orderService.place(new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "NRML", "MARKET", null, null),
+                    TradingMode.PAPER, "MANUAL", null, a, false);
+            assertThat(nrml.getStatus()).isEqualTo(TradeOrder.Status.REJECTED);   // an NRML sell is not the MIS holding
+            assertThat(nrml.getMessage()).contains("Kill switch");
+        } finally {
+            jdbc.update("UPDATE trading_control SET kill_switch = FALSE");
+        }
+    }
+
+    @Test
+    void aManualSellCancelledAfterAPartialFillCountsItsFilledPartInTheDayLoss() {
+        long a = user("runner-a");
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder buy = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 75, "MIS", "MARKET", null, null), a);
+        buy.placed("P-11", "Filled");
+        buy.update(TradeOrder.Status.COMPLETE, 75, 120.0, null);
+        orders.save(buy);
+        TradeOrder sell = new TradeOrder(TUE, TradingMode.PAPER, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 75, "MIS", "MARKET", null, null), a);
+        sell.placed("P-12", "Cancelled");
+        sell.update(TradeOrder.Status.CANCELLED, 30, 100.0, null);   // 30 sold at 100, the rest cancelled
+        orders.save(sell);
+        // 30 × (100 − 120) = −600: the part that sold is in today's loss; the cancelled rest is not
+        assertThat(orderService.realizedToday(TradingMode.PAPER, a)).isEqualTo(-600.0, org.assertj.core.data.Offset.offset(0.001));
+    }
+
+    @Test
     void aRefusedStopExitIsRetriedAndAfterThreeRefusalsTheUserIsAlertedAndNothingMoreIsSold() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-10");

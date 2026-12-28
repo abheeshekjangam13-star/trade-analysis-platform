@@ -644,7 +644,9 @@ public class LiveStrategyRunner {
                 if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) continue;
                 TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
                 if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) continue;
-                if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), null) < p.getQuantity()) continue;   // not held: nothing to sell
+                TradeOrder entry = p.getEntryOrderId() == null ? null : orders.findById(p.getEntryOrderId()).orElse(null);
+                String product = entry == null ? "MIS" : entry.getProduct();
+                if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), product, null) < p.getQuantity()) continue;   // not held: nothing to sell
                 long refused = orders.findByTradeDateAndMode(today, p.getMode()).stream()
                         .filter(o -> "SELL".equals(o.getTransactionType()) && o.getStatus() == TradeOrder.Status.REJECTED)
                         .filter(o -> Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId()))
