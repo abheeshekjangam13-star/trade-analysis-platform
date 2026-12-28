@@ -784,6 +784,21 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aSellThatTimedOutBeforeTheBrokerAnsweredIsNotResentAutomatically() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-40");
+        prices(100.0, 24110);
+        when(kite.order("K-40")).thenReturn(broker("K-40", "COMPLETE", "BUY", 130, 120.0, null));
+        when(kite.placeOrder(any())).thenThrow(new RuntimeException("Read timed out"));   // it may have reached the broker
+
+        runner.exitOnTouch(p.getId(), 24110, "SL_HIT");
+        runner.retryRejectedExits();
+        runner.retryRejectedExits();
+        verify(kite, times(1)).placeOrder(any());   // no second sell: the user checks the broker
+        assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).startsWith(LiveStrategyRunner.EXIT_UNCERTAIN);
+    }
+
+    @Test
     void aRefusedExitOfAPartlyFilledEntryIsStillRetried() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-30");

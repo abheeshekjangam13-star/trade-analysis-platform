@@ -617,7 +617,8 @@ public class LiveStrategyRunner {
                 if (exit != null) {
                     if (p.getExitPrice() == null) p.exitPrice(exit.getAveragePrice());
                     String note = String.valueOf(p.getMessage());
-                    if (exit.getStatus() == TradeOrder.Status.REJECTED && !note.startsWith(EXIT_REJECTED) && !note.startsWith(EXIT_GAVE_UP)) {
+                    if (exit.getStatus() == TradeOrder.Status.REJECTED && !note.startsWith(EXIT_REJECTED) && !note.startsWith(EXIT_GAVE_UP)
+                            && !note.startsWith(EXIT_UNCERTAIN)) {
                         p.note(EXIT_REJECTED + (exit.getMessage() == null ? "" : ": " + exit.getMessage()) + ". Check the position at the broker.");
                         log.error("EXIT_REJECTED position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                                 p.getTradingsymbol(), exit.getMessage());
@@ -633,6 +634,7 @@ public class LiveStrategyRunner {
     /** A live exit the broker refused this many times in a row is not retried again: the user is alerted. */
     static final int EXIT_ATTEMPTS = 3;
     static final String EXIT_GAVE_UP = "Exit refused by the broker 3 times: the position is still open at the broker";
+    static final String EXIT_UNCERTAIN = "Exit not confirmed by the broker: it may have been placed";
 
     /**
      * From the minute run: a live position whose exit the broker refused is sold again, while the user still holds the
@@ -658,6 +660,18 @@ public class LiveStrategyRunner {
                 if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) return;
                 TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
                 if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) return;
+                if (last.getBrokerOrderId() == null) {
+                    // The broker never confirmed this sell (a timeout or error after sending it): it may have been placed.
+                    // A resend could be a second sell, so nothing is sent again: the user checks the broker.
+                    if (!String.valueOf(p.getMessage()).startsWith(EXIT_UNCERTAIN)) {
+                        p.note(EXIT_UNCERTAIN + ". Check the broker before selling again.");
+                        positions.save(p);
+                        alerts.exitFailed(p, 0);
+                        log.error("EXIT_UNCERTAIN position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
+                                p.getTradingsymbol(), last.getMessage());
+                    }
+                    return;
+                }
                 TradeOrder entry = p.getEntryOrderId() == null ? null : orders.findById(p.getEntryOrderId()).orElse(null);
                 String product = entry == null ? "MIS" : entry.getProduct();
                 // the refused sell's own quantity: a partly filled entry sold less than the position's requested lots

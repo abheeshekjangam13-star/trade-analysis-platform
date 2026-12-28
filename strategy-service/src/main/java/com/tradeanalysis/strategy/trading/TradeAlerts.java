@@ -66,11 +66,14 @@ public class TradeAlerts {
         }
     }
 
-    /** The broker refused the exit of a live position {@code attempts} times in a row: it is still held, the user must act. */
+    /** The broker refused the exit of a live position {@code attempts} times in a row: it is still held, the user must act.
+     *  With 0 attempts it is the unconfirmed case: the sell may have been placed, so the user checks the broker. */
     public void exitFailed(LivePosition p, long attempts) {
         try {
             push.notify(p.getUserId(), new Alert("⚠️ Exit failed at the broker",
-                    p.getTradingsymbol() + " · the broker refused the exit " + attempts + " times. The position is still open at the broker: sell it yourself."
+                    p.getTradingsymbol() + (attempts == 0
+                            ? " · the broker did not confirm the exit; it may have been placed. Check the broker before selling again."
+                            : " · the broker refused the exit " + attempts + " times. The position is still open at the broker: sell it yourself.")
                             + strategySuffix(p.getStrategyId()),
                     "/trading", "exitfail-" + p.getId(), TRADE_TTL));
         } catch (RuntimeException e) {
