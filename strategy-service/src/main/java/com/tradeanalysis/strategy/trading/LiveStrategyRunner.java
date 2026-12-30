@@ -454,7 +454,13 @@ public class LiveStrategyRunner {
             Optional<LivePosition> existing = positions.findByStrategyIdAndUserIdAndModeAndEntryCandle(s.getId(), cfg.getUserId(), cfg.getMode(), t.getEntryTimestamp());
             boolean stillOpen = open.contains(t);
             if (existing.isEmpty()) {
-                if (!stillOpen) continue;                                   // engine trade already over before we saw it
+                if (!stillOpen) {                                           // engine trade already over before we saw it
+                    if (!now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF))
+                        log.info("RECONCILE_CLOSED_NO_POSITION strategy={} user={} mode={} trade#{} entry={} exit={} {} at {}: no position (not taken)",
+                                s.getId(), cfg.getUserId(), cfg.getMode(), t.getTradeNumber(), t.getEntryTimestamp(), t.getExitReason(),
+                                t.getOptionType(), now);
+                    continue;
+                }
                 Instant signalAt = t.getEntryTimestamp().plus(Duration.ofMinutes(5));
                 if (now.isAfter(signalAt.plus(maxEntryDelay))) {
                     did.add("skipped stale entry from " + signalAt.atZone(IST).toLocalTime());
@@ -481,6 +487,9 @@ public class LiveStrategyRunner {
                 did.add(enter(cfg, s, params, t, today));
             } else if (existing.get().getStatus() == LivePosition.Status.OPEN) {
                 LivePosition p = existing.get();
+                if (stillOpen && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF))
+                    log.info("RECONCILE_STILL_OPEN_AFTER_1520 strategy={} user={} mode={} position={} trade#{} engine says open at {}",
+                            s.getId(), cfg.getUserId(), cfg.getMode(), existing.get().getId(), t.getTradeNumber(), now);
                 // The engine has walked every closed 1-min candle, so its stop applies from the minute now forming.
                 boolean moved = p.tightenStop(t.getFinalStopLoss(), now.truncatedTo(ChronoUnit.MINUTES));
                 if (stillOpen) {
@@ -488,7 +497,10 @@ public class LiveStrategyRunner {
                 } else {   // the closed trade keeps the stop it exited at, not the one it started with
                     // from 15:20 the square-off safety net sells, with its broker checks: the engine's EOD exit never sells here
                     if (cfg.getMode() == TradingMode.LIVE && "EOD_SQUAREOFF".equals(t.getExitReason())
-                            && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF)) continue;
+                            && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF)) {
+                        log.info("RECONCILE_EOD_LEFT_TO_SAFETY_NET strategy={} user={} position={} trade#{}", s.getId(), cfg.getUserId(), p.getId(), t.getTradeNumber());
+                        continue;
+                    }
                     did.add(exit(p, t.getExitSpotPrice(), t.getExitReason(), estimate(t), "STRATEGY", params));
                 }
             }
