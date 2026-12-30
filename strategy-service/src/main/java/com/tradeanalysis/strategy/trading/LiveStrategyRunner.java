@@ -339,22 +339,39 @@ public class LiveStrategyRunner {
         LocalTime ist = now.atZone(IST).toLocalTime();
         if (ist.isBefore(SQUARE_OFF) || ist.isAfter(SESSION_END)) return;
         synchronized (positionLock) {
-            LocalDate today = LocalDate.now(clock.withZone(IST));
-            for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, TradingMode.LIVE, LivePosition.Status.OPEN)) {
+            LocalDate today;
+            List<LivePosition> open;
+            try {
+                today = LocalDate.now(clock.withZone(IST));
+                open = positions.findByTradeDateAndModeAndStatus(today, TradingMode.LIVE, LivePosition.Status.OPEN);
+            } catch (RuntimeException e) {
+                log.error("SQUARE_OFF_SAFETY_FAILED could not read the open positions: {}", e.getMessage(), e);
+                return;
+            }
+            for (LivePosition p : open) {
                 try {
-                    // already sold (a sell placed earlier, even if the position was not saved): never sell it again
-                    TradeOrder entry = p.getEntryOrderId() == null ? null : orderService.sync(orders.findById(p.getEntryOrderId()).orElse(null));   // the broker's fill first
+                    TradeOrder entry = p.getEntryOrderId() == null ? null : orderService.sync(orders.findById(p.getEntryOrderId()).orElse(null));
                     boolean entryOpen = entry != null && entry.getStatus() == TradeOrder.Status.OPEN;
-                    // this position's own sell already placed (even if its position was not saved): never sell it again.
-                    // Another strategy's holding of the same contract does not count.
+                    // this position's own sell already placed (even if its position was not saved): never sell it again
                     boolean sold = !entryOpen && orders.findByTradeDateAndMode(today, TradingMode.LIVE).stream()
-                            .anyMatch(o -> "SELL".equals(o.getTransactionType())
-                                    && (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE)
+                            .anyMatch(o -> "SELL".equals(o.getTransactionType()) && countsAsSold(o)
                                     && Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId())
                                     && p.getTradingsymbol().equals(o.getTradingsymbol())
                                     && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt()));
                     if (sold) continue;
-                    // an entry still open at 15:20 is cancelled by exit() (and the position closed), never left open
+                    // only what the broker holds is sold: a position already sold or closed on the broker app is not sold again
+                    if (!entryOpen) {
+                        int needed = entry != null && entry.getFilledQuantity() > 0 ? entry.getFilledQuantity() : p.getQuantity();
+                        String product = entry == null ? "MIS" : entry.getProduct();
+                        if (orderService.heldQuantity(TradingMode.LIVE, p.getUserId(), p.getTradingsymbol(), product, null) < needed) {
+                            p.note("15:20 square-off: nothing held at the broker for this position, so nothing was sold. Check the broker.");
+                            positions.save(p);
+                            log.error("SQUARE_OFF_NOT_HELD position={} strategy={} user={} {}: not sold", p.getId(), p.getStrategyId(),
+                                    p.getUserId(), p.getTradingsymbol());
+                            continue;
+                        }
+                    }
+                    // an entry still open at 15:20 is cancelled by exit(); it is closed only once the broker confirms it is not filled
                     String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()), true);
                     log.warn("SQUARE_OFF_SAFETY position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                             p.getTradingsymbol(), did);
@@ -363,6 +380,13 @@ public class LiveStrategyRunner {
                 }
             }
         }
+    }
+
+    /** An order that is, or may be, placed at the broker: a sell of it counts as sold. A refused one (not placed) does not. */
+    private static boolean countsAsSold(TradeOrder o) {
+        if (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE) return true;
+        return o.getStatus() == TradeOrder.Status.REJECTED && o.getBrokerOrderId() == null
+                && !String.valueOf(o.getMessage()).startsWith(OrderService.BROKER_REFUSED);   // a timeout may have placed it
     }
 
     /** Makes today's positions follow the engine's trades. */
@@ -509,11 +533,17 @@ public class LiveStrategyRunner {
         if (entry != null && entry.getStatus() == TradeOrder.Status.OPEN) {
             // Unfilled, or only partly filled: cancel the rest so nothing fills after we sell.
             try {
-                entry = orderService.cancel(entry.getId());
+                entry = orderService.cancelAtBroker(entry.getId());
             } catch (RuntimeException e) {
                 log.warn("Cancel entry {} failed: {}", entry.getId(), e.getMessage());
                 entry = orderService.sync(orders.findById(entry.getId()).orElse(entry));   // filled meanwhile? then it is sold below
             }
+        }
+        if (entry != null && entry.getStatus() == TradeOrder.Status.OPEN && entry.getFilledQuantity() == 0) {
+            // The broker still has the entry open (the cancel did not go through): it may yet fill, so the position stays open
+            // and this is tried again on the next tick.
+            log.warn("ENTRY_STILL_OPEN position={} {}: not closed, retried", p.getId(), p.getTradingsymbol());
+            return "entry still open at the broker: not closed, retried next minute";
         }
         if (entry != null && entry.getStatus() != TradeOrder.Status.COMPLETE && entry.getFilledQuantity() == 0) {
             // Nothing was bought (unfilled and cancelled, or rejected by the broker): selling would open a short.

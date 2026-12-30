@@ -163,6 +163,21 @@ public class OrderService {
         return orders.save(o);
     }
 
+    /**
+     * Cancels an open live entry at the broker for an exit. Unlike {@link #cancel}, it never marks the order cancelled
+     * here: if the broker still shows it open, it stays open (and the exit is tried again), the broker's status is kept.
+     */
+    public TradeOrder cancelAtBroker(Long id) {
+        TradeOrder o = orders.findById(id).orElseThrow(() -> new TradingException(HttpStatus.NOT_FOUND, "Order not found: " + id));
+        o = sync(o);
+        if (o.getStatus() != TradeOrder.Status.OPEN) return o;
+        if (o.getMode() == TradingMode.LIVE && o.getBrokerOrderId() != null) {
+            accounts.forOrder(o.getUserId(), o.getBrokerOrderId()).cancelOrder(o.getBrokerOrderId());
+            o = sync(o);
+        }
+        return o;
+    }
+
     /** Refreshes every open live order from the broker (Kite or Angel One: fills, rejections); returns how many were open. */
     public int syncLiveOrders() {
         List<TradeOrder> open = orders.findByModeAndStatus(TradingMode.LIVE, TradeOrder.Status.OPEN);

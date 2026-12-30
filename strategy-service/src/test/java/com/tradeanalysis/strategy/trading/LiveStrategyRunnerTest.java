@@ -827,6 +827,10 @@ class LiveStrategyRunnerTest {
         assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);
 
         runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));   // the square-off: sold at market
+        org.mockito.ArgumentCaptor<KiteApi.PlaceOrder> sent = org.mockito.ArgumentCaptor.forClass(KiteApi.PlaceOrder.class);
+        verify(kite).placeOrder(sent.capture());
+        assertThat(sent.getValue().orderType()).isEqualTo("MARKET");   // not a marketable limit
+        assertThat(sent.getValue().price()).isNull();
         LivePosition after = positions.findById(p.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(LivePosition.Status.CLOSED);
         assertThat(after.getExitReason()).isEqualTo("EOD_SQUAREOFF");
@@ -837,16 +841,78 @@ class LiveStrategyRunnerTest {
 
     @Test
     void theSquareOffCancelsAnEntryStillOpenAtTheSquareOffWithoutSellingAnything() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
         LivePosition p = liveEntry("K-70");
         prices(100.0, 24110);
-        when(kite.order("K-70")).thenReturn(broker("K-70", "OPEN", "BUY", 0, 0, null),
-                broker("K-70", "CANCELLED", "BUY", 0, 0, null));   // unfilled at 15:20; the cancel goes through
+        // open at 15:20, open when exit() looks, open when the cancel is sent, then cancelled
+        when(kite.order("K-70")).thenReturn(broker("K-70", "OPEN", "BUY", 0, 0, null), broker("K-70", "OPEN", "BUY", 0, 0, null),
+                broker("K-70", "OPEN", "BUY", 0, 0, null), broker("K-70", "CANCELLED", "BUY", 0, 0, null));
 
         runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite).cancelOrder("K-70");   // the cancel is really sent
         LivePosition after = positions.findById(p.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(LivePosition.Status.CLOSED);
         assertThat(after.getExitReason()).isEqualTo("ENTRY_NOT_FILLED");
         verify(kite, never()).placeOrder(any());   // nothing held: no sell
+    }
+
+    @Test
+    void anEntryTheBrokerKeepsOpenIsNotClosedAndIsTriedAgain() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition p = liveEntry("K-71");
+        prices(100.0, 24110);
+        when(kite.order("K-71")).thenReturn(broker("K-71", "OPEN", "BUY", 0, 0, null));   // the cancel does not go through
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite).cancelOrder("K-71");
+        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);   // not closed
+        verify(kite, never()).placeOrder(any());
+    }
+
+    @Test
+    void theSquareOffDoesNotSellAPositionWhoseSellIsAlreadyPlaced() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition p = liveEntry("K-80");
+        prices(100.0, 24110);
+        when(kite.order("K-80")).thenReturn(broker("K-80", "COMPLETE", "BUY", 130, 120.0, null));
+        TradeOrder earlier = new TradeOrder(TUE, TradingMode.LIVE, "STRATEGY", 56L,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null), null);
+        earlier.placed("K-81", "Sent to Kite");
+        orders.save(earlier);   // this position's sell, placed earlier and still pending
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite, never()).placeOrder(any());
+    }
+
+    @Test
+    void theSquareOffDoesNotSellWhatTheBrokerNoLongerHolds() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition p = liveEntry("K-82");
+        prices(100.0, 24110);
+        when(kite.order("K-82")).thenReturn(broker("K-82", "COMPLETE", "BUY", 130, 120.0, null));
+        TradeOrder soldOnApp = new TradeOrder(TUE, TradingMode.LIVE, "MANUAL", null,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null), null);
+        soldOnApp.placed("K-83", "Sent to Kite");
+        soldOnApp.update(TradeOrder.Status.COMPLETE, 130, 100.0, null);   // sold from the broker app, not by this position
+        orders.save(soldOnApp);
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite, never()).placeOrder(any());   // held is 0: nothing to sell
+        assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).contains("nothing held");
+    }
+
+    @Test
+    void theSquareOffLeavesPaperPositionsAloneAndDoesNothingAfter1530() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition paper = positions.save(new LivePosition(56L, null, TUE, TradingMode.PAPER, "CE", "NIFTY26N0324150CE", 130,
+                at(TUE, 9, 20), 24190, 24115.0));
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        assertThat(positions.findById(paper.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);
+        assertThat(orders.findByTradeDateOrderByCreatedAtDesc(TUE)).isEmpty();
+
+        LivePosition live = liveEntry("K-84");
+        runner.squareOffLive(at(TUE, 15, 30).plusSeconds(1));   // after the session ends: nothing
+        assertThat(positions.findById(live.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);
     }
 
     @Test
