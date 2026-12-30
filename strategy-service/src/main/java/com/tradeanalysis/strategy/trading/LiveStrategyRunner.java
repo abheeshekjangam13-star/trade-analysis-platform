@@ -85,6 +85,7 @@ public class LiveStrategyRunner {
 
     @Scheduled(cron = "${trading.runner.cron:3 * * * * *}", zone = "Asia/Kolkata")
     public void tick() {
+        squareOffLive(clock.instant());   // safety net first: from 15:20, nothing live stays open past the square-off
         // Entries first: the broker sync and price refresh run after, so they never delay a signal's order.
         if (marketOpen(clock.instant()))
             for (String line : runAll())   // log only what changed (an entry, exit, refusal or error), not every quiet minute
@@ -324,6 +325,31 @@ public class LiveStrategyRunner {
             return new Evaluation(s, null, null, today, now, problem);
         }
         return new Evaluation(s, params, engine.runLive(five, one, params, s.getId(), now, today), today, now, null);
+    }
+
+    static final LocalTime SQUARE_OFF = LocalTime.of(15, 20);
+    static final LocalTime SESSION_END = LocalTime.of(15, 30);
+
+    /**
+     * Safety net for the 15:20 square-off: from 15:20 IST until the session ends, every live position still open for the
+     * day is sold at market with reason EOD_SQUAREOFF, whatever the engine's trade log says. Idempotent: a position
+     * already closed is not touched, and a refused sell is handled by the exit retry.
+     */
+    void squareOffLive(Instant now) {
+        LocalTime ist = now.atZone(IST).toLocalTime();
+        if (ist.isBefore(SQUARE_OFF) || ist.isAfter(SESSION_END)) return;
+        synchronized (positionLock) {
+            LocalDate today = LocalDate.now(clock.withZone(IST));
+            for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, TradingMode.LIVE, LivePosition.Status.OPEN)) {
+                try {
+                    String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()));
+                    log.warn("SQUARE_OFF_SAFETY position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
+                            p.getTradingsymbol(), did);
+                } catch (RuntimeException e) {
+                    log.error("SQUARE_OFF_SAFETY_FAILED position={} {}: {}", p.getId(), p.getTradingsymbol(), e.getMessage(), e);
+                }
+            }
+        }
     }
 
     /** Makes today's positions follow the engine's trades. */
