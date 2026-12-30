@@ -8,9 +8,10 @@
 
 x-service: &service
   restart: unless-stopped
+  # journald keeps a container's logs after it is recreated by a deploy (json-file loses them with the container)
   logging:
-    driver: json-file
-    options: { max-size: "20m", max-file: "5" }
+    driver: journald
+    options: { tag: "{{.Name}}" }
 
 x-eureka: &eureka
   EUREKA_URL: http://discovery-server:8761/eureka
