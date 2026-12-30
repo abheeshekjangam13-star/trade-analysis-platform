@@ -370,7 +370,18 @@ public class LiveStrategyRunner {
                         for (TradeOrder u : mine) {
                             if (!unconfirmed(u)) continue;
                             OrderService.BookCheck c = orderService.inBook(u, "SELL");
-                            if (c.state() == OrderService.BookState.PLACED) { resend = false; break; }
+                            if (c.state() == OrderService.BookState.PLACED) {
+                                // the broker has this sell: adopt it, so the position is closed through it and not sold again
+                                u.placed(c.brokerOrderId(), "Recovered from the broker order book");
+                                u.update(TradeOrder.Status.OPEN, 0, null, "Recovered from the broker order book");
+                                orders.save(u);
+                                TradeOrder adopted = orderService.sync(u);
+                                p.closed(adopted, null, "EOD_SQUAREOFF", null, "Recovered: the square-off sell is at the broker");
+                                positions.save(p);
+                                alerts.positionClosed(p);
+                                resend = false;
+                                break;
+                            }
                             if (c.state() == OrderService.BookState.UNKNOWN) {
                                 squareOffUncertain(p, "a timed-out sell could not be checked against the broker's order book: nothing was sent");
                                 resend = false;
@@ -402,6 +413,7 @@ public class LiveStrategyRunner {
     }
 
     static final String SQUARE_OFF_UNCERTAIN = "15:20 square-off not confirmed:";
+    static final String ENTRY_UNCONFIRMED = "Buy not confirmed:";
     static final String EXIT_WAITING_EOD = "Exit waiting: 15:20 square-off: the entry is still open at the broker; cancel retried each minute";
 
     /** A square-off that cannot be carried out safely: noted and alerted once; the user checks the broker. */
@@ -474,6 +486,8 @@ public class LiveStrategyRunner {
                 if (stillOpen) {
                     if (moved) positions.save(p);
                 } else {   // the closed trade keeps the stop it exited at, not the one it started with
+                    // from 15:20 the square-off safety net sells, with its broker checks: the engine's EOD exit never sells here
+                    if ("EOD_SQUAREOFF".equals(t.getExitReason()) && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF)) continue;
                     did.add(exit(p, t.getExitSpotPrice(), t.getExitReason(), estimate(t), "STRATEGY", params));
                 }
             }
@@ -734,7 +748,11 @@ public class LiveStrategyRunner {
                             log.warn("ENTRY_RECOVERED position={} strategy={} user={} {}: the buy is at the broker", p.getId(),
                                     p.getStrategyId(), p.getUserId(), p.getTradingsymbol());
                             orderService.sync(failedEntry);
-                        } else if (c.state() == OrderService.BookState.UNKNOWN) {
+                        } else if (c.state() == OrderService.BookState.UNKNOWN
+                                && !String.valueOf(p.getMessage()).startsWith(ENTRY_UNCONFIRMED)) {
+                            p.note(ENTRY_UNCONFIRMED + " the buy could not be checked against the broker's book. Check the broker.");
+                            positions.save(p);
+                            alerts.entryUnconfirmed(p, "a timed-out buy could not be checked against the broker's order book");
                             log.error("ENTRY_UNCONFIRMED position={} {}: the broker's book could not be checked", p.getId(), p.getTradingsymbol());
                         }
                     }

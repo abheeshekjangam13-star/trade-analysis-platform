@@ -66,6 +66,16 @@ public class TradeAlerts {
         }
     }
 
+    /** A buy that timed out could not be checked against the broker's order book: the user checks the broker. */
+    public void entryUnconfirmed(LivePosition p, String why) {
+        try {
+            push.notify(p.getUserId(), new Alert("⚠️ Buy not confirmed",
+                    p.getTradingsymbol() + " · " + why + ". Check the broker." + strategySuffix(p.getStrategyId()), "/trading", "entryunc-" + p.getId(), TRADE_TTL));
+        } catch (RuntimeException e) {
+            log.warn("ALERT entry-unconfirmed position {} not sent: {}", p.getId(), e.getMessage());
+        }
+    }
+
     /** The 15:20 square-off could not be confirmed for a position: the user checks the broker. */
     public void squareOffUncertain(LivePosition p, String why) {
         try {

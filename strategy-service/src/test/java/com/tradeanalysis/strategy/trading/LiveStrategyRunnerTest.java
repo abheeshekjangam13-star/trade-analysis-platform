@@ -44,6 +44,7 @@ class LiveStrategyRunnerTest {
     static class Clocks { @Bean @org.springframework.context.annotation.Primary Clock testClock() { return CLOCK; } }
 
     @Autowired LiveStrategyRunner runner;
+    @Autowired com.tradeanalysis.strategy.repository.StrategyRepository strategyRepo;
     @Autowired LiveExitWatcher watcher;
     @Autowired QuoteCache quoteCache;
     @Autowired TradingService trading;
@@ -1002,6 +1003,24 @@ class LiveStrategyRunnerTest {
         runner.refreshLivePrices();
         LivePosition after = positions.findById(p.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(LivePosition.Status.OPEN);   // it is at the broker: managed again
+    }
+
+    @Test
+    void theEnginesEodTradeNeverSellsFromTheRunnerAt1520() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        var s = strategyRepo.findById(56L).orElseThrow();
+        LivePosition p = positions.save(new LivePosition(56L, null, TUE, TradingMode.LIVE, "PE", "NIFTY26N0324150CE", 130,
+                at(TUE, 12, 45), 24145.7, 25205.7));
+        com.tradeanalysis.strategy.model.NiftyTradeLog t = new com.tradeanalysis.strategy.model.NiftyTradeLog(56L, "NIFTY 50", TUE, 1,
+                "BREAKOUT_DOWN", 24100, 24000, at(TUE, 9, 15), at(TUE, 12, 45), 24145.7, "PE", 24200, 2, 65, 25205.7);
+        t.close(at(TUE, 15, 20), 25099.05, "EOD_SQUAREOFF", 25205.7);
+        StrategyLiveConfig cfg = new StrategyLiveConfig(56L, null);
+        cfg.set(TradingMode.LIVE, "MIS");
+        prices(100.0, 25099);
+        runner.reconcile(cfg, s, null,
+                new com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.BreakoutResult(List.of(), List.of(t)), TUE, CLOCK.instant());
+        verify(kite, never()).placeOrder(any());   // the square-off safety net sells, with its checks; the engine's EOD trade does not
+        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);
     }
 
     @Test

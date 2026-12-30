@@ -181,6 +181,7 @@ public class OrderService {
             for (KiteApi.BrokerOrder b : accounts.forUser(o.getUserId()).orders()) {
                 if (!(tag.equals(b.tag()) && o.getTradingsymbol().equals(b.tradingsymbol()) && side.equals(b.transactionType())
                         && b.quantity() == o.getQuantity() && !"REJECTED".equals(b.status()) && !"CANCELLED".equals(b.status()))) continue;
+                if (orders.existsByBrokerOrderId(b.orderId())) continue;   // already one of our orders: not this one
                 Boolean after = sentAfter(b.timestamp(), o.getCreatedAt());
                 if (after == null) { unknown = true; continue; }
                 if (after) return new BookCheck(BookState.PLACED, b.orderId());
