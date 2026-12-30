@@ -836,6 +836,20 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void theSquareOffCancelsAnEntryStillOpenAtTheSquareOffWithoutSellingAnything() {
+        LivePosition p = liveEntry("K-70");
+        prices(100.0, 24110);
+        when(kite.order("K-70")).thenReturn(broker("K-70", "OPEN", "BUY", 0, 0, null),
+                broker("K-70", "CANCELLED", "BUY", 0, 0, null));   // unfilled at 15:20; the cancel goes through
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition after = positions.findById(p.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(LivePosition.Status.CLOSED);
+        assertThat(after.getExitReason()).isEqualTo("ENTRY_NOT_FILLED");
+        verify(kite, never()).placeOrder(any());   // nothing held: no sell
+    }
+
+    @Test
     void aRefusedExitOfAPartlyFilledEntryIsStillRetried() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-30");

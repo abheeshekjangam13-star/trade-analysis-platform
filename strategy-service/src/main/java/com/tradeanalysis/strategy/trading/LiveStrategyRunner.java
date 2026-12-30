@@ -344,8 +344,17 @@ public class LiveStrategyRunner {
                 try {
                     // already sold (a sell placed earlier, even if the position was not saved): never sell it again
                     TradeOrder entry = p.getEntryOrderId() == null ? null : orderService.sync(orders.findById(p.getEntryOrderId()).orElse(null));   // the broker's fill first
-                    String product = entry == null ? "MIS" : entry.getProduct();
-                    if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), product, null) <= 0) continue;
+                    boolean entryOpen = entry != null && entry.getStatus() == TradeOrder.Status.OPEN;
+                    // this position's own sell already placed (even if its position was not saved): never sell it again.
+                    // Another strategy's holding of the same contract does not count.
+                    boolean sold = !entryOpen && orders.findByTradeDateAndMode(today, TradingMode.LIVE).stream()
+                            .anyMatch(o -> "SELL".equals(o.getTransactionType())
+                                    && (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE)
+                                    && Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId())
+                                    && p.getTradingsymbol().equals(o.getTradingsymbol())
+                                    && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt()));
+                    if (sold) continue;
+                    // an entry still open at 15:20 is cancelled by exit() (and the position closed), never left open
                     String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()), true);
                     log.warn("SQUARE_OFF_SAFETY position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                             p.getTradingsymbol(), did);
@@ -734,7 +743,7 @@ public class LiveStrategyRunner {
                 }
                 log.warn("EXIT_RETRY position={} strategy={} user={} {}: refusal {} of {}", p.getId(), p.getStrategyId(), p.getUserId(),
                         p.getTradingsymbol(), refused, EXIT_ATTEMPTS);
-                exit(p, null, p.getExitReason(), null, "STRATEGY", paramsOf(p.getStrategyId()));
+                exit(p, null, p.getExitReason(), null, "STRATEGY", paramsOf(p.getStrategyId()), "EOD_SQUAREOFF".equals(p.getExitReason()));
             }
         }
     }
