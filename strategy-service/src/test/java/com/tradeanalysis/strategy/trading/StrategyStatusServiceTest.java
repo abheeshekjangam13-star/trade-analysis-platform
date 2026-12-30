@@ -373,6 +373,20 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void aClosedTradeCarriesItsPremiumsStopsAndTheStrategysTargetAndTrail() {
+        LivePosition p = new LivePosition(131L, 7L, TODAY, TradingMode.LIVE, "PE", "NIFTY26N1725250PE", 130,
+                TODAY.atTime(9, 25).atZone(IST).toInstant(), 25145.7, 25205.7);   // opened with the 25,205.7 stop
+        p.tightenStop(25175.0, TODAY.atTime(10, 0).atZone(IST).toInstant());   // then trailed
+        p.closed(null, 25099.05, "TARGET_HIT", 2600.0, "Target hit");
+        var c = StrategyStatusService.closedTrades(List.of(p), Map.of("targetPoints", "100", "trailAfterPoints", "80", "trailMinutes", "15"));
+        assertThat(c.get(0).initialStop()).isEqualTo(25205.7);
+        assertThat(c.get(0).trailedStop()).isEqualTo(25175.0);
+        assertThat(c.get(0).targetPoints()).isEqualTo(100.0);
+        assertThat(c.get(0).trailAfterPoints()).isEqualTo(80.0);
+        assertThat(c.get(0).trailMinutes()).isEqualTo(15);
+    }
+
+    @Test
     void closedTradesAreTodaysClosedPositionsOldestFirst() {
         LivePosition open = position();
         LivePosition later = new LivePosition(131L, 7L, TODAY, TradingMode.PAPER, "CE", "NIFTY26N1725250CE", 130,

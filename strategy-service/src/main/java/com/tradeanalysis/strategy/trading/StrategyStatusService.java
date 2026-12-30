@@ -61,7 +61,9 @@ public class StrategyStatusService {
      * "Stop hit in profit").
      */
     public record ClosedTrade(String optionType, double entrySpot, Instant openedAt, Double exitSpot, Instant closedAt, Double pnl, String exitReason,
-                              TradingMode mode, String exitText) {}
+                              TradingMode mode, String exitText,
+                              Double entryPremium, Double exitPremium, Double initialStop, Double trailedStop,
+                              Double targetPoints, Double trailAfterPoints, Integer trailMinutes) {}
     /**
      * {@code sidesOff}: while waiting, the sides today's side filters rule out and why ("PE off today: …"); {@code closed}:
      * today's closed trades of this strategy in either mode (each tagged with its own), oldest first.
@@ -356,7 +358,7 @@ public class StrategyStatusService {
                     .filter(p -> p.getStrategyId().equals(s.getId()) && p.getMode() == cfg.getMode()).toList();
             // Closed trades in either mode: a paper trade closed before a switch to live still shows (tagged with its mode).
             List<LivePosition> allOfIt = todays.stream().filter(p -> p.getStrategyId().equals(s.getId())).toList();
-            out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt()).withClosed(closedTrades(allOfIt)));
+            out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt()).withClosed(closedTrades(allOfIt, s.getParameters())));
         }
         out.sort(Comparator.comparing((Status x) -> x.mode() != TradingMode.LIVE).thenComparing(Status::name));
         return out;
@@ -564,11 +566,25 @@ public class StrategyStatusService {
 
     /** Today's closed trades among {@code mine} (not the refused ones), oldest first. */
     static List<ClosedTrade> closedTrades(List<LivePosition> mine) {
+        return closedTrades(mine, Map.of());
+    }
+
+    /** The strategy's parameters give the target (index points) and the trail rule: they are the same for every trade of it. */
+    static List<ClosedTrade> closedTrades(List<LivePosition> mine, Map<String, String> params) {
+        Double target = number(params, "targetPoints"), trailAfter = number(params, "trailAfterPoints");
+        Double trailMin = number(params, "trailMinutes");
         return mine.stream().filter(x -> x.getStatus() == LivePosition.Status.CLOSED && x.getClosedAt() != null)
                 .sorted(Comparator.comparing(LivePosition::getEntryCandle).thenComparing(LivePosition::getOpenedAt))
                 .map(x -> new ClosedTrade(x.getOptionType(), x.getEntrySpot(), x.getOpenedAt(), x.getExitSpot(), x.getClosedAt(), x.getPnl(),
-                        x.getExitReason(), x.getMode(), readable(x)))
+                        x.getExitReason(), x.getMode(), readable(x),
+                        x.getEntryPrice(), x.getExitPrice(), x.getInitialStop(), x.getCurrentStop(),
+                        target, trailAfter, trailMin == null ? null : (int) Math.round(trailMin)))
                 .toList();
+    }
+
+    private static Double number(Map<String, String> params, String key) {
+        if (params == null || params.get(key) == null) return null;
+        try { return Double.valueOf(params.get(key).trim()); } catch (NumberFormatException e) { return null; }
     }
 
     /**
