@@ -373,6 +373,16 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void aZeroTargetOrTrailIsAbsentNotZero() {
+        LivePosition p = new LivePosition(131L, 7L, TODAY, TradingMode.LIVE, "PE", "NIFTY26N1725250PE", 130,
+                TODAY.atTime(9, 25).atZone(IST).toInstant(), 25145.7, 25205.7);
+        p.closed(null, 25099.05, "EOD_SQUAREOFF", 2600.0, null);
+        var c = StrategyStatusService.closedTrades(List.of(p), Map.of("targetPoints", "0", "trailAfterPoints", "0", "trailMinutes", "0"));
+        assertThat(c.get(0).targetPoints()).isNull();
+        assertThat(c.get(0).trailAfterPoints()).isNull();
+    }
+
+    @Test
     void aClosedTradeCarriesItsPremiumsStopsAndTheStrategysTargetAndTrail() {
         LivePosition p = new LivePosition(131L, 7L, TODAY, TradingMode.LIVE, "PE", "NIFTY26N1725250PE", 130,
                 TODAY.atTime(9, 25).atZone(IST).toInstant(), 25145.7, 25205.7);   // opened with the 25,205.7 stop

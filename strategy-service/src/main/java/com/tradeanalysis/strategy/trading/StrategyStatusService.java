@@ -571,7 +571,8 @@ public class StrategyStatusService {
 
     /** The strategy's parameters give the target (index points) and the trail rule: they are the same for every trade of it. */
     static List<ClosedTrade> closedTrades(List<LivePosition> mine, Map<String, String> params) {
-        Double target = number(params, "targetPoints"), trailAfter = number(params, "trailAfterPoints");
+        // "0" means no target / no trail in the strategy's words, so it is absent here
+        Double target = positive(number(params, "targetPoints")), trailAfter = positive(number(params, "trailAfterPoints"));
         Double trailMin = number(params, "trailMinutes");
         return mine.stream().filter(x -> x.getStatus() == LivePosition.Status.CLOSED && x.getClosedAt() != null)
                 .sorted(Comparator.comparing(LivePosition::getEntryCandle).thenComparing(LivePosition::getOpenedAt))
@@ -581,6 +582,8 @@ public class StrategyStatusService {
                         target, trailAfter, trailMin == null ? null : (int) Math.round(trailMin)))
                 .toList();
     }
+
+    private static Double positive(Double v) { return v == null || v <= 0 ? null : v; }
 
     private static Double number(Map<String, String> params, String key) {
         if (params == null || params.get(key) == null) return null;
