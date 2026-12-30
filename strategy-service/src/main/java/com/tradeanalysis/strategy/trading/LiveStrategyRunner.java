@@ -354,10 +354,12 @@ public class LiveStrategyRunner {
                     boolean entryOpen = entry != null && entry.getStatus() == TradeOrder.Status.OPEN;
                     // this position's own sell already placed (even if its position was not saved): never sell it again
                     boolean sold = !entryOpen && orders.findByTradeDateAndMode(today, TradingMode.LIVE).stream()
-                            .anyMatch(o -> "SELL".equals(o.getTransactionType()) && countsAsSold(o)
+                            .anyMatch(o -> "SELL".equals(o.getTransactionType())
                                     && Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId())
                                     && p.getTradingsymbol().equals(o.getTradingsymbol())
-                                    && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt()));
+                                    && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt())
+                                    && (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE
+                                        || (unconfirmed(o) && orderService.placedAtBroker(o))));   // a timeout: sold only if the broker has it
                     if (sold) continue;
                     // only what the broker holds is sold: a position already sold or closed on the broker app is not sold again
                     if (!entryOpen) {
@@ -382,11 +384,10 @@ public class LiveStrategyRunner {
         }
     }
 
-    /** An order that is, or may be, placed at the broker: a sell of it counts as sold. A refused one (not placed) does not. */
-    private static boolean countsAsSold(TradeOrder o) {
-        if (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE) return true;
+    /** Rejected without a broker id and not a broker refusal: it may have been placed (a timeout or error). */
+    private static boolean unconfirmed(TradeOrder o) {
         return o.getStatus() == TradeOrder.Status.REJECTED && o.getBrokerOrderId() == null
-                && !String.valueOf(o.getMessage()).startsWith(OrderService.BROKER_REFUSED);   // a timeout may have placed it
+                && !String.valueOf(o.getMessage()).startsWith(OrderService.BROKER_REFUSED);
     }
 
     /** Makes today's positions follow the engine's trades. */
@@ -539,11 +540,13 @@ public class LiveStrategyRunner {
                 entry = orderService.sync(orders.findById(entry.getId()).orElse(entry));   // filled meanwhile? then it is sold below
             }
         }
-        if (entry != null && entry.getStatus() == TradeOrder.Status.OPEN && entry.getFilledQuantity() == 0) {
-            // The broker still has the entry open (the cancel did not go through): it may yet fill, so the position stays open
-            // and this is tried again on the next tick.
+        if (entry != null && entry.getStatus() == TradeOrder.Status.OPEN) {
+            // The broker still has the entry open (the cancel did not go through): it may yet fill, so nothing is sold or
+            // closed. The exit is marked as waiting and retried on each tick until the broker shows the entry cancelled or filled.
+            p.note(EXIT_WAITING);
+            positions.save(p);
             log.warn("ENTRY_STILL_OPEN position={} {}: not closed, retried", p.getId(), p.getTradingsymbol());
-            return "entry still open at the broker: not closed, retried next minute";
+            return PENDING_ENTRY;
         }
         if (entry != null && entry.getStatus() != TradeOrder.Status.COMPLETE && entry.getFilledQuantity() == 0) {
             // Nothing was bought (unfilled and cancelled, or rejected by the broker): selling would open a short.
@@ -705,6 +708,9 @@ public class LiveStrategyRunner {
     }
 
     static final String EXIT_REJECTED = "Exit order rejected by the broker";
+    /** A stop, kill-switch or square-off exit whose entry the broker still shows open: retried each tick. */
+    static final String EXIT_WAITING = "Exit waiting: the entry is still open at the broker; cancel retried each minute";
+    static final String PENDING_ENTRY = "entry still open at the broker: not closed, retried";
     /** A live exit the broker refused this many times in a row is not retried again: the user is alerted. */
     static final int EXIT_ATTEMPTS = 3;
     static final String EXIT_GAVE_UP = "Exit refused by the broker 3 times: the position is still open at the broker";
@@ -731,6 +737,10 @@ public class LiveStrategyRunner {
     private void retryRejectedExit(LivePosition p, LocalDate today) {
         {
             {
+                if (p.getMode() == TradingMode.LIVE && p.getStatus() == LivePosition.Status.OPEN && String.valueOf(p.getMessage()).startsWith(EXIT_WAITING)) {
+                    exit(p, null, "RETRY_EXIT", null, "STRATEGY", paramsOf(p.getStrategyId()), false);   // the entry's cancel, again
+                    return;
+                }
                 if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) return;
                 TradeOrder last = orders.findById(p.getExitOrderId()).orElse(null);
                 if (last == null || last.getStatus() != TradeOrder.Status.REJECTED) return;

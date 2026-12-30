@@ -164,6 +164,33 @@ public class OrderService {
     }
 
     /**
+     * Whether the broker's order book shows this unconfirmed sell as placed: the same strategy tag, symbol, quantity, a sell,
+     * not rejected or cancelled, and sent at or after this order. If the book cannot be read, it counts as placed (no resend).
+     */
+    public boolean placedAtBroker(TradeOrder o) {
+        String tag = "TAP" + (o.getStrategyId() == null ? "M" : o.getStrategyId());
+        try {
+            return accounts.forUser(o.getUserId()).orders().stream().anyMatch(b ->
+                    tag.equals(b.tag()) && o.getTradingsymbol().equals(b.tradingsymbol()) && "SELL".equals(b.transactionType())
+                    && b.quantity() == o.getQuantity() && !"REJECTED".equals(b.status()) && !"CANCELLED".equals(b.status())
+                    && sentAfter(b.timestamp(), o.getCreatedAt()));
+        } catch (RuntimeException e) {
+            log.warn("ORDER_BOOK_UNREADABLE order={}: {}", o.getId(), e.getMessage());
+            return true;
+        }
+    }
+
+    private static boolean sentAfter(String brokerTime, java.time.Instant since) {
+        if (brokerTime == null || since == null) return true;   // cannot tell: treat as placed
+        try {
+            java.time.Instant at = java.time.LocalDateTime.parse(brokerTime.trim().replace(' ', 'T')).atZone(IST).toInstant();
+            return !at.isBefore(since.minusSeconds(60));
+        } catch (java.time.format.DateTimeParseException e) {
+            return true;
+        }
+    }
+
+    /**
      * Cancels an open live entry at the broker for an exit. Unlike {@link #cancel}, it never marks the order cancelled
      * here: if the broker still shows it open, it stays open (and the exit is tried again), the broker's status is kept.
      */

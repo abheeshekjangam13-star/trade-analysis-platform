@@ -916,6 +916,72 @@ class LiveStrategyRunnerTest {
     }
 
     @Test
+    void aPartlyFilledEntryTheBrokerKeepsOpenIsNotSoldOrClosed() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-91");
+        prices(100.0, 24110);
+        when(kite.order("K-91")).thenReturn(broker("K-91", "OPEN", "BUY", 40, 120.0, null));   // 40 filled, the rest open, cancel does not go through
+
+        assertThat(runner.exitOnTouch(p.getId(), 24110, "SL_HIT")).contains(LiveStrategyRunner.PENDING_ENTRY);
+        LivePosition after = positions.findById(p.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(LivePosition.Status.OPEN);
+        verify(kite).cancelOrder("K-91");
+        verify(kite, never()).placeOrder(any());   // the 40 are not sold while the rest may still fill
+    }
+
+    @Test
+    void aWaitingExitIsRetriedOnTheNextTickUntilTheEntryIsCancelled() {
+        CLOCK.set(at(TUE, 9, 40));
+        LivePosition p = liveEntry("K-92");
+        prices(100.0, 24110);
+        when(kite.order("K-92")).thenReturn(broker("K-92", "OPEN", "BUY", 0, 0, null));
+        assertThat(runner.exitOnTouch(p.getId(), 24110, "SL_HIT")).contains(LiveStrategyRunner.PENDING_ENTRY);
+
+        when(kite.order("K-92")).thenReturn(broker("K-92", "CANCELLED", "BUY", 0, 0, null));   // the next tick: cancelled
+        runner.retryRejectedExits();
+        LivePosition after = positions.findById(p.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(LivePosition.Status.CLOSED);
+        assertThat(after.getExitReason()).isEqualTo("ENTRY_NOT_FILLED");
+        verify(kite, never()).placeOrder(any());
+    }
+
+    @Test
+    void aSquareOffSellThatTimedOutIsResentOnlyWhenTheBrokerBookHasNoSuchSell() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition p = liveEntry("K-93");
+        prices(100.0, 24110);
+        when(kite.order("K-93")).thenReturn(broker("K-93", "COMPLETE", "BUY", 130, 120.0, null));
+        TradeOrder timedOut = new TradeOrder(TUE, TradingMode.LIVE, "STRATEGY", 56L,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null), null);
+        timedOut.reject("Read timed out");   // no broker id: it may or may not have reached the broker
+        orders.save(timedOut);
+        when(kite.orders()).thenReturn(List.of());   // the order book has no such sell: resend
+        when(kite.placeOrder(any())).thenReturn("K-94");
+        when(kite.order("K-94")).thenReturn(broker("K-94", "COMPLETE", "SELL", 130, 100.0, null));
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite).placeOrder(any());
+        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.CLOSED);
+    }
+
+    @Test
+    void aSquareOffSellThatTimedOutIsNotResentWhenTheBrokerBookHasIt() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        LivePosition p = liveEntry("K-95");
+        prices(100.0, 24110);
+        when(kite.order("K-95")).thenReturn(broker("K-95", "COMPLETE", "BUY", 130, 120.0, null));
+        TradeOrder timedOut = new TradeOrder(TUE, TradingMode.LIVE, "STRATEGY", 56L,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "SELL", 130, "MIS", "MARKET", null, null), null);
+        timedOut.reject("Read timed out");
+        orders.save(timedOut);
+        when(kite.orders()).thenReturn(List.of(new KiteApi.BrokerOrder("K-96", "COMPLETE", "NIFTY26N0324150CE", "NFO", "SELL",
+                130, 130, 100.0, null, "MARKET", "MIS", null, "TAP56", null)));   // the broker has it: sold, do not send again
+
+        runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
+        verify(kite, never()).placeOrder(any());
+    }
+
+    @Test
     void aRefusedExitOfAPartlyFilledEntryIsStillRetried() {
         CLOCK.set(at(TUE, 9, 40));
         LivePosition p = liveEntry("K-30");

@@ -276,7 +276,7 @@ public class TradingService {
         LiveStrategyRunner r = runner.getIfAvailable();
         for (LivePosition p : positions.findByStatus(LivePosition.Status.OPEN)) {
             if (r == null) { details.add("position " + p.getId() + ": runner disabled, close it manually"); continue; }
-            try { details.add(r.exit(p, null, "KILL_SWITCH", null, "KILL_SWITCH", null)); closed++; }
+            try { String did = r.exit(p, null, "KILL_SWITCH", null, "KILL_SWITCH", null); details.add(did); if (!LiveStrategyRunner.PENDING_ENTRY.equals(did)) closed++; }
             catch (RuntimeException e) { details.add("position " + p.getId() + ": " + e.getMessage()); }
         }
         return new KillResult(cancelled, closed, stopped, details);
@@ -373,7 +373,7 @@ public class TradingService {
             if (r == null) { details.add("position " + p.getId() + ": runner disabled, close it in Kite"); continue; }
             try {
                 String did = r.exitOnStop(p.getId());   // under the runner's lock: never sold twice with a stop or target exit
-                if (did != null) { details.add(did); closed++; }
+                if (did != null) { details.add(did); if (!LiveStrategyRunner.PENDING_ENTRY.equals(did)) closed++; }
             } catch (RuntimeException e) { details.add("position " + p.getId() + ": " + e.getMessage()); }
         }
         return new StopResult(stopped, closed, details);
