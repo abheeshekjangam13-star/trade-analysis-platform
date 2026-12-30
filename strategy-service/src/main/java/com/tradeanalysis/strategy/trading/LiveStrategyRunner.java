@@ -342,7 +342,11 @@ public class LiveStrategyRunner {
             LocalDate today = LocalDate.now(clock.withZone(IST));
             for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, TradingMode.LIVE, LivePosition.Status.OPEN)) {
                 try {
-                    String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()));
+                    // already sold (a sell placed earlier, even if the position was not saved): never sell it again
+                    TradeOrder entry = p.getEntryOrderId() == null ? null : orderService.sync(orders.findById(p.getEntryOrderId()).orElse(null));   // the broker's fill first
+                    String product = entry == null ? "MIS" : entry.getProduct();
+                    if (orderService.heldQuantity(p.getMode(), p.getUserId(), p.getTradingsymbol(), product, null) <= 0) continue;
+                    String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()), true);
                     log.warn("SQUARE_OFF_SAFETY position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                             p.getTradingsymbol(), did);
                 } catch (RuntimeException e) {
@@ -485,6 +489,11 @@ public class LiveStrategyRunner {
 
     /** Closes a position: cancels an unfilled live entry, otherwise sells what was bought. */
     String exit(LivePosition p, Double exitSpot, String reason, Double estimate, String source, Params params) {
+        return exit(p, exitSpot, reason, estimate, source, params, false);
+    }
+
+    /** {@code market}: a MARKET sell (the 15:20 square-off), else the marketable LIMIT used for stops. */
+    String exit(LivePosition p, Double exitSpot, String reason, Double estimate, String source, Params params, boolean market) {
         TradeOrder entry = p.getEntryOrderId() == null ? null : orders.findById(p.getEntryOrderId()).orElse(null);
         // The minute sync can be up to a minute old: ask the broker now whether the entry filled or was rejected.
         entry = orderService.sync(entry);
@@ -509,7 +518,7 @@ public class LiveStrategyRunner {
         }
         int qty = entry != null && entry.getFilledQuantity() > 0 ? entry.getFilledQuantity() : p.getQuantity();
         double tick = options.find(underlying(params), p.getTradingsymbol()).map(KiteApi.OptionInstrument::tickSize).orElse(0.05);
-        OrderRequest req = marketable(p.getTradingsymbol(), "SELL", qty, entry == null ? "MIS" : entry.getProduct(), tick, p.getMode());
+        OrderRequest req = market ? null : marketable(p.getTradingsymbol(), "SELL", qty, entry == null ? "MIS" : entry.getProduct(), tick, p.getMode());
         if (req == null) req = new OrderRequest("NFO", p.getTradingsymbol(), "SELL", qty, entry == null ? "MIS" : entry.getProduct(), "MARKET", null, null);
         TradeOrder o = orderService.place(req, p.getMode(), source, p.getStrategyId(), p.getUserId(), true);
         // Ask the broker for the sell's fill now, so the position's P&L is set at once. Otherwise it waits for the minute

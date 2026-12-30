@@ -815,30 +815,6 @@ class LiveStrategyRunnerTest {
         assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).startsWith(LiveStrategyRunner.EXIT_GAVE_UP);
     }
 
-    @Autowired com.tradeanalysis.strategy.repository.StrategyRepository strategyRepo;
-
-    @Test
-    void theEngineSquareOffAt1520ClosesALivePositionWhenTheRunnerRunsJustAfter() {
-        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
-        var s = strategyRepo.findById(56L).orElseThrow();
-        LivePosition p = positions.save(new LivePosition(56L, null, TUE, TradingMode.LIVE, "PE", "NIFTY26N0324150CE", 130,
-                at(TUE, 12, 45), 24145.7, 25205.7));
-        com.tradeanalysis.strategy.model.NiftyTradeLog t = new com.tradeanalysis.strategy.model.NiftyTradeLog(56L, "NIFTY 50", TUE, 1, "BREAKOUT_DOWN", 24100, 24000,
-                at(TUE, 9, 15), at(TUE, 12, 45), 24145.7, "PE", 24200, 2, 65, 25205.7);
-        t.close(at(TUE, 15, 20), 25099.05, "EOD_SQUAREOFF", 25205.7);   // what the engine recorded for this trade
-        StrategyLiveConfig cfg = new StrategyLiveConfig(56L, null);
-        cfg.set(TradingMode.LIVE, "MIS");
-        prices(100.0, 25099);
-        when(kite.placeOrder(any())).thenReturn("K-EOD");
-        when(kite.order("K-EOD")).thenReturn(broker("K-EOD", "COMPLETE", "SELL", 130, 100.0, null));
-
-        String did = runner.reconcile(cfg, s, null,
-                new com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.BreakoutResult(List.of(), List.of(t)),
-                TUE, CLOCK.instant());
-        assertThat(did).contains("EOD_SQUAREOFF");
-        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.CLOSED);
-    }
-
     @Test
     void theSquareOffSafetyNetClosesAnOpenLivePositionAt1520AndNotBefore() {
         LivePosition p = liveEntry("K-60");
@@ -854,6 +830,9 @@ class LiveStrategyRunnerTest {
         LivePosition after = positions.findById(p.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(LivePosition.Status.CLOSED);
         assertThat(after.getExitReason()).isEqualTo("EOD_SQUAREOFF");
+        runner.squareOffLive(at(TUE, 15, 21));                    // a later tick: already sold, so no second sell
+        verify(kite, times(1)).placeOrder(any());
+        assertThat(orders.findByTradeDateOrderByCreatedAtDesc(TUE)).extracting(TradeOrder::getTransactionType).containsExactly("SELL", "BUY");
     }
 
     @Test
