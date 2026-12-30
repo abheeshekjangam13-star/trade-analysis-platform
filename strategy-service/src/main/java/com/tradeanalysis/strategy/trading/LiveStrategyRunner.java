@@ -337,7 +337,11 @@ public class LiveStrategyRunner {
      */
     void squareOffLive(Instant now) {
         LocalTime ist = now.atZone(IST).toLocalTime();
-        if (ist.isBefore(SQUARE_OFF) || ist.isAfter(SESSION_END)) return;
+        if (ist.isBefore(SQUARE_OFF)) return;
+        if (ist.isAfter(SESSION_END)) {
+            if (ist.isBefore(SESSION_END.plusMinutes(1))) sessionEndCheck();   // once, just after the session
+            return;
+        }
         synchronized (positionLock) {
             LocalDate today;
             List<LivePosition> open;
@@ -352,28 +356,41 @@ public class LiveStrategyRunner {
                 try {
                     TradeOrder entry = p.getEntryOrderId() == null ? null : orderService.sync(orders.findById(p.getEntryOrderId()).orElse(null));
                     boolean entryOpen = entry != null && entry.getStatus() == TradeOrder.Status.OPEN;
-                    // this position's own sell already placed (even if its position was not saved): never sell it again
-                    boolean sold = !entryOpen && orders.findByTradeDateAndMode(today, TradingMode.LIVE).stream()
-                            .anyMatch(o -> "SELL".equals(o.getTransactionType())
+                    List<TradeOrder> mine = orders.findByTradeDateAndMode(today, TradingMode.LIVE).stream()
+                            .filter(o -> "SELL".equals(o.getTransactionType())
                                     && Objects.equals(o.getStrategyId(), p.getStrategyId()) && Objects.equals(o.getUserId(), p.getUserId())
                                     && p.getTradingsymbol().equals(o.getTradingsymbol())
-                                    && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt())
-                                    && (o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE
-                                        || (unconfirmed(o) && orderService.placedAtBroker(o))));   // a timeout: sold only if the broker has it
-                    if (sold) continue;
-                    // only what the broker holds is sold: a position already sold or closed on the broker app is not sold again
+                                    && o.getCreatedAt() != null && p.getOpenedAt() != null && !o.getCreatedAt().isBefore(p.getOpenedAt()))
+                            .toList();
                     if (!entryOpen) {
+                        // this position's own sell already placed: never sell it again
+                        if (mine.stream().anyMatch(o -> o.getStatus() == TradeOrder.Status.OPEN || o.getStatus() == TradeOrder.Status.COMPLETE)) continue;
+                        // a timed-out sell is sold again only when the broker's order book shows it was not placed
+                        boolean resend = true;
+                        for (TradeOrder u : mine) {
+                            if (!unconfirmed(u)) continue;
+                            OrderService.BookCheck c = orderService.inBook(u, "SELL");
+                            if (c.state() == OrderService.BookState.PLACED) { resend = false; break; }
+                            if (c.state() == OrderService.BookState.UNKNOWN) {
+                                squareOffUncertain(p, "a timed-out sell could not be checked against the broker's order book: nothing was sent");
+                                resend = false;
+                                break;
+                            }
+                        }
+                        if (!resend) continue;
+                        // only what the broker really holds is sold
                         int needed = entry != null && entry.getFilledQuantity() > 0 ? entry.getFilledQuantity() : p.getQuantity();
                         String product = entry == null ? "MIS" : entry.getProduct();
-                        if (orderService.heldQuantity(TradingMode.LIVE, p.getUserId(), p.getTradingsymbol(), product, null) < needed) {
-                            p.note("15:20 square-off: nothing held at the broker for this position, so nothing was sold. Check the broker.");
-                            positions.save(p);
-                            log.error("SQUARE_OFF_NOT_HELD position={} strategy={} user={} {}: not sold", p.getId(), p.getStrategyId(),
-                                    p.getUserId(), p.getTradingsymbol());
-                            continue;
+                        Integer net;
+                        try {
+                            net = orderService.brokerNetQuantity(p.getUserId(), p.getTradingsymbol(), product);
+                        } catch (RuntimeException e) {
+                            net = null;
                         }
+                        if (net == null) { squareOffUncertain(p, "the broker's position could not be read: nothing was sold"); continue; }
+                        if (net < needed) { squareOffUncertain(p, "the broker shows " + net + " held, not " + needed + ": nothing was sold"); continue; }
                     }
-                    // an entry still open at 15:20 is cancelled by exit(); it is closed only once the broker confirms it is not filled
+                    // an entry still open at 15:20 is cancelled by exit(); closed only once the broker confirms it is not filled
                     String did = exit(p, null, "EOD_SQUAREOFF", null, "STRATEGY", paramsOf(p.getStrategyId()), true);
                     log.warn("SQUARE_OFF_SAFETY position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
                             p.getTradingsymbol(), did);
@@ -381,6 +398,29 @@ public class LiveStrategyRunner {
                     log.error("SQUARE_OFF_SAFETY_FAILED position={} {}: {}", p.getId(), p.getTradingsymbol(), e.getMessage(), e);
                 }
             }
+        }
+    }
+
+    static final String SQUARE_OFF_UNCERTAIN = "15:20 square-off not confirmed:";
+    static final String EXIT_WAITING_EOD = "Exit waiting: 15:20 square-off: the entry is still open at the broker; cancel retried each minute";
+
+    /** A square-off that cannot be carried out safely: noted and alerted once; the user checks the broker. */
+    private void squareOffUncertain(LivePosition p, String why) {
+        if (String.valueOf(p.getMessage()).startsWith(SQUARE_OFF_UNCERTAIN)) return;   // already noted and alerted
+        p.note(SQUARE_OFF_UNCERTAIN + " " + why + ". Check the broker.");
+        positions.save(p);
+        alerts.squareOffUncertain(p, why);
+        log.error("SQUARE_OFF_UNCERTAIN position={} strategy={} user={} {}: {}", p.getId(), p.getStrategyId(), p.getUserId(),
+                p.getTradingsymbol(), why);
+    }
+
+    /** Just after the session: a square-off still waiting at 15:30 is noted and alerted. */
+    private void sessionEndCheck() {
+        synchronized (positionLock) {
+            LocalDate today = LocalDate.now(clock.withZone(IST));
+            for (LivePosition p : positions.findByTradeDateAndModeAndStatus(today, TradingMode.LIVE, LivePosition.Status.OPEN))
+                if (String.valueOf(p.getMessage()).startsWith(EXIT_WAITING_EOD))
+                    squareOffUncertain(p, "still open at 15:30: the broker did not confirm the cancel or the sell");
         }
     }
 
@@ -543,7 +583,7 @@ public class LiveStrategyRunner {
         if (entry != null && entry.getStatus() == TradeOrder.Status.OPEN) {
             // The broker still has the entry open (the cancel did not go through): it may yet fill, so nothing is sold or
             // closed. The exit is marked as waiting and retried on each tick until the broker shows the entry cancelled or filled.
-            p.note(EXIT_WAITING);
+            p.note("EOD_SQUAREOFF".equals(reason) ? EXIT_WAITING_EOD : EXIT_WAITING);
             positions.save(p);
             log.warn("ENTRY_STILL_OPEN position={} {}: not closed, retried", p.getId(), p.getTradingsymbol());
             return PENDING_ENTRY;
@@ -681,6 +721,24 @@ public class LiveStrategyRunner {
         synchronized (positionLock) {
             for (LivePosition p : positions.findByTradeDateOrderByOpenedAtDesc(LocalDate.now(clock.withZone(IST)))) {
                 if (p.getMode() != TradingMode.LIVE) continue;
+                if (p.getStatus() == LivePosition.Status.FAILED && p.getEntryOrderId() != null) {
+                    TradeOrder failedEntry = orders.findById(p.getEntryOrderId()).orElse(null);
+                    if (failedEntry != null && failedEntry.getStatus() == TradeOrder.Status.REJECTED && failedEntry.getBrokerOrderId() == null
+                            && !String.valueOf(failedEntry.getMessage()).startsWith(OrderService.BROKER_REFUSED)) {
+                        OrderService.BookCheck c = orderService.inBook(failedEntry, "BUY");
+                        if (c.state() == OrderService.BookState.PLACED) {
+                            failedEntry.placed(c.brokerOrderId(), "Recovered from the broker order book");
+                            failedEntry.update(TradeOrder.Status.OPEN, 0, null, "Recovered from the broker order book");
+                            orders.save(failedEntry);
+                            p.reopened("Recovered: the broker order book shows this buy");
+                            log.warn("ENTRY_RECOVERED position={} strategy={} user={} {}: the buy is at the broker", p.getId(),
+                                    p.getStrategyId(), p.getUserId(), p.getTradingsymbol());
+                            orderService.sync(failedEntry);
+                        } else if (c.state() == OrderService.BookState.UNKNOWN) {
+                            log.error("ENTRY_UNCONFIRMED position={} {}: the broker's book could not be checked", p.getId(), p.getTradingsymbol());
+                        }
+                    }
+                }
                 TradeOrder entry = p.getEntryOrderId() == null ? null : orders.findById(p.getEntryOrderId()).orElse(null);
                 if (entry != null && p.getEntryPrice() == null) p.entryPrice(entry.getAveragePrice());
                 if (p.getStatus() == LivePosition.Status.OPEN && entry != null && entry.getFilledQuantity() == 0
@@ -738,7 +796,8 @@ public class LiveStrategyRunner {
         {
             {
                 if (p.getMode() == TradingMode.LIVE && p.getStatus() == LivePosition.Status.OPEN && String.valueOf(p.getMessage()).startsWith(EXIT_WAITING)) {
-                    exit(p, null, "RETRY_EXIT", null, "STRATEGY", paramsOf(p.getStrategyId()), false);   // the entry's cancel, again
+                    boolean eod = String.valueOf(p.getMessage()).startsWith(EXIT_WAITING_EOD);   // a square-off stays a market sell
+                    exit(p, null, eod ? "EOD_SQUAREOFF" : "RETRY_EXIT", null, "STRATEGY", paramsOf(p.getStrategyId()), eod);
                     return;
                 }
                 if (p.getMode() != TradingMode.LIVE || p.getStatus() != LivePosition.Status.CLOSED || p.getExitOrderId() == null) return;

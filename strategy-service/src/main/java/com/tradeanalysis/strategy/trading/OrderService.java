@@ -163,30 +163,50 @@ public class OrderService {
         return orders.save(o);
     }
 
+    /** What the broker's order book says about an order that may or may not have reached it. */
+    public enum BookState { PLACED, NOT_PLACED, UNKNOWN }
+
+    /** The book's answer, with the broker's order id when it is there. */
+    public record BookCheck(BookState state, String brokerOrderId) {}
+
     /**
-     * Whether the broker's order book shows this unconfirmed sell as placed: the same strategy tag, symbol, quantity, a sell,
-     * not rejected or cancelled, and sent at or after this order. If the book cannot be read, it counts as placed (no resend).
+     * Whether the broker's order book shows this unconfirmed order (side BUY or SELL) as placed: the same strategy tag,
+     * symbol, quantity, not rejected or cancelled, sent at or after the order. UNKNOWN when the book cannot be read or a
+     * matching row's time cannot be read: never a silent "placed".
      */
-    public boolean placedAtBroker(TradeOrder o) {
+    public BookCheck inBook(TradeOrder o, String side) {
         String tag = "TAP" + (o.getStrategyId() == null ? "M" : o.getStrategyId());
         try {
-            return accounts.forUser(o.getUserId()).orders().stream().anyMatch(b ->
-                    tag.equals(b.tag()) && o.getTradingsymbol().equals(b.tradingsymbol()) && "SELL".equals(b.transactionType())
-                    && b.quantity() == o.getQuantity() && !"REJECTED".equals(b.status()) && !"CANCELLED".equals(b.status())
-                    && sentAfter(b.timestamp(), o.getCreatedAt()));
+            boolean unknown = false;
+            for (KiteApi.BrokerOrder b : accounts.forUser(o.getUserId()).orders()) {
+                if (!(tag.equals(b.tag()) && o.getTradingsymbol().equals(b.tradingsymbol()) && side.equals(b.transactionType())
+                        && b.quantity() == o.getQuantity() && !"REJECTED".equals(b.status()) && !"CANCELLED".equals(b.status()))) continue;
+                Boolean after = sentAfter(b.timestamp(), o.getCreatedAt());
+                if (after == null) { unknown = true; continue; }
+                if (after) return new BookCheck(BookState.PLACED, b.orderId());
+            }
+            return new BookCheck(unknown ? BookState.UNKNOWN : BookState.NOT_PLACED, null);
         } catch (RuntimeException e) {
-            log.warn("ORDER_BOOK_UNREADABLE order={}: {}", o.getId(), e.getMessage());
-            return true;
+            log.error("ORDER_BOOK_UNREADABLE order={}: {}", o.getId(), e.getMessage());
+            return new BookCheck(BookState.UNKNOWN, null);
         }
     }
 
-    private static boolean sentAfter(String brokerTime, java.time.Instant since) {
-        if (brokerTime == null || since == null) return true;   // cannot tell: treat as placed
+    /** The broker's own net quantity of a contract (what it really holds), or throws when it cannot be read. */
+    public int brokerNetQuantity(Long userId, String symbol, String product) {
+        return accounts.forUser(userId).positions().stream()
+                .filter(p -> symbol.equals(p.tradingsymbol()) && product.equals(p.product()))
+                .mapToInt(KiteApi.BrokerPosition::quantity).sum();
+    }
+
+    /** Kite's order time is IST local text ("yyyy-MM-dd HH:mm:ss"); null when it cannot be read. */
+    private static Boolean sentAfter(String brokerTime, java.time.Instant since) {
+        if (brokerTime == null || since == null) return null;
         try {
             java.time.Instant at = java.time.LocalDateTime.parse(brokerTime.trim().replace(' ', 'T')).atZone(IST).toInstant();
             return !at.isBefore(since.minusSeconds(60));
         } catch (java.time.format.DateTimeParseException e) {
-            return true;
+            return null;
         }
     }
 

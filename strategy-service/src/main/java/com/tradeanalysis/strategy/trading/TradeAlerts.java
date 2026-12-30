@@ -66,6 +66,16 @@ public class TradeAlerts {
         }
     }
 
+    /** The 15:20 square-off could not be confirmed for a position: the user checks the broker. */
+    public void squareOffUncertain(LivePosition p, String why) {
+        try {
+            push.notify(p.getUserId(), new Alert("⚠️ 15:20 square-off not confirmed",
+                    p.getTradingsymbol() + " · " + why + strategySuffix(p.getStrategyId()), "/trading", "sqoff-" + p.getId(), TRADE_TTL));
+        } catch (RuntimeException e) {
+            log.warn("ALERT square-off-uncertain position {} not sent: {}", p.getId(), e.getMessage());
+        }
+    }
+
     /** The broker refused the exit of a live position {@code attempts} times in a row: it is still held, the user must act.
      *  With 0 attempts it is the unconfirmed case: the sell may have been placed, so the user checks the broker. */
     public void exitFailed(LivePosition p, long attempts) {

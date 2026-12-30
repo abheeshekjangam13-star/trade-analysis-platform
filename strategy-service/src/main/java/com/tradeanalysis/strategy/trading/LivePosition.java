@@ -51,6 +51,7 @@ public class LivePosition {
         if (order.getStatus() == TradeOrder.Status.REJECTED) { status = Status.FAILED; message = order.getMessage(); closedAt = Instant.now(); }
     }
     void failed(String why)                  { status = Status.FAILED; message = why; closedAt = Instant.now(); }
+    void reopened(String why)                { status = Status.OPEN; message = why; closedAt = null; }
     /**
      * Moves the stop only in the trade's favour (up for CE, down for PE), as the engines' stops only ever move, so a
      * stop the exit watcher already lifted to breakeven is never put back by a minute run that hasn't seen it yet.

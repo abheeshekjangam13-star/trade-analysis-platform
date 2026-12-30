@@ -72,6 +72,7 @@ class LiveStrategyRunnerTest {
     @BeforeEach
     void setUp() {
         quoteCache.clear();
+        when(kite.positions()).thenReturn(List.of(new KiteApi.BrokerPosition("NIFTY26N0324150CE", "NFO", "MIS", 130, 120.0, 100.0, 0.0)));
         jdbc.update("DELETE FROM live_position");
         jdbc.update("DELETE FROM trade_order");
         jdbc.update("UPDATE trading_control SET kill_switch = FALSE, max_orders_per_day = 10, max_quantity_per_order = 130, daily_loss_limit = 5000");
@@ -895,10 +896,11 @@ class LiveStrategyRunnerTest {
         soldOnApp.placed("K-83", "Sent to Kite");
         soldOnApp.update(TradeOrder.Status.COMPLETE, 130, 100.0, null);   // sold from the broker app, not by this position
         orders.save(soldOnApp);
+        when(kite.positions()).thenReturn(List.of());   // the broker shows nothing held
 
         runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
         verify(kite, never()).placeOrder(any());   // held is 0: nothing to sell
-        assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).contains("nothing held");
+        assertThat(positions.findById(p.getId()).orElseThrow().getMessage()).contains("nothing was sold");
     }
 
     @Test
@@ -979,6 +981,27 @@ class LiveStrategyRunnerTest {
 
         runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
         verify(kite, never()).placeOrder(any());
+    }
+
+    @Test
+    void aBuyThatTimedOutButIsInTheBrokerBookIsReopenedNotLeftFailed() {
+        CLOCK.set(at(TUE, 9, 40));
+        TradeOrder timedOut = new TradeOrder(TUE, TradingMode.LIVE, "STRATEGY", 56L,
+                new OrderRequest("NFO", "NIFTY26N0324150CE", "BUY", 130, "MIS", "LIMIT", 123.6, null), null);
+        timedOut.reject("Read timed out");   // no broker id: it may have reached the broker
+        orders.save(timedOut);
+        LivePosition p = new LivePosition(56L, null, TUE, TradingMode.LIVE, "CE", "NIFTY26N0324150CE", 130,
+                at(TUE, 9, 20), 24190, 24115.0);
+        p.entered(timedOut);   // marked failed: nothing would have managed it
+        positions.save(p);
+        when(kite.orders()).thenReturn(List.of(new KiteApi.BrokerOrder("K-99", "COMPLETE", "NIFTY26N0324150CE", "NFO", "BUY",
+                130, 130, 120.0, 123.6, "LIMIT", "MIS", null, "TAP56",
+                java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))));
+        when(kite.order("K-99")).thenReturn(broker("K-99", "COMPLETE", "BUY", 130, 120.0, null));
+
+        runner.refreshLivePrices();
+        LivePosition after = positions.findById(p.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(LivePosition.Status.OPEN);   // it is at the broker: managed again
     }
 
     @Test
