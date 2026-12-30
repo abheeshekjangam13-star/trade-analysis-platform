@@ -375,10 +375,10 @@ public class LiveStrategyRunner {
                                 u.placed(c.brokerOrderId(), "Recovered from the broker order book");
                                 u.update(TradeOrder.Status.OPEN, 0, null, "Recovered from the broker order book");
                                 orders.save(u);
-                                TradeOrder adopted = orderService.sync(u);
-                                p.closed(adopted, null, "EOD_SQUAREOFF", null, "Recovered: the square-off sell is at the broker");
+                                p.closed(u, null, "EOD_SQUAREOFF", null, "Recovered: the square-off sell is at the broker");
                                 positions.save(p);
                                 alerts.positionClosed(p);
+                                try { orderService.sync(u); } catch (RuntimeException e) { log.warn("ADOPTED_SYNC_FAILED {}: {}", p.getId(), e.getMessage()); }
                                 resend = false;
                                 break;
                             }
@@ -487,7 +487,8 @@ public class LiveStrategyRunner {
                     if (moved) positions.save(p);
                 } else {   // the closed trade keeps the stop it exited at, not the one it started with
                     // from 15:20 the square-off safety net sells, with its broker checks: the engine's EOD exit never sells here
-                    if ("EOD_SQUAREOFF".equals(t.getExitReason()) && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF)) continue;
+                    if (cfg.getMode() == TradingMode.LIVE && "EOD_SQUAREOFF".equals(t.getExitReason())
+                            && !now.atZone(IST).toLocalTime().isBefore(SQUARE_OFF)) continue;
                     did.add(exit(p, t.getExitSpotPrice(), t.getExitReason(), estimate(t), "STRATEGY", params));
                 }
             }
@@ -813,7 +814,7 @@ public class LiveStrategyRunner {
     private void retryRejectedExit(LivePosition p, LocalDate today) {
         {
             {
-                if (p.getMode() == TradingMode.LIVE && p.getStatus() == LivePosition.Status.OPEN && String.valueOf(p.getMessage()).startsWith(EXIT_WAITING)) {
+                if (p.getMode() == TradingMode.LIVE && p.getStatus() == LivePosition.Status.OPEN && String.valueOf(p.getMessage()).startsWith("Exit waiting:")) {
                     boolean eod = String.valueOf(p.getMessage()).startsWith(EXIT_WAITING_EOD);   // a square-off stays a market sell
                     exit(p, null, eod ? "EOD_SQUAREOFF" : "RETRY_EXIT", null, "STRATEGY", paramsOf(p.getStrategyId()), eod);
                     return;

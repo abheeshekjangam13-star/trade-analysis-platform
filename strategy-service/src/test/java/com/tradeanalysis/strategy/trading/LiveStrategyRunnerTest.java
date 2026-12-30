@@ -978,10 +978,16 @@ class LiveStrategyRunnerTest {
         timedOut.reject("Read timed out");
         orders.save(timedOut);
         when(kite.orders()).thenReturn(List.of(new KiteApi.BrokerOrder("K-96", "COMPLETE", "NIFTY26N0324150CE", "NFO", "SELL",
-                130, 130, 100.0, null, "MARKET", "MIS", null, "TAP56", null)));   // the broker has it: sold, do not send again
+                130, 130, 100.0, null, "MARKET", "MIS", null, "TAP56",
+                java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))));
 
         runner.squareOffLive(at(TUE, 15, 20).plusSeconds(10));
-        verify(kite, never()).placeOrder(any());
+        verify(kite, never()).placeOrder(any());   // the broker has the sell: adopted, not sent again
+        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.CLOSED);
+        List<TradeOrder> sells = orders.findByTradeDateAndMode(TUE, TradingMode.LIVE).stream()
+                .filter(o -> "SELL".equals(o.getTransactionType())).toList();
+        assertThat(sells).hasSize(1);
+        assertThat(sells.get(0).getBrokerOrderId()).isEqualTo("K-96");
     }
 
     @Test
@@ -1021,6 +1027,23 @@ class LiveStrategyRunnerTest {
                 new com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.BreakoutResult(List.of(), List.of(t)), TUE, CLOCK.instant());
         verify(kite, never()).placeOrder(any());   // the square-off safety net sells, with its checks; the engine's EOD trade does not
         assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.OPEN);
+    }
+
+    @Test
+    void thePaperEngineEodTradeStillClosesAPaperPositionAt1520() {
+        CLOCK.set(at(TUE, 15, 20).plusSeconds(10));
+        var s = strategyRepo.findById(56L).orElseThrow();
+        LivePosition p = positions.save(new LivePosition(56L, null, TUE, TradingMode.PAPER, "PE", "NIFTY26N0324150CE", 130,
+                at(TUE, 12, 45), 24145.7, 25205.7));
+        com.tradeanalysis.strategy.model.NiftyTradeLog t = new com.tradeanalysis.strategy.model.NiftyTradeLog(56L, "NIFTY 50", TUE, 1,
+                "BREAKOUT_DOWN", 24100, 24000, at(TUE, 9, 15), at(TUE, 12, 45), 24145.7, "PE", 24200, 2, 65, 25205.7);
+        t.close(at(TUE, 15, 20), 25099.05, "EOD_SQUAREOFF", 25205.7);
+        StrategyLiveConfig cfg = new StrategyLiveConfig(56L, null);
+        cfg.set(TradingMode.PAPER, "MIS");
+        prices(100.0, 25099);
+        runner.reconcile(cfg, s, null,
+                new com.tradeanalysis.strategy.engine.NiftyOpeningBreakoutEngine.BreakoutResult(List.of(), List.of(t)), TUE, CLOCK.instant());
+        assertThat(positions.findById(p.getId()).orElseThrow().getStatus()).isEqualTo(LivePosition.Status.CLOSED);   // as before
     }
 
     @Test
