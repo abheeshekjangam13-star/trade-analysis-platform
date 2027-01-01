@@ -353,6 +353,23 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void theDaysMaxLossStopsTheStrategyAndClearsItsLevels() {
+        Instant now = TODAY.atTime(10, 2).atZone(IST).toInstant();
+        StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);
+        com.tradeanalysis.strategy.model.Strategy s = org.mockito.Mockito.mock(com.tradeanalysis.strategy.model.Strategy.class);
+        org.mockito.Mockito.when(s.getId()).thenReturn(142L);
+        org.mockito.Mockito.when(s.getName()).thenReturn("ORB");
+        org.mockito.Mockito.when(s.getParameters()).thenReturn(Map.of());
+        svc.cache.put(142L, new StrategyStatusService.Engine(now, 25900.0, List.of(), null, null, null, List.of(), List.of(), false));
+        var waiting = svc.status(s, TradingMode.LIVE, List.of(), now, null, false);
+        assertThat(waiting.state()).isEqualTo(StrategyStatusService.State.WAITING);
+        var stopped = svc.status(s, TradingMode.LIVE, List.of(), now, null, true);
+        assertThat(stopped.state()).isEqualTo(StrategyStatusService.State.STOPPED);
+        assertThat(stopped.triggers()).isEmpty();   // no level is live for the rest of the day
+        assertThat(stopped.note()).isEqualTo("Max day loss reached: stopped for the day");
+    }
+
+    @Test
     void noSideLeftReadsNoTradeToday() {
         Instant now = TODAY.atTime(10, 2).atZone(IST).toInstant();
         StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);

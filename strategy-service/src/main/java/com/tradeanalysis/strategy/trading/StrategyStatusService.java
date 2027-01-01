@@ -36,7 +36,8 @@ public class StrategyStatusService {
     static final Pattern NOT_YET = Pattern.compile("(?i)no (fresh )?breakout|no close beyond|no ema|before the entry cutoff|in the entry window"
             + "|waiting for the opening range|didn't break before|turned back before");
 
-    public enum State { IN_TRADE, DONE, WAITING, NO_TRADE_TODAY, PROBLEM }
+    /** STOPPED: the day's max loss was reached in this mode, so nothing more trades today and no levels are live. */
+    public enum State { IN_TRADE, DONE, WAITING, NO_TRADE_TODAY, PROBLEM, STOPPED }
     /**
      * A level that would open a trade, the points still to go, and the stop and target the trade would start with if it
      * opened right at the level (null when the rule doesn't fix one in advance, e.g. a breakout-candle stop without a cap).
@@ -350,6 +351,7 @@ public class StrategyStatusService {
         LocalDate today = now.atZone(IST).toLocalDate();
         List<LivePosition> todays = positions.findByTradeDateAndUserIdOrderByOpenedAtDesc(today, userId);
         List<Status> out = new ArrayList<>();
+        // the day's max loss, per mode: once it closed one of this user's positions in a mode, that mode is stopped for the day
         for (StrategyLiveConfig cfg : configs.findByUserId(userId)) {
             if (cfg.getMode() == TradingMode.OFF) continue;
             Strategy s;
@@ -358,13 +360,19 @@ public class StrategyStatusService {
                     .filter(p -> p.getStrategyId().equals(s.getId()) && p.getMode() == cfg.getMode()).toList();
             // Closed trades in either mode: a paper trade closed before a switch to live still shows (tagged with its mode).
             List<LivePosition> allOfIt = todays.stream().filter(p -> p.getStrategyId().equals(s.getId())).toList();
-            out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt()).withClosed(closedTrades(allOfIt, s.getParameters())));
+            boolean dayLossHit = todays.stream().anyMatch(x -> x.getMode() == cfg.getMode() && x.getStatus() == LivePosition.Status.CLOSED
+                    && "MAX_DAY_LOSS".equals(x.getExitReason()));
+            out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt(), dayLossHit).withClosed(closedTrades(allOfIt, s.getParameters())));
         }
         out.sort(Comparator.comparing((Status x) -> x.mode() != TradingMode.LIVE).thenComparing(Status::name));
         return out;
     }
 
     Status status(Strategy s, TradingMode mode, List<LivePosition> mine, Instant now, Instant switchedOnAt) {
+        return status(s, mode, mine, now, switchedOnAt, false);
+    }
+
+    Status status(Strategy s, TradingMode mode, List<LivePosition> mine, Instant now, Instant switchedOnAt, boolean dayLossHit) {
         Params p = new Params(new HashMap<String, Object>(s.getParameters() == null ? Map.of() : s.getParameters()));
         LocalTime from = time(p, "entryFrom", LocalTime.of(9, 20)), until = time(p, "entryUntil", LocalTime.of(14, 0));
         String u = Underlying.of(p.stringOr("underlying", "")).indexSymbol;
@@ -386,6 +394,10 @@ public class StrategyStatusService {
             return new Status(s.getId(), s.getName(), mode, u, State.DONE, doneNote(closed.get(0)),
                     e.spot(), List.of(), null, pnl(mine), from, until);
         }
+        // The day's max loss was reached in this mode: nothing more trades today, and no level is live
+        if (dayLossHit)
+            return new Status(s.getId(), s.getName(), mode, u, State.STOPPED, "Max day loss reached: stopped for the day",
+                    e.spot(), List.of(), null, pnl(mine), from, until);
         if (e.problem() != null)
             return new Status(s.getId(), s.getName(), mode, u, State.PROBLEM, e.problem(), e.spot(), List.of(), null, null, from, until);
         // The engine already traded today's signal(s) but this user has no position: the signal came before the
