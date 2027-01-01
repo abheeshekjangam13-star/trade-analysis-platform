@@ -370,6 +370,22 @@ class StrategyStatusServiceTest {
     }
 
     @Test
+    void theMaxDayLossStopsOnlyTheModeItClosedIn() {
+        LivePosition paper = new LivePosition(1L, 7L, TODAY, TradingMode.PAPER, "CE", "NIFTY26N0324150CE", 130,
+                TODAY.atTime(9, 20).atZone(IST).toInstant(), 24190, 24115.0);
+        paper.closed(null, 24100.0, "MAX_DAY_LOSS", -3900.0, null);
+        assertThat(StrategyStatusService.maxDayLossHit(List.of(paper), TradingMode.PAPER)).isTrue();
+        assertThat(StrategyStatusService.maxDayLossHit(List.of(paper), TradingMode.LIVE)).isFalse();   // a paper stop does not stop live
+        LivePosition open = new LivePosition(1L, 7L, TODAY, TradingMode.LIVE, "CE", "NIFTY26N0324150CE", 130,
+                TODAY.atTime(9, 20).atZone(IST).toInstant(), 24190, 24115.0);
+        assertThat(StrategyStatusService.maxDayLossHit(List.of(open), TradingMode.LIVE)).isFalse();   // an open position is not a stop
+        LivePosition byStop = new LivePosition(1L, 7L, TODAY, TradingMode.LIVE, "CE", "NIFTY26N0324150CE", 130,
+                TODAY.atTime(9, 20).atZone(IST).toInstant(), 24190, 24115.0);
+        byStop.closed(null, 24100.0, "SL_HIT", -1000.0, null);
+        assertThat(StrategyStatusService.maxDayLossHit(List.of(byStop), TradingMode.LIVE)).isFalse();   // an ordinary stop is not the day's max loss
+    }
+
+    @Test
     void noSideLeftReadsNoTradeToday() {
         Instant now = TODAY.atTime(10, 2).atZone(IST).toInstant();
         StrategyStatusService svc = new StrategyStatusService(null, null, null, null, null, Clock.fixed(now, IST), null, 5);

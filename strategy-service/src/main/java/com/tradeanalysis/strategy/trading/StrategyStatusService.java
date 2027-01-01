@@ -345,6 +345,12 @@ public class StrategyStatusService {
     }
     private final Map<String, Chart> barsCache = new ConcurrentHashMap<>();
 
+    /** Whether the day's max loss closed one of these (one user's, today's) positions in this mode. */
+    static boolean maxDayLossHit(List<LivePosition> todays, TradingMode mode) {
+        return todays.stream().anyMatch(x -> x.getMode() == mode && x.getStatus() == LivePosition.Status.CLOSED
+                && "MAX_DAY_LOSS".equals(x.getExitReason()));
+    }
+
     /** The user's strategies set to PAPER or LIVE, live ones first. */
     public List<Status> forUser(Long userId) {
         Instant now = clock.instant();
@@ -360,8 +366,7 @@ public class StrategyStatusService {
                     .filter(p -> p.getStrategyId().equals(s.getId()) && p.getMode() == cfg.getMode()).toList();
             // Closed trades in either mode: a paper trade closed before a switch to live still shows (tagged with its mode).
             List<LivePosition> allOfIt = todays.stream().filter(p -> p.getStrategyId().equals(s.getId())).toList();
-            boolean dayLossHit = todays.stream().anyMatch(x -> x.getMode() == cfg.getMode() && x.getStatus() == LivePosition.Status.CLOSED
-                    && "MAX_DAY_LOSS".equals(x.getExitReason()));
+            boolean dayLossHit = maxDayLossHit(todays, cfg.getMode());
             out.add(status(s, cfg.getMode(), its, now, cfg.getUpdatedAt(), dayLossHit).withClosed(closedTrades(allOfIt, s.getParameters())));
         }
         out.sort(Comparator.comparing((Status x) -> x.mode() != TradingMode.LIVE).thenComparing(Status::name));
