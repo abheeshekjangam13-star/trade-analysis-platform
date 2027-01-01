@@ -1,7 +1,10 @@
 package com.tradeanalysis.strategy.payment;
 
 import com.tradeanalysis.strategy.auth.TokenService;
+import com.tradeanalysis.strategy.user.AppUser;
 import com.tradeanalysis.strategy.user.AppUserRepository;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -58,5 +61,10 @@ class RevenueControllerIntegrationTest {
                 .andExpect(jsonPath("$.creditsReturnedRupees").value(100.0))
                 .andExpect(jsonPath("$.payingUsers").value(1));
         mvc.perform(get("/api/admin/revenue")).andExpect(status().is(401));   // no token: refused
+        // an ordinary user with a valid token is refused too
+        AppUser trader = new AppUser("trader9", "trader9@test.local", "Trader Nine");
+        users.save(trader);
+        String traderToken = tokens.issue(users.findByUsernameIgnoreCase("trader9").orElseThrow()).token();
+        mvc.perform(get("/api/admin/revenue").header("Authorization", "Bearer " + traderToken)).andExpect(status().is(403));
     }
 }
