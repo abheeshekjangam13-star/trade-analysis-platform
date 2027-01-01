@@ -33,7 +33,7 @@ public class RevenueController {
 
     /**
      * Rupees from paid orders (all-time and this month, IST), less the credits returned for rejected live orders (the
-     * REFUND rows, which are negative in live_order_charge). No cash refunds are recorded in the app.
+     * REFUND rows, which are positive in live_order_charge (the credits given back)). No cash refunds are recorded in the app.
      */
     @GetMapping
     @Operation(summary = "ADMIN: platform revenue in rupees (paid orders less credits returned), and how many users have paid")
@@ -45,8 +45,8 @@ public class RevenueController {
         long planGross = paise(paid.stream().filter(p -> p.getKind() == PaymentOrder.Kind.PLAN));
         long creditGross = paise(paid.stream().filter(p -> p.getKind() == PaymentOrder.Kind.CREDITS));
         long monthGross = paise(paid.stream().filter(p -> p.getPaidAt() != null && !p.getPaidAt().isBefore(monthStart)));
-        long returned = -jdbc.queryForObject("SELECT COALESCE(SUM(amount_paise), 0) FROM live_order_charge WHERE source = 'REFUND'", Long.class);
-        long monthReturned = -jdbc.queryForObject("SELECT COALESCE(SUM(amount_paise), 0) FROM live_order_charge WHERE source = 'REFUND' AND created_at >= ?",
+        long returned = jdbc.queryForObject("SELECT COALESCE(SUM(amount_paise), 0) FROM live_order_charge WHERE source = 'REFUND'", Long.class);
+        long monthReturned = jdbc.queryForObject("SELECT COALESCE(SUM(amount_paise), 0) FROM live_order_charge WHERE source = 'REFUND' AND created_at >= ?",
                 Long.class, java.sql.Timestamp.from(monthStart));
         long payingUsers = paid.stream().map(PaymentOrder::getUserId).distinct().count();
         return Map.of(

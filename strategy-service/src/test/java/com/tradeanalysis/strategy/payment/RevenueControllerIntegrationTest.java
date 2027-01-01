@@ -46,9 +46,9 @@ class RevenueControllerIntegrationTest {
         credits.paid("pay_2", Instant.now(), null);
         orders.save(credits);
         orders.save(new PaymentOrder(admin, null, 30, 50_000, "INR", "rz_failed"));
-        // a rejected live order returned its ₹100 of credits (a REFUND row is negative)
+        // a rejected live order returned its ₹100 of credits: a REFUND row is positive (LiveOrderBilling.refund writes -charge)
         jdbc.update("INSERT INTO live_order_charge (user_id, trade_order_id, source, orders, amount_paise, note, created_at) "
-                + "VALUES (?, NULL, 'REFUND', 0, -10000, 'rejected', CURRENT_TIMESTAMP)", admin);
+                + "VALUES (?, NULL, 'REFUND', 0, 10000, 'rejected', CURRENT_TIMESTAMP)", admin);
 
         mvc.perform(get("/api/admin/revenue").header("Authorization", "Bearer " + token))
                 .andExpect(status().is(200))
